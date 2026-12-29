@@ -18,8 +18,5 @@ __pycache__/
 *.damaged
 log*.txt
 
-# Where Install.bat put it last
-/install-folder.txt
-
 # Private notes
 /roadmap.md
