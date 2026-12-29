@@ -33,7 +33,7 @@ import store_steam
 import stores
 import system
 
-VERSION = "1.1.0"  # shown under About and by the exe's properties. A release's tag has to be the same, with a "v" before it
+VERSION = "1.2.0"  # shown under About and by the exe's properties. A release's tag has to be the same, with a "v" before it
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The standalone Game-Shelf.exe sets these two; otherwise the defaults apply.
 DATA = os.environ.get("GAME_SHELF_DATA") or os.path.join(HERE, "data")
