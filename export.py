@@ -5,6 +5,7 @@ import os
 import time
 
 import custom
+import details
 import stores
 
 
@@ -23,10 +24,6 @@ def gigabytes(size):
     return round(size / 1e9, 2) if size else ""
 
 
-def install_size(g):
-    return gigabytes(g["installSize"]) if not g["sizeFrom"] else ""  # one taken from another store's copy is only a guess
-
-
 STORES = {**{name: store.PAGE["name"] for name, store in stores.ALL.items()}, "custom": "Added by you"}
 COLUMNS = {  # {heading: what goes under it}
     "Title": lambda g: g["title"],
@@ -34,8 +31,15 @@ COLUMNS = {  # {heading: what goes under it}
     "Status": lambda g: "Not available" if g["gone"] else "Installed" if g["installed"] else "Not installed",
     "Shared by": lambda g: g["sharedBy"] or "",
     "Favorite": lambda g: "Yes" if g["favorite"] else "",
+    "Hidden": lambda g: "Yes" if g["note"].get("hidden") else "",
+    "My status": lambda g: details.PROGRESS.get(g["note"].get("progress"), ""),
+    "My score": lambda g: g["note"].get("score", ""),
     "Categories": lambda g: "; ".join(g["categories"]),
     "Genres": lambda g: "; ".join(g["genres"]),
+    "Features": lambda g: "; ".join(g["features"]),
+    "Tags": lambda g: "; ".join(g["tags"]),
+    "Age rating": lambda g: f'{g["ageRating"]["board"]} {g["ageRating"]["name"]}' if g["ageRating"] else "",
+    "Age": lambda g: g["ageRating"]["age"] if g["ageRating"] else "",
     "Developer": lambda g: g["developer"],
     "Publisher": lambda g: g["publisher"],
     "Released": lambda g: g["year"] or "",
@@ -47,7 +51,7 @@ COLUMNS = {  # {heading: what goes under it}
     "Steam reviews (% positive)": lambda g: g["reviews"] or "",
     "Critic score": lambda g: g["critics"] or "",
     "Size on disk (GB)": lambda g: gigabytes(g["size"]) if g["installed"] else "",
-    "Install size (GB)": install_size,
+    "Install size (GB)": lambda g: gigabytes(g["installSize"]),
     "DLC owned": lambda g: "; ".join(d["name"] for d in (g["dlc"] or {}).get("owned", [])),
     "Folder": lambda g: g["path"] or "",
     "Store's number": lambda g: g["id"].partition(":")[2],
@@ -69,7 +73,8 @@ def table(found):
     rows = csv.writer(out)
     rows.writerow(COLUMNS)
     for g in sorted(found["games"], key=lambda g: (g["title"].casefold(), g["store"], g["id"])):
-        g = {**g, "favorite": g["id"] in loved, "categories": sorted(groups.get(g["id"], []), key=str.casefold)}
+        g = {**g, "favorite": g["id"] in loved, "categories": sorted(groups.get(g["id"], []), key=str.casefold),
+             "note": found["details"].get(g["id"], {})}
         rows.writerow([cell(value(g)) for value in COLUMNS.values()])
     return out.getvalue()
 

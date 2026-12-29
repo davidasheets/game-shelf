@@ -16,7 +16,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import datafiles
 import logs
-import saves
 import store_epic
 import store_gog
 import stores
@@ -26,9 +25,9 @@ FILE = os.path.join(
     os.environ.get("GAME_SHELF_DATA") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"), "install-sizes.json")
 
 lock = threading.Lock()
-table = {"gog": {}, "epic": {}}  # epic: {name: bytes}
+table = {"gog": {}, "epic": {}, "checked": 0}  # epic: {name: bytes}, checked: when GOG was asked last
 # gog: {number: [address of the file, bytes, add-ons counted, add-ons not owned then]}
-state = {"running": False, "done": 0, "total": 0, "message": "", "error": ""}
+state = {"done": 0, "total": 0, "message": "", "error": ""}
 
 
 class LookupFailed(Exception):
@@ -38,9 +37,11 @@ class LookupFailed(Exception):
 def load():
     try:
         data = datafiles.load(FILE)
-        for store in table:
+        for store in ("gog", "epic"):
             if isinstance(data.get(store), dict):
                 table[store] = data[store]
+        if type(data.get("checked")) is int:
+            table["checked"] = data["checked"]
     except (OSError, ValueError, AttributeError):
         pass  # nothing saved yet, or damaged: it can all be fetched again
 
@@ -62,8 +63,7 @@ def note_epic():
 
 
 def add_to(listed):
-    """Fill in "installSize" for the games sent to the page. "sizeFrom" names the store of another copy it was taken from."""
-    known = {}
+    """Fill in "installSize" for the games sent to the page."""
     for g in listed:
         store, _, number = g["id"].partition(":")
         size = g.get("installSize")
@@ -71,12 +71,7 @@ def add_to(listed):
             size = (table["gog"].get(number) or [None, None])[1]
         elif store == "epic":
             size = table["epic"].get(number)
-        g["installSize"], g["sizeFrom"] = size or None, None
-        if size:
-            known.setdefault(saves.title_key(g["title"]), (size, store))
-    for g in listed:
-        if not g["installSize"]:
-            g["installSize"], g["sizeFrom"] = known.get(saves.title_key(g["title"]), (None, None))
+        g["installSize"] = size or None
 
 
 def fetch(url):
@@ -109,14 +104,34 @@ def current(number, link, owned):
     return len(saved) == 4 and saved[0] == link and owned.issuperset(saved[2]) and owned.isdisjoint(saved[3])
 
 
-def look_up(numbers):
+def about(games):
+    """For the window that offers this look-up."""
+    numbers = gog_numbers(games)
+    try:
+        links, owned = store_gog.builds_and_owned() if numbers else ({}, set())
+    except (sqlite3.Error, ValueError, stores.StoreError):
+        links, owned = {}, set()  # pressing the button says what's wrong
+    known = {n for n in numbers if (table["gog"].get(n) or [0, 0])[1]}
+    due = {n for n in numbers if links.get(n) and not current(n, links[n], owned)}
+    return {"at": table.get("checked") or (None if table["gog"] else 0), "games": len(numbers), "known": len(known), "could": len(due - known),
+            "newer": len(due & known), "nothing": len(set(numbers) - known - due)}
+
+
+def gog_numbers(games):
+    return [g["id"][4:] for g in games if g["store"] == "gog" and not g["gone"]]
+
+
+def look_up(games):
+    numbers = gog_numbers(games)
+    if not numbers:
+        return "You have no GOG games."
     try:
         links, owned = store_gog.builds_and_owned()
     except (sqlite3.Error, ValueError, stores.StoreError) as e:
         raise LookupFailed(f"GOG Galaxy's files couldn't be read ({e}).")
     ask = [n for n in numbers if links.get(n) and not current(n, links[n], owned)]
     with lock:
-        state.update(total=len(ask), message="Getting GOG sizes")
+        state.update(done=0, total=len(ask), message="Getting GOG sizes")
     found, failed = {}, []
 
     def one(number):
@@ -135,37 +150,11 @@ def look_up(numbers):
 
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(one, ask))
-    if found:  # what did arrive is kept, so trying again goes on from there
+    if found or not failed:  # what did arrive is kept, so trying again goes on from there
         table["gog"] = {**table["gog"], **found}
+        table["checked"] = table["checked"] if failed else int(time.time())
         save()
     if failed:
         raise LookupFailed(failed[0])
     have = sum(1 for n in numbers if (table["gog"].get(n) or [0, 0])[1])
     return f"Install sizes are known for {have:,} of {len(numbers):,} GOG games."
-
-
-def start(games):
-    """Look everything up in the background. The page asks for status() meanwhile."""
-    with lock:
-        if state["running"]:
-            return
-        state.update(running=True, done=0, total=0, message="Starting", error="")
-    numbers = [g["id"][4:] for g in games if g["store"] == "gog" and not g["gone"]]
-
-    def run():
-        try:
-            message, error = look_up(numbers), ""
-        except LookupFailed as e:
-            message, error = "", str(e)
-        except Exception as e:
-            logs.problem()
-            message, error = "", f"The lookup failed ({type(e).__name__})."
-        with lock:
-            state.update(running=False, message=message, error=error)
-
-    threading.Thread(target=run, daemon=True).start()
-
-
-def status():
-    with lock:
-        return dict(state)

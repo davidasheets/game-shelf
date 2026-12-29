@@ -6,6 +6,7 @@ import re
 import struct
 import time
 
+import steam_tags
 import system
 from store_common import (StoreError, StoreMissing, chosen_folders, dlc_list, folder_made, load_json, make_game, proto_fields, score,
                           year_of)
@@ -15,13 +16,23 @@ LAUNCHER = "Steam"
 MARK = os.path.join("appcache", "packageinfo.vdf")
 CATEGORIES = "Steam"
 OPEN = "steam://open/main"
-PAGE = {"name": "Steam", "time": True, "sells": True, "folderHelp": "Paste the path of the folder Steam is in, such as D:\\Steam."}
+PAGE = {"name": "Steam", "time": True, "sells": True,
+        "gives": ["cats", "own", "added", "installedAt", "updatedAt", "lastPlayed", "year", "genres", "features", "tags", "rating", "reviews", "critics", "developer", "publisher", "installSize"],
+        "folderHelp": "Paste the path of the folder Steam is in, such as D:\\Steam."}
 
 
 GENRES = {
     1: "Action", 2: "Strategy", 3: "RPG", 4: "Casual", 9: "Racing", 18: "Sports", 23: "Indie",
     25: "Adventure", 28: "Simulation", 29: "Massively Multiplayer", 37: "Free to Play",
     70: "Early Access",
+}
+# Steam's store categories that say what a game can do. Games marked for a kind of multiplayer aren't always marked "Multi-player" too.
+FEATURES = {
+    1: ["Multiplayer"], 2: ["Single-player"], 9: ["Co-op", "Multiplayer"], 18: ["Partial controller support"], 20: ["MMO", "Multiplayer"],
+    22: ["Achievements"], 23: ["Cloud saves"], 24: ["Local multiplayer", "Multiplayer"], 27: ["Cross-platform play", "Multiplayer"],
+    28: ["Controller support"], 31: ["VR"], 36: ["PvP", "Online multiplayer", "Multiplayer"], 37: ["PvP", "Local multiplayer", "Multiplayer"],
+    38: ["Co-op", "Online co-op", "Online multiplayer", "Multiplayer"], 39: ["Co-op", "Local co-op", "Local multiplayer", "Multiplayer"],
+    47: ["PvP", "Multiplayer"], 48: ["Co-op", "Multiplayer"], 49: ["PvP", "Multiplayer"], 53: ["VR"], 54: ["VR"],
 }
 
 
@@ -163,14 +174,14 @@ def unscramble(data, seed):
     return bytes(out)
 
 
-license_owners = {}  # {(file, time, size): {package: {owner account numbers}}}, only for the newest file
+licenses = {}  # {(file, time, size): {package: {owner account number: when they got it, or 0}}}, only for the newest file
 
 
-def read_license_owners(user):
+def read_licenses(user):
     path = os.path.join(user, "licensecache")
     info = os.stat(path)
     key = path, info.st_mtime_ns, info.st_size
-    if key not in license_owners:
+    if key not in licenses:
         account_id = int(os.path.basename(os.path.dirname(user)))
         with open(path, "rb") as f:
             data = unscramble(f.read(), account_id if account_id < 2**31 else 2**32 - account_id)
@@ -178,12 +189,28 @@ def read_license_owners(user):
         for number, part in proto_fields(data, 0, len(data) - 4):  # the last four bytes are a checksum
             if number == 2:
                 entry = dict(proto_fields(data, *part))
-                owners.setdefault(entry[1], set()).add(entry[12])
+                who = owners.setdefault(entry[1], {})
+                who[entry[12]] = min(filter(None, (who.get(entry[12]), entry.get(2))), default=0)
         if not any(account_id in who for who in owners.values()):
             raise ValueError("No license belongs to this account.")
-        license_owners.clear()
-        license_owners[key] = owners
-    return license_owners[key]
+        licenses.clear()
+        licenses[key] = owners
+    return licenses[key]
+
+
+def bought_dates(root, packages):
+    """{app id: when the user first got it}, also for gifts, keys and free games. Empty if Steam's license file can't be read."""
+    user, dates = user_folder(root), {}
+    try:
+        owners = read_licenses(user) if user else {}
+    except (OSError, ValueError, LookupError, TypeError):
+        return {}
+    me = int(os.path.basename(os.path.dirname(user))) if user else 0
+    for package, apps in packages.items():
+        when = owners.get(package, {}).get(me)
+        for app in apps if when else ():
+            dates[app] = min(when, dates.get(app, when))
+    return dates
 
 
 sharing = {"problem": ""}  # why family-share games can't be told apart: "missing", "changed" or ""
@@ -195,7 +222,7 @@ def find_shared(root, packages):
     user = user_folder(root)
     family = family_members(user) if user else {}
     try:
-        owners = read_license_owners(user) if user else {}
+        owners = read_licenses(user) if user else {}
     except FileNotFoundError:
         sharing["problem"] = "missing" if len(family) > 1 else ""  # nothing is shared without a family
         return {}
@@ -277,6 +304,17 @@ def download_size(details, owned):
     return total or None
 
 
+def features_of(common):
+    numbers = [re.fullmatch(r"category_(\d+)", key) for key in common.get("category") or {}]
+    return [name for n in numbers if n for name in FEATURES.get(int(n[1]), [])]
+
+
+def tags_of(common):
+    """The most used tag first, as Steam lists them."""
+    listed = sorted((common.get("store_tags") or {}).items(), key=lambda t: int(t[0]) if t[0].isdigit() else 0)
+    return [steam_tags.NAMES[number] for _, number in listed if number in steam_tags.NAMES]
+
+
 def read(known=frozenset()):
     """known: ids listed before or used in a category. They're returned even if Steam dropped them."""
     root = home()
@@ -285,7 +323,7 @@ def read(known=frozenset()):
     root = os.path.normpath(root)
     apps, packages, installed = read_apps(root), read_packages(root), read_installed(root)
     owned = set().union(*packages.values())
-    shared = find_shared(root, packages)
+    shared, bought = find_shared(root, packages), bought_dates(root, packages)
 
     played = {}
     user = user_folder(root)
@@ -327,9 +365,11 @@ def read(known=frozenset()):
             gone=not here and app_id not in owned, sharedBy=shared.get(app_id),
             _keep=kind in ("", "game"),
             genres=[GENRES[int(g)] for g in common.get("genres", {}).values() if int(g) in GENRES],
+            features=features_of(common), tags=tags_of(common),
             developer=", ".join(makers["developer"]), publisher=", ".join(makers["publisher"]),
             year=year_of(int(released or 0)), minutes=int(stats.get("playtime", 0)),
             lastPlayed=last if last > 86400 else None,  # Steam writes 86400 for "unknown"
+            added=bought.get(app_id),
             # Level 0 means too few reviews for a rating; 1 to 9 run from Overwhelmingly Negative to Positive.
             reviews=score(common.get("review_percentage")) if score(common.get("review_score")) else None,
             reviewLevel=score(common.get("review_score")), critics=score(common.get("metacritic_score")),

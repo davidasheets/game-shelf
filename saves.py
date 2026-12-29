@@ -171,6 +171,12 @@ def update(again=False):
     datafiles.save(FILE, new, separators=(",", ":"))
 
 
+def about(games):
+    """For the window that offers this look-up."""
+    here = [g for g in games if not g["gone"]]
+    return {"at": int(table["checked"]), "games": len(here), "covered": sum(bool(page_for(g)) for g in here)}
+
+
 def update_now():
     """For the button: download and read everything again, and say how many games changed."""
     global problem, ready

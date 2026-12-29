@@ -22,8 +22,8 @@ OUT = os.path.join(HERE, "build")
 EXE = os.path.join(HERE, "Game-Shelf.exe")
 PARTS = os.path.join(HERE, "webview2")
 CSC = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")  # the C# compiler that comes with Windows
-FILES = ["app.py", "custom.py", "datafiles.py", "deals.py", "export.py", "giveaways.py", "loaders.py", "logs.py", "reviews.py", "saves.py", "sizes.py",
-         "store_common.py", "store_battlenet.py", "store_epic.py", "store_gog.py", "store_steam.py", "stores.py", "system.py", "web.py", "windows.py", "page.html", "README.md", "LICENSE.txt"]
+FILES = ["app.py", "custom.py", "datafiles.py", "deals.py", "details.py", "export.py", "gameinfo.py", "giveaways.py", "loaders.py", "logs.py", "online.py", "reviews.py", "saves.py", "sizes.py",
+         "store_common.py", "store_battlenet.py", "store_epic.py", "store_gog.py", "store_steam.py", "steam_tags.py", "stores.py", "system.py", "web.py", "windows.py", "page.html", "README.md", "LICENSE.txt"]
 SKIP = {"test", "idlelib", "tkinter", "turtledemo", "ensurepip", "site-packages", "__pycache__", "pydoc_data", "venv"}  # of Python's library
 PY = f"python{sys.version_info.major}{sys.version_info.minor}"
 CORE, FORMS, LOADER = "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"

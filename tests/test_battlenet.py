@@ -36,6 +36,13 @@ class Library(Case):
         self.assertFalse(stores.uninstalled(game))
         self.assertEqual(stores.install_state(game), {"done": True})
 
+    def test_when_it_was_updated(self):
+        made_up.battlenet(self, {"Quest": PAID, "Other": {"title": "Other", "license": 50}}, licenses=[40, 50], installed={"quest": {}, "strange": {}})
+        self.assertEqual({g["title"]: g["updatedAt"] for g in battlenet.read()}, {"Invented Quest": None, "Other": None, "strange": None})
+        for uid, when in (("quest", 1700000000), ("strange", 1600000000)):
+            os.utime(self.write("Games", uid, ".build.info"), (when, when))
+        self.assertEqual({g["title"]: g["updatedAt"] for g in battlenet.read()}, {"Invented Quest": 1700000000, "Other": None, "strange": 1600000000})
+
     def test_a_game_that_is_still_arriving_is_not_installed(self):
         game, = self.read({"Quest": PAID}, licenses=[40], installed={"quest": {"done": False}})
         self.assertEqual((game["installed"], game["path"]), (False, None))

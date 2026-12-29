@@ -18,10 +18,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import custom
 import datafiles
 import deals
+import details
 import export
+import gameinfo
 import giveaways
 import loaders
 import logs
+import online
 import reviews
 import saves
 import sizes as install_sizes
@@ -44,12 +47,15 @@ COVER_KEY_FILE = os.path.join(DATA, "cover-key.json")
 FOLDER_SIZES = os.path.join(DATA, "folder-sizes.json")
 STORE_SETTINGS = os.path.join(DATA, "store-settings.json")
 FAVORITES = os.path.join(DATA, "favorites.json")
+MY_DETAILS = os.path.join(DATA, "my-details.json")
+TURNED_OFF = os.path.join(DATA, "turned-off.json")
 PORT = int(os.environ.get("GAME_SHELF_PORT") or 47821)
 URL = f"http://127.0.0.1:{PORT}/"
 IDLE_LIMIT = 5 * 60
 MOST_BODY = 2_000_000
 LABELS = stores.LABELS  # {store: its launcher's name}
 STORES_FOR_PAGE = json.dumps({name: store.PAGE for name, store in stores.ALL.items()}).replace("<", "\\u003c")
+PROGRESS_FOR_PAGE = json.dumps(details.PROGRESS)
 COVER_KEY = secrets.token_urlsafe(24)  # goes in cover addresses, so other sites can't test which games are here. See cover_key
 TOKEN = secrets.token_urlsafe(24)  # only our own page knows it, so other sites can't send commands
 KEY_FILE = os.path.join(system.private_folder() or DATA, "Game-Shelf", "key.txt")
@@ -64,7 +70,9 @@ games, errors = {}, {}
 sizes = {}  # {folder: bytes}, for installed games whose store doesn't record it. Kept between starts, and measured again on each
 categories, views = {}, {}  # {name: [game ids]} and {name: page settings}
 last_view = {}  # {"name": the saved view that was open or "", "settings"}: what the page showed last, to open with next time
+turned_off = set()  # what Manage filters leaves out of the menus, by the names the page uses, such as "genres"
 favorites = set()  # game ids
+my_details = {}  # {game id: {"hidden", "progress", "score"}}, see details.py
 chosen_loaders = {}  # {game id: {"path", "args"}}: what Play starts in place of the game
 accounts, switched = {}, set()  # {store: account id read last}, and stores whose account changed since
 hidden, imported, epic_names = set(), {}, {}  # see load_category_data
@@ -79,8 +87,8 @@ last_seen = time.monotonic()
 
 
 def known_ids(name):
-    """Ids of this store's games that were listed before, or that a category, heart or loader refers to."""
-    used = set().union(*categories.values(), favorites, chosen_loaders)
+    """Ids of this store's games that were listed before, or that a category, heart, loader or the user's own details refer to."""
+    used = set().union(*categories.values(), favorites, chosen_loaders, my_details)
     listed = {i for i, g in games.items() if g["_keep"]}
     return {i.partition(":")[2] for i in used | listed if i.startswith(name + ":")}
 
@@ -116,7 +124,7 @@ def load_library():
 
 
 def forget(body):
-    """Drop games that are gone, or whose store is, along with their place in categories, favorites and loaders."""
+    """Drop games that are gone, or whose store is, along with their place in categories, favorites, loaders and the user's own details."""
     ids = body.get("ids")
     absent = {s for s in LABELS if not stores.find_root(s)}
     with lock:
@@ -134,6 +142,7 @@ def forget(body):
             for i in drop:
                 chosen_loaders.pop(i, None)
             save_json(LOADERS, chosen_loaders)
+        drop_details(drop)
         for i in drop:
             del games[i]
         save_json(LIBRARY, games)
@@ -301,6 +310,7 @@ def change_custom(body):
             if game_id in favorites:
                 favorites.discard(game_id)
                 save_json(FAVORITES, {"games": sorted(favorites)})
+            drop_details({game_id})
     else:
         game_id = "custom:" + custom.change(body)
         refresh_custom()
@@ -616,6 +626,24 @@ def change_favorite(body):
         favorites.update(now)
 
 
+def change_details(body):
+    ids = body.get("ids")
+    with lock:
+        if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or i not in games for i in ids):
+            raise BadRequest("That game is no longer in your library.")
+        now = details.changed(my_details, ids, body)
+        save_json(MY_DETAILS, now)
+        my_details.clear()
+        my_details.update(now)
+
+
+def drop_details(ids):
+    if ids & set(my_details):
+        for i in ids:
+            my_details.pop(i, None)
+        save_json(MY_DETAILS, my_details)
+
+
 def load_loaders():
     return {i: {"path": v["path"], "args": str(v.get("args") or "")} for i, v in load_or_empty(LOADERS).items()
             if isinstance(v, dict) and isinstance(v.get("path"), str)}
@@ -667,6 +695,23 @@ def change_view(body):
         views.update(now)
 
 
+def load_turned_off():
+    found = load_or_empty(TURNED_OFF).get("options")
+    return {n for n in found if isinstance(n, str)} if isinstance(found, list) else set()
+
+
+def turn_options(body):
+    """Turn filters, along with the sort, group and column of the same name, off or on again. The page knows what each name means."""
+    names = body.get("names")
+    if not isinstance(names, list) or not names or len(names) > 200 or any(not isinstance(n, str) or not re.fullmatch(r"[A-Za-z]{1,40}", n) for n in names) or type(body.get("on")) is not bool:
+        raise BadRequest("That filter can't be changed.")
+    with lock:
+        now = turned_off - set(names) if body["on"] else turned_off | set(names)
+        save_json(TURNED_OFF, {"options": sorted(now)})
+        turned_off.clear()
+        turned_off.update(now)
+
+
 # ---------------------------------------------------------------- web server
 
 def category_sources():
@@ -679,6 +724,11 @@ def category_sources():
     return out
 
 
+def listed_games():
+    with lock:
+        return [{**g, "title": title_of(g)} for g in games.values()]
+
+
 def snapshot():
     with lock:
         listed = []
@@ -688,14 +738,15 @@ def snapshot():
                 public["size"] = sizes.get(g["path"])
             public["title"] = title_of(g)
             reviews.add_to(public)
+            gameinfo.add_to(public)
             public["loader"] = chosen_loaders.get(g["id"])
             listed.append(public)
         install_sizes.add_to(listed)
         stores.one_spelling(listed)
         return {"games": listed, "errors": dict(errors), "categories": dict(categories), "hidden": sorted(hidden),
                 "categorySources": category_sources(),
-                "views": dict(views), "lastView": dict(last_view), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites),
-                "lookingUpReviews": reviews.state["running"], "lookingUpSizes": install_sizes.state["running"], "switched": sorted(switched),
+                "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
+                "online": bool(online.state["now"]), "switched": sorted(switched),
                 "sharingProblem": store_steam.sharing["problem"], "warnSharing": bool(store_steam.sharing["problem"]) and not sharing_checked,
                 "missing": sorted(s for s in LABELS if not stores.find_root(s))}
 
@@ -780,7 +831,7 @@ class Handler(BaseHTTPRequestHandler):
             last_seen = time.monotonic()
             nonce = secrets.token_urlsafe(16)  # marks our own script; the browser runs no other
             with open(os.path.join(HERE, "page.html"), encoding="utf-8") as f:
-                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1)
+                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1).replace("%PROGRESS%", PROGRESS_FOR_PAGE, 1)
             return self.reply(
                 200, page.encode(), "text/html; charset=utf-8", X_Frame_Options="DENY",
                 Content_Security_Policy=f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; "
@@ -865,6 +916,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"path": export.save(found), "games": len(found["games"])})
             elif self.path == "/api/view":
                 change_view(body)
+            elif self.path == "/api/options":
+                turn_options(body)
             elif self.path == "/api/last-view":
                 keep_last_view(body)
                 return self.reply(200, {})
@@ -873,6 +926,8 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/favorite":
                 change_favorite(body)
                 return self.reply(200, {})
+            elif self.path == "/api/details":
+                change_details(body)
             elif self.path == "/api/loader":
                 change_loader(body)
             elif self.path == "/api/loader-choices":
@@ -887,22 +942,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not copies:
                     raise BadRequest("That game is no longer in your library.")
                 return self.reply(200, saves.wiki(copies))
-            elif self.path == "/api/reviews-update":
-                with lock:
-                    listed = [{**g, "title": title_of(g)} for g in games.values()]
-                reviews.start(listed)
-                return self.reply(200, reviews.status())
-            elif self.path == "/api/reviews-status":
-                return self.reply(200, reviews.status())
+            elif self.path == "/api/online":  # about: also say what each look-up could fill in, which takes a moment
+                if body.get("start"):
+                    online.start(body["start"], listed_games)
+                return self.reply(200, {**online.status(), **({"about": online.about(listed_games())} if body.get("about") else {})})
             elif self.path == "/api/folder-sizes":
                 return self.reply(200, wait_for_sizes())
-            elif self.path == "/api/sizes-update":
-                with lock:
-                    listed = list(games.values())
-                install_sizes.start(listed)
-                return self.reply(200, install_sizes.status())
-            elif self.path == "/api/sizes-status":
-                return self.reply(200, install_sizes.status())
             elif self.path == "/api/custom":
                 action = body.get("action")
                 if action == "inspect":
@@ -919,8 +964,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, deals.handle(body))
             elif self.path == "/api/giveaways":
                 return self.reply(200, giveaways.handle(body))
-            elif self.path == "/api/saves-update":
-                return self.reply(200, saves.update_now())
             elif self.path == "/api/saves":
                 with lock:
                     game = games.get(body.get("id"))
@@ -972,7 +1015,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.reply(404, {"error": "Not found."})
             self.reply(200, snapshot())
-        except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
+        except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, details.DetailsError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
             self.reply(400, {"error": str(e)})
         except ConnectionError:
             raise
@@ -1024,12 +1067,15 @@ def load_everything():
     load_category_data()
     views.update(load_views())
     last_view.update(load_or_empty(LAST_VIEW))
+    turned_off.update(load_turned_off())
     sizes.update(load_folder_sizes())
     chosen_loaders.update(load_loaders())
     favorites.update(load_favorites())
+    my_details.update(details.from_file(load_or_empty(MY_DETAILS)))
     load_library()
     reviews.load()
     install_sizes.load()
+    gameinfo.load()
     deals.load()
     giveaways.load()
     custom.load()

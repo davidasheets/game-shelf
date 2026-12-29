@@ -25,8 +25,8 @@ ITEMS = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?"
 BATCH = 50
 
 lock = threading.Lock()
-table = {"checked": 0, "games": {}}  # {game id: {"app", "name", "percent", "level", "count"}}
-state = {"running": False, "done": 0, "total": 0, "message": "", "error": ""}
+table = {"checked": 0, "games": {}, "none": []}  # games: {game id: {"app", "name", "percent", "level", "count"}}, none: ids nothing was found for
+state = {"done": 0, "total": 0, "message": "", "error": ""}
 
 
 class LookupFailed(Exception):
@@ -74,6 +74,13 @@ def wanted(games):
         if not game["gone"] and game["title"]:
             groups.setdefault(saves.title_key(game["title"]), []).append(game)
     return {key: group for key, group in groups.items() if key and not any(g["reviews"] or g["store"] == "steam" for g in group)}
+
+
+def about(games):
+    """For the window that offers this look-up."""
+    ids, none = {g["id"] for group in wanted(games).values() for g in group}, set(table.get("none") or [])
+    left = ids - set(table["games"])
+    return {"at": table["checked"], "games": len(ids), "could": len(left - none), "nothing": len(left & none)}
 
 
 def numbers():
@@ -169,34 +176,9 @@ def look_up(games):
         found = best(apps[key], names[key], info, main[key])
         if found:
             out.update((g["id"], found) for g in group)
-    data = {"checked": int(time.time()), "games": out}
+    none = sorted(g["id"] for group in groups.values() for g in group if g["id"] not in out)
+    data = {"checked": int(time.time()), "games": out, "none": none}
     datafiles.save(FILE, data, indent=0)
     table = data
     matched = sum(any(g["id"] in out for g in group) for group in groups.values())
     return f"Found Steam reviews for {matched:,} of {len(groups):,} games."
-
-
-def start(games):
-    """Look everything up in the background. The page asks for status() meanwhile."""
-    with lock:
-        if state["running"]:
-            return
-        state.update(running=True, done=0, total=0, message="Starting", error="")
-
-    def run():
-        try:
-            message, error = look_up(games), ""
-        except LookupFailed as e:
-            message, error = "", f"{e} Your earlier scores are unchanged."
-        except Exception as e:
-            logs.problem()
-            message, error = "", f"The lookup failed ({type(e).__name__}). Your earlier scores are unchanged."
-        with lock:
-            state.update(running=False, message=message, error=error)
-
-    threading.Thread(target=run, daemon=True).start()
-
-
-def status():
-    with lock:
-        return dict(state)

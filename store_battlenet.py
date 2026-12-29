@@ -19,6 +19,7 @@ LAUNCHER = "Battle.net"
 MARK = "Battle.net.exe"
 STARTER = "Battle.net Launcher.exe"  # what the Start menu opens. It updates Battle.net first if needed
 PAGE = {"name": "Battle.net", "slowStart": True,
+        "gives": ["installedAt", "updatedAt", "lastPlayed", "genres", "developer", "publisher"],
         "folderHelp": "Paste the path of the folder Battle.net is in, such as D:\\Battle.net.",
         "confirmUninstall": "This starts Battle.net's own uninstaller, which removes the game from your drive. Windows may ask for permission first.",
         "opening": {"install": "Opening {title} in Battle.net. Use the Install button there. If it still says Play, press that first.",
@@ -239,6 +240,14 @@ def installed_as(uids, installs):
     return next((u for u in sorted(uids, key=lambda u: (len(u), u)) if installs.get(u, {}).get("done") and os.path.isdir(installs[u]["path"])), None)
 
 
+def updated_at(path):
+    """Battle.net writes this file in the game's folder at the end of an install or update, and not when the game is played."""
+    try:
+        return int(os.path.getmtime(os.path.join(path, ".build.info")))
+    except OSError:
+        return None
+
+
 def last_played():
     """{uid: when}. The rest of this file isn't looked at."""
     try:
@@ -271,13 +280,14 @@ def read(known=frozenset()):
                 "battlenet", number, p["title"], genres=p["genres"], developer=company,
                 publisher=company or ("Activision" if p["title"].startswith("Call of Duty") else ""),
                 lastPlayed=max((played.get(u, 0) for u in p["uids"]), default=0) or None,
-                installed=bool(uid), path=here.get("path"), size=here.get("size"), installedAt=folder_made(here["path"]) if uid else None,
+                installed=bool(uid), path=here.get("path"), size=here.get("size"),
+                installedAt=folder_made(here["path"]) if uid else None, updatedAt=updated_at(here["path"]) if uid else None,
                 _cover=p["cover"], _uids=p["uids"],
                 _keep=number in owned or number not in judged))  # a free game is listed only while it's installed
     for uid, here in installs.items():  # not in the catalog, or not yet
         if installed_as([uid], installs) and not NOT_FOR_PLAYERS.search(uid) and not any(uid in p["uids"] for p in products.values()):
             games.append(make_game("battlenet", uid, os.path.basename(here["path"]), installed=True, path=here["path"], size=here["size"],
-                                   installedAt=folder_made(here["path"]), lastPlayed=played.get(uid), _uids=[uid], _keep=False))
+                                   installedAt=folder_made(here["path"]), updatedAt=updated_at(here["path"]), lastPlayed=played.get(uid), _uids=[uid], _keep=False))
     if not games and not mine and not known:
         raise StoreError("Battle.net hasn't saved your games yet. Open Battle.net, sign in, then refresh.")
     return games

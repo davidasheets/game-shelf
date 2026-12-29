@@ -16,6 +16,7 @@ MARK = os.path.join("storage", "galaxy-2.0.db")
 CATEGORIES = "GOG Galaxy"
 OPEN = "goggalaxy://"
 PAGE = {"name": "GOG", "time": True, "sells": True,
+        "gives": ["cats", "added", "installedAt", "updatedAt", "lastPlayed", "year", "genres", "features", "tags", "rating", "critics", "developer", "publisher", "installSize"],
         "folderHelp": "Paste the path of GOG Galaxy's data folder. It's normally C:\\ProgramData\\GOG.com\\Galaxy, even when Galaxy itself is on another drive.",
         "opening": {"view": "Opening {title} in GOG Galaxy.",
                     "install": "Opening {title} in GOG Galaxy. Use the Install button there.",

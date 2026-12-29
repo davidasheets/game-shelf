@@ -18,8 +18,8 @@ const pickIn=(select,value)=>{select.value=value;if(select.value!==value)throw E
 const ALL=["Bare","Full","Lent","Tucked"],without=(...some)=>ALL.filter(t=>!some.includes(t));
 
 // ---- the "none" choice of every filter with a list
-const NONE={cats:["No category",["Bare","Lent","Tucked"]],genres:["No genre",without("Full")],developer:["Unknown",without("Full")],
-  publisher:["Unknown",without("Full")],fav:["Not favorites",without("Full")],own:["Your own",without("Lent")],status:["Not installed",["Bare","Lent"]]};
+const NONE={cats:["No category",["Bare","Lent","Tucked"]],genres:["No genre",without("Full")],features:["Not known",without("Full")],tags:["No tags",without("Full")],developer:["Unknown",without("Full")],
+  publisher:["Unknown",without("Full")],fav:["Not favorites",without("Full")],own:["Your own",without("Lent")],progress:["No status",without("Full")],drive:["No known drive",without("Full")],status:["Not installed",["Bare","Lent"]]};
 for(const [k,[label,want]] of Object.entries(NONE)){
   test(`${KINDS[k].name}: "${label}" shows exactly the games without one`,()=>{
     openBox(k);tick(k,label);
@@ -113,8 +113,8 @@ test("Every filter is covered by one of these tests",()=>
   same(Object.keys(KINDS).filter(k=>!KINDS[k].num&&!KINDS[k].date&&!(k in NONE)),["store"],"Filters without a test"));
 
 // ---- grouping
-for(const [by,name] of Object.entries({category:"No category",genre:"No genre",developer:"Unknown developer",publisher:"Unknown publisher",year:"Unknown year",
-  reviews:"No reviews",critics:"No critic score",installedAt:"Not installed",installSize:"Size not known",played:"Not played"}))
+for(const [by,name] of Object.entries({category:"No category",genre:"No genre",feature:"Features not known",rating:"No age rating",developer:"Unknown developer",publisher:"Unknown publisher",year:"Unknown year",
+  reviews:"No reviews",critics:"No critic score",installedAt:"Not installed",installSize:"Size not known",played:"Not played",progress:"No status",score:"No score",drive:"No known drive"}))
   test(`Group by ${by}: "${name}" holds the games without one, and comes last`,()=>{
     lib.favorites=[];take(lib);pickIn($("group"),by);
     const heads=items.filter(x=>"head" in x),held=[];let now;
@@ -126,6 +126,143 @@ test("A developer called Unknown something isn't taken for an unknown one",()=>{
   lib.favorites=[];lib.games.find(g=>g.title==="Bare").developer="Unknown Worlds";lib.games.find(g=>g.title==="Lent").developer="Zebra";take(lib);
   pickIn($("group"),"developer");
   same(items.filter(x=>"head" in x).map(x=>x.head),["Able","Unknown Worlds","Zebra","Unknown developer"],"Groups");
+});
+
+// ---- your status, score and hidden games
+const press=async(button,done)=>{button.click();for(let i=0;i<200&&!done();i++)await new Promise(r=>setTimeout(r,10));if(!done())throw Error("Nothing happened")};
+const idOf=title=>entries.find(g=>g.title===title).id;
+const heads=()=>items.filter(x=>"head" in x).map(x=>x.head);
+test("Status and score can be set and taken away in a game's window",async()=>{
+  openGame(idOf("Bare"));
+  const box=k=>$("detail").querySelector(`[data-note="${k}"]`),now=()=>{const g=entries.find(g=>g.title==="Bare");return [g.progress,g.score]};
+  same([box("progress").value,box("score").value],["",""],"At first");
+  await press({click:()=>pickIn(box("progress"),"playing")},()=>now()[0]);await press({click:()=>pickIn(box("score"),"10")},()=>now()[1]);
+  same(now(),["playing",10],"Set");
+  take(await api("library"));same(now(),["playing",10],"After a refresh");
+  openGame(idOf("Bare"));same([box("progress").value,box("score").value],["playing","10"],"In the window");
+  await press({click:()=>pickIn(box("progress"),"")},()=>!now()[0]);await press({click:()=>pickIn(box("score"),"")},()=>!now()[1]);
+  same("gog:2" in lib.details,false,"Nothing left");
+  $("detail").close();
+});
+test("Statuses are sorted and grouped in their own order, scores from high to low",()=>{
+  lib.favorites=[];lib.details={"steam:1":{progress:"done",score:8},"gog:2":{progress:"new",score:10},"steam:4":{progress:"playing",score:9}};take(lib);
+  pickIn($("group"),"progress");same(heads(),["Not started","Playing","Finished","No status"],"Status groups");
+  pickIn($("group"),"score");same(heads(),["10 out of 10","9 out of 10","8 out of 10","No score"],"Score groups");
+  pickIn($("group"),"sort");
+  pickIn($("sort"),"progress");same(items.filter(g=>g.id).map(g=>g.title),["Bare","Lent","Full","Tucked"],"Sorted by status");same(heads(),["Not started","Playing","Finished","No status"],"Same as sort, status");
+  pickIn($("sort"),"score");same(items.filter(g=>g.id).map(g=>g.title),["Bare","Lent","Full","Tucked"],"Sorted by score");same(heads(),["10 out of 10","9 out of 10","8 out of 10","No score"],"Same as sort, score");
+  pickIn($("sort"),"drive");same(heads(),["D:","No known drive"],"Same as sort, drive");
+  lib.games.find(g=>g.title==="Full").path="z:\\Full";take(lib);pickIn($("group"),"drive");same(heads(),["Z:","No known drive"],"Games without a drive come last");
+});
+test("The drive comes from the game's folder",()=>same(["d:\\Games\\X","E:/Y","\\\\nas\\games\\X","",null].map(driveOf),["D:","E:","\\\\nas\\games","",""],"Drives"));
+test("A hidden game is left out of the list, the search and every count until you ask for it",async()=>{
+  openGame(idOf("Full"));await press($("detail").querySelector('[data-act="hide"]'),()=>!$("detail").open);
+  same(titles(),without("Full"),"Listed");same(ticks("status").map(t=>[t.label,t.count]),[["Installed","0"],["Not installed","2"],["In several stores","0"],["Not available","1"],["Hidden","1"]],"Counts");
+  same(ticks("cats").find(t=>t.label==="Later (Steam)")?.count,"0","In its category");
+  openBox("genres");same(ticks("genres").some(t=>t.label==="RPG"),false,"Its genre");
+  S.q=query="full";render();same(titles(),[],"Searched");same($("info").querySelector("[data-hidden]").textContent,"Show 1 hidden","Offered");
+  S.q=query="bare";render();same($("info").querySelector("[data-hidden]"),null,"Not offered when it doesn't match");
+  S.q=query="";tick("status","Installed");same(titles(),[],"Installed");tick("status","Installed");
+  $("info").querySelector("[data-hidden]").click();same(titles(),["Full"],"Shown");same($("info").querySelector("[data-hidden]"),null,"Nothing more to offer");
+  same($("list").querySelector(".meta").textContent.includes("Hidden"),true,"Marked");
+  pickIn(sideBox("status").querySelector("[data-mode]"),"none");same(titles(),without("Full"),"Is none of Hidden");same($("info").querySelector("[data-hidden]")?.textContent,"Show 1 hidden","Offered again");
+  pickIn(sideBox("status").querySelector("[data-mode]"),"any");tick("status","Not installed");same(titles(),["Bare","Full","Lent"],"Hidden or not installed");
+  await reopen();same(titles(),["Bare","Full","Lent"],"Opened again");
+});
+test("Hiding can be undone in the game's window",async()=>{
+  lib.details={"steam:1":{hidden:true}};await api("details",{ids:["steam:1"],hidden:true});take(await api("library"));
+  tick("status","Hidden");openGame(idOf("Full"));
+  const button=()=>$("detail").querySelector('[data-act="hide"]');same(button().textContent,"Stop hiding","Button");
+  await press(button(),()=>!lib.details["steam:1"]?.hidden);same([$("detail").open,button().textContent],[true,"Hide this game"],"Still open");
+  $("detail").close();clearBoxes();render();same(titles(),ALL,"All back");
+  same(ticks("status").some(t=>t.label==="Hidden"),false,"No Hidden choice without hidden games");
+});
+test("Several games can be hidden, and given a status and a score, at once",async()=>{
+  const choose=()=>{if(!selecting)$("select").click();for(const t of ["Bare","Lent"])$("list").querySelector(`.game[data-id="${idOf(t)}"]`).click()};
+  const all=k=>["Bare","Lent"].map(t=>entries.find(g=>g.title===t)[k]);
+  choose();await press({click:()=>pickIn($("bulk").querySelector('[data-note="progress"]'),"hold")},()=>all("progress")[0]);same([all("progress"),picked.size],[["hold","hold"],0],"Status");
+  choose();await press({click:()=>pickIn($("bulk").querySelector('[data-note="score"]'),"7")},()=>all("score")[0]);same(all("score"),[7,7],"Score");
+  choose();await press($("bulk").querySelector('[data-b="hide"]'),()=>all("hid")[0]);same([all("hid"),titles()],[[true,true],["Full","Tucked"]],"Hidden");
+  same(entries.find(g=>g.title==="Full").progress,"done","Others are left alone");
+  tick("status","Hidden");choose();same($("bulk").querySelector('[data-b="hide"]').textContent,"Stop hiding","Button");
+  await press($("bulk").querySelector('[data-b="hide"]'),()=>!all("hid")[0]);same(all("hid"),[false,false],"Back");
+  await api("details",{ids:["gog:2","steam:4"],progress:"",score:null});
+});
+test("Every store's copy of a game shares its status, score and hiding",async()=>{
+  lib.games.push({...lib.games.find(g=>g.title==="Bare"),id:"epic:9",store:"epic"});lib.details={"epic:9":{progress:"done",score:3,hidden:true}};take(lib);
+  same(entries.filter(g=>g.title==="Bare").map(g=>[g.progress,g.score,g.hid]),[["done",3,true],["done",3,true]],"Shown for both");
+  const real=api,sent=[];
+  try{api=async(path,body)=>{sent.push([path,{...body,ids:body.ids.sort()}]);return lib};await note(["gog:2"],{score:4})}finally{api=real}
+  same(sent,[["details",{ids:["epic:9","gog:2"],score:4}]],"Changed for both");
+});
+
+// ---- features, tags and age ratings
+test("A game can be found by what it has all of",()=>{
+  lib.games.find(g=>g.title==="Bare").features=["Single-player"];take(lib);
+  openBox("features");tick("features","Single-player");same(titles(),["Bare","Full"],"One feature");
+  tick("features","Achievements");same(titles(),["Bare","Full"],"Any of two");
+  pickIn(sideBox("features").querySelector("[data-mode]"),"all");same(titles(),["Full"],"Both");
+  clearBoxes();openBox("tags");tick("tags","Dark");same(titles(),["Full"],"Tag");
+});
+test("A tag written another way in a saved view still works",()=>{
+  S=clean({filters:[{k:"tags",mode:"any",on:["turn-based"]}]});take(lib);
+  same([boxOf("tags").on,titles()],[["Turn-Based"],["Full"]],"Tag");
+});
+const rated=(...list)=>{for(const [title,board,name,age] of list)lib.games.find(g=>g.title===title).ageRating={board,name,age};lib.favorites=[];take(lib)};
+test("Ages can be a range, are sorted and grouped by number, and 0 counts as an age",()=>{
+  rated(["Bare","USK","All ages",0],["Lent","PEGI","7+",7]);
+  openBox("rating");typeEnd("rating","hi","12");same(titles(),["Bare","Lent"],"Up to 12");
+  sideBox("rating").querySelector("[data-blank]").click();same(titles(),["Bare","Lent","Tucked"],"With the ones without a rating");
+  clearBoxes();render();typeEnd("rating","lo","13");same(titles(),["Full"],"From 13");clearBoxes();
+  const want=["All ages","Ages 7 and up","Ages 13 and up","No age rating"];
+  pickIn($("group"),"rating");same(heads(),want,"Groups");
+  pickIn($("group"),"sort");pickIn($("sort"),"rating");same(heads(),want,"Same as sort");same(items.filter(g=>g.id).map(g=>g.title),["Bare","Lent","Full","Tucked"],"Sorted");
+});
+test("Copies share an age rating, the same one whichever is shown",()=>{
+  lib.games.push({...lib.games.find(g=>g.title==="Full"),id:"gog:9",store:"gog",ageRating:{board:"PEGI",name:"16+",age:16}},{...lib.games.find(g=>g.title==="Full"),id:"epic:9",store:"epic",ageRating:null});take(lib);
+  same(entries.filter(g=>g.title==="Full").map(g=>ratingText(g.rating)),["ESRB Teen","ESRB Teen","ESRB Teen"],"Ratings");
+});
+test("A game's window shows its features, tags and age rating",()=>{
+  openGame(idOf("Full"));
+  const facts=Object.fromEntries([...$("detail").querySelectorAll("dt")].map(t=>[t.textContent,t.nextElementSibling.textContent]));$("detail").close();
+  same([facts.Features,facts.Tags,facts["Age rating"]],["Single-player, Achievements","Turn-Based, Dark","ESRB Teen"],"Facts");
+});
+const ABOUT_ONLINE={saves:{at:1700000000,games:1200,covered:1000},reviews:{at:0,games:9,could:1500,nothing:0},sizes:{at:null,games:9,known:2,could:1,newer:3,nothing:4},
+  details:{at:0,rating:3000,features:5,borrowed:6,nothing:0,waiting:7}};
+const nowOnline=more=>({now:"",waiting:[],finished:0,results:{},message:"",done:0,total:0,...more});
+const cardOf=k=>[...$("lookups").querySelector(`[data-get="${k}"]`).closest("section").querySelectorAll("dd")].map(d=>d.innerText);
+test("Get online information says what each look-up sends, downloads and could fill in",async()=>{
+  const real=api;let about=ABOUT_ONLINE;
+  try{
+    api=async()=>nowOnline({about});
+    await $("online").onclick();
+    same([...$("lookups").querySelectorAll("section button")].map(b=>[b.dataset.get,b.disabled]),[["saves",false],["reviews",false],["sizes",false],["details",false]],"Buttons");
+    if(cardOf("saves")[2]!==new Date(17e11).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}))throw Error("Date: "+cardOf("saves")[2]);
+    same(["reviews","sizes"].map(k=>cardOf(k).slice(2)),[["Never","Reviews for up to 1,500 games."],["Date not known","Install sizes for up to 1 game.\nNewer sizes for 3 games.\nGOG has no size for 4 games."]],"Counts");
+    same(cardOf("details")[3].split("\n"),["Age ratings for up to 3,000 games.","Features and tags for up to 5 GOG games.","Publisher, release year and tags for up to 6 Epic games.",
+      "7 games can't be looked up yet, because no Steam number is known. Get Steam reviews first to find more of them."],"Details");
+    about={...ABOUT_ONLINE,saves:{at:0,games:9,covered:0},sizes:{at:5,games:9,known:9,could:0,newer:0,nothing:0}};
+    $("lookups").close();await $("online").onclick();
+    same([cardOf("sizes")[3],$("lookups").querySelector('[data-get="reviews"]').disabled,$("lookups").querySelector('[data-said="reviews"]').textContent.includes("first")],["Nothing new.",true,true],"Without the list");
+  }finally{api=real;$("lookups").close();online=null}
+});
+test("Get everything asks for all four, shows how far they are and says how each ended",async()=>{
+  const real=api,sent=[],text=k=>$("lookups").querySelector(`[data-said="${k}"]`).textContent;
+  const later=[nowOnline({now:"reviews",waiting:["sizes"],finished:1,results:{saves:{text:"List here",ok:true}},message:"Getting reviews",done:1,total:4}),nowOnline({finished:3,results:{saves:{text:"List here",ok:true},reviews:{text:"No answer",ok:false}}})];
+  try{
+    api=async(path,body)=>{
+      if(path==="last-view")return {};
+      sent.push(path+(body?.start?" start "+body.start:body?.about?" about":""));
+      return path==="library"?lib:body.start?nowOnline({now:"saves",waiting:["reviews"],message:"Downloading"}):body.about?{...(sent.length>1?later[0]:nowOnline()),about:ABOUT_ONLINE}:later.length>1&&sent.filter(s=>s==="online").length>1?later.pop():later[0];
+    };
+    await $("online").onclick();$("lookups").querySelector('[data-get="all"]').click();
+    for(let i=0;i<80&&!$("onlineBusy").textContent.includes("25%");i++)await new Promise(r=>setTimeout(r,25));
+    same([text("saves"),text("reviews"),text("sizes"),$("onlineBusy").textContent],["List here","Getting reviews… 25%","Waiting for its turn…","Getting reviews… 25%"],"Busy");
+    same(["saves","reviews","sizes","all"].map(k=>$("lookups").querySelector(`[data-get="${k}"]`).disabled),[false,true,true,false],"Buttons while busy");
+    $("lookups").close();
+    for(let i=0;i<80&&followingOnline;i++)await new Promise(r=>setTimeout(r,25));
+  }finally{api=real;if($("lookups").open)$("lookups").close();online=null}
+  same([sent,$("toast").textContent,$("onlineBusy").textContent],[["online about","online start saves,reviews,sizes,details","online","library","online about","online","library"],"No answer",""],"Finished");
 });
 
 // ---- names in another spelling
@@ -149,7 +286,7 @@ const reopen=async()=>{
   S=clean();viewName="";query="";$("q").value="";starting=true;take(await api("library"));
 };
 test("It opens with the filters, sorting and columns of last time",async()=>{
-  openBox("genres");tick("genres","RPG");pickIn($("sort"),"year");$("dir").click();S.view="rows";S.columns=["year","size"];S.group="store";render();
+  openBox("genres");tick("genres","RPG");pickIn($("sort"),"year");$("dir").click();S.view="rows";S.columns=["year","installSize"];S.group="store";render();
   const before=JSON.stringify(S);await reopen();
   same(JSON.stringify(S),before,"Settings");same(titles(),["Full"],"Shown");same($("sort").value,"year","Sort menu");
 });
@@ -178,21 +315,21 @@ test("Every filter is in exactly one group of Add filter",()=>{
   S.filters=[];render();  // so none is left out for being on the left already
   $("side").querySelector("[data-add]").click();
   const seen=[...$("side").querySelectorAll(".kinds>div")].map(d=>[d.querySelector("h3").textContent,[...d.querySelectorAll("button")].map(b=>b.textContent)]);
-  same(seen,[["Location",["Store","On this PC","Family share"]],["Date",["Bought date","Install date","Last updated","Last played","Released"]],["Time",["Time played","Steam time","GOG time","Epic time"]],
-    ["Categories",["My categories","Favorites","Genre","Steam reviews","Critic score"]],["Creators",["Developer","Publisher"]],["Size",["Install size","Size on disk"]]],"Groups");
+  same(seen,[["Location",["Store","On this PC","Install drive","Family share"]],["Date",["Bought date","Install date","Last updated","Last played","Released"]],["Time",["Time played","Steam time","GOG time","Epic time"]],
+    ["Categories",["My categories","Favorites","My status","Genre","Features","Tags","Age rating","My score","Steam reviews","Critic score"]],["Creators",["Developer","Publisher"]],["Size",["Size"]]],"Groups");
 });
 test("A group without filters left isn't shown, and boxes keep the order of the groups",()=>{
-  for(const k of ["size","developer","publisher"]){$("side").querySelector("[data-add]").click();$("side").querySelector(`[data-new="${k}"]`).click()}
-  same([...$("side").querySelectorAll(".fbox")].map(b=>b.dataset.kind),["store","status","cats","developer","publisher","size"],"Boxes");
+  for(const k of ["installSize","developer","publisher"]){$("side").querySelector("[data-add]").click();$("side").querySelector(`[data-new="${k}"]`).click()}
+  same([...$("side").querySelectorAll(".fbox")].map(b=>b.dataset.kind),["store","status","cats","developer","publisher","installSize"],"Boxes");
   $("side").querySelector("[data-add]").click();
-  same([...$("side").querySelectorAll(".kinds h3")].map(h=>h.textContent),["Location","Date","Time","Categories","Size"],"Groups left");
+  same([...$("side").querySelectorAll(".kinds h3")].map(h=>h.textContent),["Location","Date","Time","Categories"],"Groups left");
 });
 
 test("View options has every choice once, in the same groups as the filters",()=>{
   const seen=[...document.querySelectorAll("#fields>div")].map(d=>[d.querySelector("h3").textContent,[...d.querySelectorAll("input")].map(b=>b.value)]);
   same(seen.flatMap(x=>x[1]).sort(),[...PICKABLE].sort(),"Choices");
-  same(seen,[["Location",["store","installed"]],["Date",["added","installedAt","updatedAt","lastPlayed","year"]],["Time",["minutes"]],
-    ["Categories",["cats","genres","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize","size"]]],"Groups");
+  same(seen,[["Location",["store","installed","drive"]],["Date",["added","installedAt","updatedAt","lastPlayed","year"]],["Time",["minutes"]],
+    ["Categories",["cats","progress","genres","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]]],"Groups");
 });
 test("Every choice in View options can be ticked and unticked, for covers and for the list",()=>{
   for(const [view,key] of [["covers","overlay"],["rows","columns"]]){
@@ -206,8 +343,8 @@ test("Every choice in View options can be ticked and unticked, for covers and fo
 });
 test("The sort menus have every choice once, in the same groups",()=>{
   const seen=id=>[...$(id).children].map(x=>x.tagName==="OPTGROUP"?[x.label,[...x.children].map(o=>o.value)]:x.value);
-  const groups=[["Location",["store","installed"]],["Date",["added","installedAt","updatedAt","lastPlayed","year"]],["Time",["minutes"]],
-    ["Categories",["cats","genres","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize","size"]]];
+  const groups=[["Location",["store","installed","drive"]],["Date",["added","installedAt","updatedAt","lastPlayed","year"]],["Time",["minutes"]],
+    ["Categories",["cats","progress","genres","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]]];
   same(seen("sort"),["title",...groups],"Sort");same(seen("sort2"),["",...groups],"Then");
   pickIn($("sort"),"minutes");
   same(seen("sort2"),["","title",...groups.filter(g=>g[0]!=="Time")],"Then, without the only choice of a group");
@@ -224,7 +361,7 @@ test("The Group menu uses the same groups, in the same order",()=>{
   const seen=[...$("group").children].map(x=>x.tagName==="OPTGROUP"?[x.label,[...x.children].map(o=>o.value)]:x.value);
   same(seen.slice(0,2),["","sort"],"Above the groups");
   same(seen.slice(2).map(x=>x[0]),Object.keys(SECTIONS),"Groups");
-  const filter={installed:"status",played:"minutes",category:"cats",genre:"genres"};
+  const filter={installed:"status",played:"minutes",category:"cats",genre:"genres",feature:"features"};
   for(const [name,all] of seen.slice(2)){
     const kinds=all.map(v=>filter[v]||v);
     same(kinds,SECTIONS[name].filter(k=>kinds.includes(k)),name);
@@ -313,6 +450,150 @@ test("Every choice in every menu is accepted, and still chosen afterwards",()=>{
     pickIn($(id),value);same($(id).value,value,id);same(clean(JSON.parse(JSON.stringify(S))),S,`Settings after ${id} ${value}`);
   }
   for(const value of [...$("wsort").options].map(o=>o.value)){pickIn($("wsort"),value);same($("wsort").value,value,"wsort")}
+});
+// ---- the divider between the left side and the games
+const drag=(from,to)=>{
+  const bar=$("split"),at=(type,x)=>bar.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:1,clientX:x}));
+  at("pointerdown",from);at("pointermove",to);at("lostpointercapture",to);
+};
+const widths=()=>[sideNow(),Math.round(document.querySelector("main").getBoundingClientRect().left),$("split").getAttribute("aria-valuenow")];
+const roomy=run=>async()=>{
+  same(innerWidth>=740,true,`Wide enough to test (${innerWidth})`);
+  try{setSide(SIDE.first);await run()}finally{delete localStorage.shelfSide;showSide()}
+};
+test("Dragging the divider changes both sides and is remembered",roomy(()=>{
+  same(widths(),[240,240,"240"],"Before");
+  drag(243,283);same([widths(),localStorage.shelfSide],[[280,280,"280"],"280"],"Dragged");
+  drag(281,282);same(widths(),[280,280,"280"],"Only clicked");
+  document.body.style.removeProperty("--side");showSide();same(widths(),[280,280,"280"],"Opened again");
+  same([document.body.classList.contains("sizing"),document.activeElement===$("split")],[false,false],"Let go");
+  $("split").dispatchEvent(new MouseEvent("dblclick"));same(widths(),[240,240,"240"],"Double-clicked");
+}));
+test("A wider left side puts its buttons and choices beside each other",roomy(()=>{
+  const lines=els=>new Set([...els].map(e=>Math.round(e.getBoundingClientRect().top))).size;
+  const now=()=>[lines(document.querySelectorAll("#pages .btn")),lines(sideBox("store").querySelectorAll(".opt"))],all=ticks("store").length;
+  same(now(),[3,all],"Usual width");
+  setSide(480);same(now(),[1,Math.ceil(all/2)],"Wide");
+  setSide(SIDE.min);same(now(),[3,all],"Narrowest");
+  same(document.querySelector("nav").scrollWidth<=document.querySelector("nav").clientWidth,true,"Nothing sticks out");
+}));
+test("The divider stops while there is still room on both sides",roomy(()=>{
+  drag(240,-500);same(sideNow(),SIDE.min,"Far left");
+  const most=Math.min(SIDE.max,innerWidth-460);
+  drag(SIDE.min,5000);same([sideNow(),$("split").getAttribute("aria-valuemax")],[most,String(most)],"Far right");
+}));
+test("The divider can be moved with the keys",roomy(()=>{
+  const press=key=>$("split").dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true,cancelable:true}));
+  press("ArrowRight");same(sideNow(),260,"Right");press("ArrowLeft");press("ArrowLeft");same(sideNow(),220,"Left");
+  press("Home");same(sideNow(),SIDE.min,"Home");press("End");same(sideNow(),Math.min(SIDE.max,innerWidth-460),"End");
+}));
+test("A kept width that makes no sense gives the usual one",roomy(()=>{
+  for(const bad of ["","x","-5","99999","NaN"]){localStorage.shelfSide=bad;showSide();same(sideNow(),240,bad)}
+}));
+// ---- Manage filters
+const menuHas=k=>{  // where an option can be chosen: Add filter or its box, both sorts, the Group menu, columns and cover text
+  adding=true;renderSide();
+  const field=k==="status"?"installed":k,has=(id,v)=>[...$(id).options].some(o=>o.value===v),shown=$("fields").querySelector(`[value="${field}"]`);
+  const out=[!!$("side").querySelector(`[data-new="${k}"],[data-kind="${k}"]`),has("sort",field),S.sort===field||has("sort2",field),[...$("group").options].some(o=>o.value&&optionOfGroup(o.value)===k),!!shown&&!shown.closest("[hidden]")];
+  adding=false;return out;
+};
+const answer=async(run,button)=>{  // press a button in the question that comes up. Gives its title
+  const done=run();await new Promise(r=>setTimeout(r));
+  if(!$("ask").open)throw Error("Nothing was asked");
+  const title=$("ask").querySelector("h2").textContent;
+  $("ask").querySelector(button==="yes"?"[value=ok]":".btn:not(.main)").click();await done;return title;
+};
+const onAgain=run=>async()=>{try{await run()}finally{if($("offers").open)$("offers").close();if($("ask").open)$("ask").close();await turn(ORDER,true)}};
+test("Every option that is turned off is gone from every menu, and back once it's on",onAgain(async()=>{
+  S.time="store";render();
+  for(const k of ORDER){
+    const before=menuHas(k);
+    if(!before.some(Boolean)&&k!=="own")throw Error(`${k} isn't in any menu`);
+    await turn([k],false);same(menuHas(k),[false,false,false,false,false],`${k} off`);
+    await turn([k],true);if(FIRST_BOXES.includes(k))S.filters.push(newBox(k));same(menuHas(k),before,`${k} on`);
+  }
+}));
+test("With everything turned off the menus are empty and nothing breaks",onAgain(async()=>{
+  await turn(ORDER,false);
+  same([[...$("sort").options].map(o=>o.value),[...$("group").options].map(o=>o.value),sideBox("store"),$("side").querySelector("[data-add]"),[...$("fields").children].every(p=>p.hidden)],[["title"],["","sort"],null,null,true],"Menus");
+  same(titles(),ALL,"Shown");$("side").querySelector("[data-reset]").click();same(S.filters,[],"Reset");
+}));
+test("Turning an option off takes it out of the current view",onAgain(async()=>{
+  openBox("genres");tick("genres","RPG");same(titles(),["Full"],"Filtered");
+  S=clean({...S,group:"genre",sort:"genres",sort2:"year",dir2:-1,view:"rows",columns:["genres","year"],overlay:["genres"]});render();
+  await turn(["genres"],false);
+  same([titles(),boxOf("genres"),S.group,S.sort,S.dir,S.sort2,S.columns,S.overlay],[ALL,undefined,"","year",-1,"",["year"],[]],"Afterwards");
+  same([...$("heads").children].map(b=>b.dataset.f),["title","year"],"Column heads");
+  await turn(["year"],false);same([S.sort,S.dir,S.sort2],["title",1,""],"Back to the title");
+}));
+test("The times per store can be turned off one by one",onAgain(async()=>{
+  S=clean({time:"store",view:"rows",columns:["minutes"],sort:"gogTime"});render();
+  await turn(["gogTime"],false);same([shownFields(),S.sort],[TIMES.filter(t=>t!=="gogTime"),"title"],"One off");
+  S=clean({time:"store",sort:"steamTime"});await turn(["minutes"],false);pickIn($("time"),"total");same(S.sort,"title","No total to fall back on");
+}));
+test("A saved view that needs an option asks before it opens",onAgain(async()=>{
+  openBox("genres");tick("genres","RPG");S.group="year";await saveView("Mine");
+  await turn(["genres","year","tags"],false);same(sameView("Mine"),false,"No longer the same");
+  viewName="";$("q").value=S.q="bare";query="bare";render();const before=JSON.stringify(S);
+  same(await answer(()=>openView("Mine"),"no"),"Turn “Released” and “Genre” back on?","Asked");
+  same([JSON.stringify(S),viewName,[...OFF].sort()],[before,"",["genres","tags","year"]],"Stays as it was");
+  await answer(()=>openView("Mine"),"yes");
+  same([titles(),S.group,viewName,[...OFF],sameView("Mine")],[["Full"],"year","Mine",["tags"],true],"Opened");
+  take(await api("library"));same([...OFF],["tags"],"Remembered");
+}));
+test("A saved view that doesn't use the option opens without asking",onAgain(async()=>{
+  openBox("genres");S.columns=["genres"];S.view="covers";S.sort="year";await saveView("Plain");
+  await turn(["genres"],false);S.sort="title";render();
+  openView("Plain");same([$("ask").open,S.sort,S.columns,sameView("Plain")],[false,"year",[],true],"Opened");
+  for(const [what,s] of Object.entries({sort:{sort:"genres"},sort2:{sort2:"genres"},group:{group:"genre"},columns:{view:"rows",columns:["genres"]},overlay:{overlay:["genres"]},filters:{filters:[{k:"genres",on:["RPG"]}]}}))
+    same(lacking(clean({columns:[],filters:[],...s})),["genres"],what);
+}));
+test("Hidden games can still be reached while “On this PC” is off",onAgain(async()=>{
+  await api("details",{ids:[lib.games.find(g=>g.title==="Bare").id],hidden:true});await turn(["status"],false);
+  await answer(async()=>{$("info").querySelector("[data-hidden]").click()},"yes");
+  for(let i=0;i<40&&!hiddenShown();i++)await new Promise(r=>setTimeout(r,25));
+  same([titles(),OFF.has("status")],[["Bare"],false],"Shown");
+  take(await api("details",{ids:[lib.games.find(g=>g.title==="Bare").id],hidden:false}));
+}));
+test("The Manage filters window turns options off and on",onAgain(async()=>{
+  $("manageFilters").click();const d=$("offers"),box=k=>d.querySelector(`input[value="${k}"]`),until=async ok=>{for(let i=0;i<80&&!ok();i++)await new Promise(r=>setTimeout(r,25));same(ok(),true,String(ok))};
+  same([...d.querySelectorAll("input")].map(b=>b.value),ORDER,"Lists everything");
+  S.sort="year";render();box("year").click();await until(()=>OFF.has("year"));await until(()=>d.querySelector("[role=status]").textContent.includes("Released"));
+  box("tags").click();await until(()=>OFF.has("tags"));await until(()=>!d.querySelector("[role=status]").textContent);
+  box("year").click();await until(()=>!OFF.has("year"));
+  d.querySelector("[data-all]").click();await until(()=>!OFF.size);await until(()=>box("tags").checked);
+}));
+test("A year taken from Steam doesn't tell two copies apart",()=>{
+  const old={store:"gog",title:"Twin",year:2004,developer:"Aa",publisher:""},late={title:"Twin",year:2020,developer:"Bb",publisher:""};
+  same([clash(old,{...late,store:"steam"}),clash(old,{...late,store:"epic"})].map(Boolean),[true,false]);
+});
+test("Copies share Steam's reviews, but critic scores and sizes only when shown once",()=>{
+  const was=[lib.games,S.combine,S.prefer],full=lib.games.find(g=>g.title==="Full");
+  const twin={...full,id:"epic:99",store:"epic",installed:false,path:null,size:null,installSize:null,reviews:null,reviewLevel:null,critics:null};
+  const seen=on=>{S.combine=on;buildEntries();return entries.filter(g=>g.title==="Full").map(g=>[g.store,g.reviews,g.critics,g.installSize])};
+  try{
+    lib.games=[...lib.games,twin];
+    same(seen(false).sort(),[["epic",90,null,null],["steam",90,88,5e9]],"Apart");same(seen(true),[["steam",90,88,5e9]],"Once");
+    lib.games=[{...full,installed:false,path:null,size:null},{...twin,installed:true,size:7e9}];S.prefer="epic";
+    same(seen(true),[["epic",90,88,7e9]],"Once, with Epic's copy first");
+  }finally{[lib.games,S.combine,S.prefer]=was;buildEntries()}
+});
+test("Size is what's on disk once a game is installed, and marked as an estimate before that",()=>{
+  const was=lib.games,full=was.find(g=>g.title==="Full"),f=FIELDS.installSize;
+  const seen=more=>{lib.games=[{...full,installSize:9e9,...more}];buildEntries();const g=entries[0],v=f.show(g);return [g.installSize,v&&f.over(v,g)]};
+  const out={installed:false,path:null,size:null};
+  try{same([seen({}),seen(out),seen({...out,installSize:null}),seen({size:null})],[[5e9,bytes(5e9)+" on disk"],[9e9,"~"+bytes(9e9)+" to install"],[null,""],[9e9,"~"+bytes(9e9)+" on disk"]],"Sizes")}
+  finally{lib.games=was;buildEntries()}
+});
+test("Manage filters says which stores have the information, and what is borrowed",()=>{
+  for(const [s,{gives,fromSteam=[]}] of Object.entries(ABOUT))same([...gives,...fromSteam].filter(k=>!ORDER.includes(k)||gives.includes(k)&&fromSteam.includes(k)),[],s);
+  const said=Object.fromEntries(ORDER.map(k=>[k,sourcesOf(k)]).filter(([,from])=>from));
+  same(said,{own:"Steam",added:"Steam, GOG, Epic",year:"Steam, GOG; Epic [from Steam]",minutes:"Steam, GOG, Epic",features:"Steam, GOG, Epic",tags:"Steam, GOG; Epic [from Steam]",
+    rating:"Steam, GOG; Epic and Battle.net [from Steam]",reviews:"Steam; GOG, Epic and Battle.net [from Steam]",critics:"Steam, GOG",
+    publisher:"Steam, GOG, Battle.net; Epic [from Steam]",installSize:"Steam, GOG, Epic; Battle.net [only when installed]"},"Sources");
+  drawOffers();
+  const shown=k=>$("offers").querySelector(`[value="${k}"]`).nextElementSibling.textContent;
+  same(["store","progress","steamTime","year"].map(shown),["Store","My status","Steam time","Released (Steam, GOG; Epic [from Steam])"],"Shown");
 });
 test("Odd category names work like any other",async()=>{
   const odd=[`<b>"it's" & more`,"constructor","__proto__","toString","  two  spaces","ünï – 日本 🎮"];

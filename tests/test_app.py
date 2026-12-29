@@ -20,7 +20,7 @@ class AppCase(Case):
     def setUp(self):
         super().setUp()
         self.addCleanup(app.wait_for_sizes)  # it may still be saving
-        for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.favorites, app.chosen_loaders, app.accounts, app.switched,
+        for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.turned_off, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.switched,
                      app.hidden, app.imported, app.epic_names, custom.mine):
             kept.clear()
         self.replace(app, "SOURCES", {})
@@ -279,6 +279,22 @@ class Library(AppCase):
             with self.assertRaises(app.BadRequest):
                 app.keep_last_view({"settings": settings})
         self.assertEqual(self.saved("last-view.json")["name"], "Mine")
+
+    def test_filters_can_be_turned_off_and_on(self):
+        app.turn_options({"names": ["genres", "tags"], "on": False})
+        app.turn_options({"names": ["year"], "on": False})
+        self.assertEqual((app.snapshot()["turnedOff"], app.load_turned_off()), (["genres", "tags", "year"], {"genres", "tags", "year"}))
+        app.turn_options({"names": ["tags", "critics"], "on": True})
+        self.assertEqual((app.snapshot()["turnedOff"], self.saved("turned-off.json")), (["genres", "year"], {"options": ["genres", "year"]}))
+        for names, on in ((None, True), ([], True), ("year", True), ([5], True), (["<b>"], False), (["a" * 41], False), (["a"] * 201, False), (["year"], None), (["year"], 1)):
+            with self.assertRaises(app.BadRequest, msg=str((names, on))):
+                app.turn_options({"names": names, "on": on})
+        self.assertEqual(app.load_turned_off(), {"genres", "year"})
+
+    def test_a_strange_list_of_turned_off_filters_is_ignored(self):
+        for found, wanted in ((None, set()), ("year", set()), (["year", 5, None], {"year"})):
+            app.save_json(app.TURNED_OFF, {"options": found})
+            self.assertEqual(app.load_turned_off(), wanted)
 
     def test_removing_a_custom_game_leaves_no_trace(self):
         game = app.change_custom({"action": "save", "title": "My own"})

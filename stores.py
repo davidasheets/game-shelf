@@ -5,7 +5,9 @@ Windows, that goes in windows.py. A store's file has:
 
   LABEL, LAUNCHER   the launcher's name, on its own and inside a sentence
   MARK              what the launcher's folder has in it, to recognize it by
-  PAGE              what page.html needs to know: "name", "folderHelp" (where that folder is), and optionally "time" (whether it records
+  PAGE              what page.html needs to know: "name", "folderHelp" (where that folder is), "gives" (which of the filters
+                    it has information for, by their names in SECTIONS in page.html, for Manage filters), and optionally "fromSteam" (which
+                    of them gameinfo.py fills in from Steam: "year", "tags" or "publisher"), "time" (whether it records
                     time played), "sells" (whether the wishlist can open it), "confirmUninstall" (what to ask first), "opening" ({action: what
                     to say}, with {title} for the game) and "slowStart" (whether to say so before the launcher has answered)
   home()            the launcher's folder
@@ -76,17 +78,20 @@ def one_spelling(listed):
     def key(name):
         return "".join(name.split()).casefold()
 
-    for fields in (("developer", "publisher"), ("genres",)):
+    def names(g, field):
+        return g.get(field) or [] if field in ("genres", "tags") else [g[field]]
+
+    for fields in (("developer", "publisher"), ("genres",), ("tags",)):
         spellings = {}  # {key: {spelling: number of games}}
         for g in listed:
-            for name in {tidy(n) for f in fields for n in (g[f] if f == "genres" else [g[f]])}:
+            for name in {tidy(n) for f in fields for n in names(g, f)}:
                 counts = spellings.setdefault(key(name), {})
                 counts[name] = counts.get(name, 0) + 1
         best = {k: min(counts, key=lambda n: (-counts[n], not n[:1].isupper(), sum(c.isupper() for c in n), len(n), n))
                 for k, counts in spellings.items()}  # when it's a tie, "Atlus" rather than "ATLUS" or "atlus"
         for g in listed:
             for f in fields:
-                g[f] = list(dict.fromkeys(best[key(n)] for n in g[f])) if f == "genres" else best[key(g[f])]
+                g[f] = list(dict.fromkeys(best[key(n)] for n in names(g, f))) if f in ("genres", "tags") else best[key(g[f])]
 
 
 # ---------------------------------------------------------------- having a launcher do something

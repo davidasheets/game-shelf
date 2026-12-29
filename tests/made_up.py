@@ -71,10 +71,10 @@ def varint(number):
 
 
 def license_cache(owners):
-    """owners: [(package, account number)]"""
+    """owners: [(package, account number)], with the time they got it as an optional third"""
     out = b""
-    for package, account in owners:
-        entry = varint(1 << 3) + varint(package) + varint(12 << 3) + varint(account)
+    for package, account, *when in owners:
+        entry = varint(1 << 3) + varint(package) + b"".join(varint(2 << 3 | 5) + struct.pack("<I", t) for t in when) + varint(12 << 3) + varint(account)
         out += varint(2 << 3 | 2) + varint(len(entry)) + entry
     return store_steam.unscramble(out + bytes(4), ME)  # scrambling it twice gives the original
 

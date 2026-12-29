@@ -11,6 +11,7 @@ import time
 import unittest
 
 import app
+import gameinfo
 import giveaways
 import stores
 
@@ -39,8 +40,9 @@ def fill():
     """Four games, see page_tests.js."""
     now = int(time.time())
     full = stores.make_game("steam", "1", "Full", genres=["RPG"], developer="Able", publisher="Public", year=2001, minutes=600, lastPlayed=now - 864000,
-                            added=now - 10**8, installed=True, installedAt=now - 10**7, updatedAt=now - 10**6, path=None, size=5 * 10**9, installSize=5 * 10**9,
-                            reviews=90, reviewLevel=8, critics=88)
+                            added=now - 10**8, installed=True, installedAt=now - 10**7, updatedAt=now - 10**6, path=r"D:\Invented\Full", size=5 * 10**9, installSize=5 * 10**9,
+                            reviews=90, reviewLevel=8, critics=88, features=["Single-player", "Achievements"], tags=["Turn-Based", "Dark"])
+    gameinfo.table["steam"]["1"] = {"checked": now, "rating": gameinfo.american("t")}
     app.games.clear()
     app.games.update((g["id"], g) for g in (full, stores.make_game("gog", "2", "Bare"), stores.make_game("epic", "3", "Tucked", gone=True),
                                             stores.make_game("steam", "4", "Lent", sharedBy="Friend", minutes=30)))
@@ -48,6 +50,7 @@ def fill():
     app.imported.update({"Steam": {"Later": {"to": "Later", "ids": ["steam:1"]}}})
     app.hidden.add("Secret")
     app.favorites.add("steam:1")
+    app.my_details["steam:1"] = {"progress": "done", "score": 8}
 
 
 def run_page():
@@ -58,6 +61,7 @@ def run_page():
     server.found, server.finished = {}, threading.Event()
     browser = None
     try:
+        case.replace(gameinfo, "table", {"gog": {}, "steam": {}})
         fill()
 
         def offline(source):
@@ -72,7 +76,7 @@ def run_page():
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
         with tempfile.TemporaryDirectory(prefix="Game-Shelf-tests-", ignore_cleanup_errors=True) as profile:
             browser = subprocess.Popen(
-                [EDGE, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--disable-background-networking",
+                [EDGE, "--headless=new", "--window-size=1280,900", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--disable-background-networking",
                  "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", f"--user-data-dir={profile}",
                  f"http://127.0.0.1:{app.PORT}/?key=the-key"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:

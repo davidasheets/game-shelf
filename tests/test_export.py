@@ -31,10 +31,11 @@ class Export(AppCase):
         self.assertEqual({k: rows["1"][k] for k in wanted}, wanted)
         self.assertEqual((rows["2"]["Status"], rows["3"]["Status"], rows["3"]["Shared by"]), ("Not available", "Not installed", "Friend"))
 
-    def test_a_size_borrowed_from_another_store_is_left_out(self):
+    def test_a_size_is_not_taken_from_another_stores_copy(self):
         app.games["steam:1"]["installSize"] = 2e9
         app.games["gog:3"]["title"] = "Apple"
         self.assertEqual([self.rows()[n]["Install size (GB)"] for n in ("1", "3")], ["2.0", ""])
+        self.assertEqual({g["id"]: g["installSize"] for g in app.snapshot()["games"]}, {"steam:1": 2e9, "steam:2": None, "gog:3": None})
 
     def test_titles_cannot_break_the_file_or_run_as_formulas(self):
         titles = ['A "quoted", title', "Größe\nzwei", '=HYPERLINK("x")', "-KLAUS-", "+1", "@home"]

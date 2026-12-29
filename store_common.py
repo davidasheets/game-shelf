@@ -20,6 +20,9 @@ GENRE_NAMES = {  # so the same genre has one name in every store
     "Sport": "Sports", "Card & Board Game": "Card Game", "Quiz/Trivia": "Trivia",
     "Hack and slash/Beat 'em up": "Hack and Slash", "MMO": "Massively Multiplayer",
 }
+# Every store has its own words for what a game can do, so each store's file turns them into these.
+FEATURES = ["Single-player", "Multiplayer", "Online multiplayer", "Local multiplayer", "Co-op", "Online co-op", "Local co-op", "PvP", "MMO",
+            "Cross-platform play", "Controller support", "Partial controller support", "Achievements", "Cloud saves", "VR"]
 chosen_folders = {}  # {store: folder the user picked}, for a launcher that isn't where the system says it is
 
 
@@ -31,6 +34,8 @@ def tidy(text):
 def make_game(store, app_id, title, **extra):
     game = {
         "id": f"{store}:{app_id}", "store": store, "title": tidy(title), "genres": [],
+        "features": [], "tags": [],  # what the game can do, in the words of FEATURES, and the store's own tags
+        "ageRating": None,  # {"board", "name", "age"}, see gameinfo.py
         "developer": "", "publisher": "", "year": None, "minutes": 0, "lastPlayed": None,
         "added": None, "installed": False, "installedAt": None, "updatedAt": None,
         "reviews": None, "reviewLevel": None, "critics": None, "path": None, "size": None, "installSize": None, "summary": "",
@@ -45,6 +50,7 @@ def make_game(store, app_id, title, **extra):
     game.update(extra)
     game["developer"], game["publisher"] = tidy(game["developer"]), tidy(game["publisher"])
     game["genres"] = sorted({GENRE_NAMES.get(g, g) for g in map(tidy, game["genres"]) if g})
+    game["features"] = sorted(set(game["features"]), key=FEATURES.index)
     return game
 
 
@@ -123,7 +129,9 @@ def proto_fields(data, pos, end):
             value = (pos, pos + size)
             pos += size
         elif kind in (1, 5):
-            pos += 8 if kind == 1 else 4
+            size = 8 if kind == 1 else 4
+            value = int.from_bytes(data[pos:pos + size], "little")
+            pos += size
         else:
             raise ValueError("Not a protobuf message.")
         yield key >> 3, value

@@ -6,7 +6,8 @@ See all your Steam, GOG, Epic and Battle.net games in one place, and install, pl
 
 
 - **Find games** by store, genre, developer, time played, review score, size and more, and save the views you like.
-- **Organize them** with favorites and your own categories, starting from your Steam collections and GOG tags.
+- **Organize them** with favorites and your own categories, starting from your Steam collections and GOG tags. Note how far you got and your own score, and hide games you don't want to see.
+- **Find something to play** by features such as co-op or controller support, by tags, or by age rating.
 - **Add other games** that aren't from these stores.
 - **Keep a wishlist** with the price you want to pay, and check it for deals.
 - **See giveaways**: games you can claim for free right now.
@@ -18,7 +19,7 @@ See all your Steam, GOG, Epic and Battle.net games in one place, and install, pl
 
 It needs 64-bit Windows 10 or 11, and shows the games of whichever launchers are on your PC. The exe isn't signed, so Windows may warn you the first time you open it.
 
-**To update**, close Game-Shelf and replace the exe. **To back up or move it**, take the `Game-Shelf-data` folder beside the exe along: it holds your categories, views, wishlist and settings.
+**To update**, close Game-Shelf and replace the exe. **To back up or move it**, take the `Game-Shelf-data` folder beside the exe along: it holds your categories, statuses, scores, views, wishlist and settings.
 
 ## Your privacy
 

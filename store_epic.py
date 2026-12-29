@@ -13,9 +13,18 @@ MARK = os.path.join("cache", "prod", "account")
 CATEGORIES = "Epic"
 OPEN = "com.epicgames.launcher://"
 PAGE = {"name": "Epic", "time": True, "sells": True,
+        "gives": ["cats", "added", "installedAt", "updatedAt", "lastPlayed", "genres", "features", "developer", "installSize"],
+        "fromSteam": ["year", "tags", "publisher"],
         "folderHelp": "Paste the path of the Epic launcher's data folder. It's normally com.epicgames.eglv2 inside your AppData\\Local folder, "
                       "even when the launcher is on another drive.",
         "confirmUninstall": "This hands the request to the Epic launcher, which removes the game from your drive."}
+
+
+FEATURES = {
+    "Single Player": ["Single-player"], "Multiplayer": ["Multiplayer"], "Online Multiplayer": ["Online multiplayer", "Multiplayer"],
+    "Local Multiplayer": ["Local multiplayer", "Multiplayer"], "Co-op": ["Co-op", "Multiplayer"], "Competitive": ["PvP", "Multiplayer"],
+    "Cross Platform": ["Cross-platform play", "Multiplayer"], "MMO": ["MMO", "Multiplayer"], "Controller Support": ["Controller support"], "VR": ["VR"],
+}
 
 
 def home():
@@ -101,6 +110,21 @@ def read_installs(root):
     return latest, finished
 
 
+def last_played(root, account):
+    """{game's name: when it was started last}. The launcher notes this for each account, and drops a game that's uninstalled."""
+    try:
+        noted = load_json(os.path.join(root, "last-played.json"))[account]
+        return {key.rpartition(":")[2]: iso_to_unix(when) for key, when in noted.items()}
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return {}  # nothing was started yet, or it's written differently now
+
+
+def features_of(entry, item):
+    names = [f for t in entry.get("tags") or [] if t.get("groupName") == "feature" for f in FEATURES.get(t.get("name"), [])]
+    # The tags never mention cloud saves, but the game's details say which folder they're made of.
+    return names + ["Cloud saves"] * bool(((item.get("customAttributes") or {}).get("CloudSaveFolder") or {}).get("value"))
+
+
 def read(known=frozenset()):
     root, library = library_files()
     catalog_path = os.path.join(root, "cache", "prod", "catalog-cache.json")
@@ -111,6 +135,7 @@ def read(known=frozenset()):
     if os.path.exists(playtime):
         seconds = {p["artifactId"]: p["totalTime"] for p in load_json(playtime).get("items", [])}
 
+    played = last_played(root, os.path.basename(os.path.dirname(library)))
     installed, when, updated = {}, {}, {}
     latest, finished = read_installs(root)
     for entry in latest.values():
@@ -148,7 +173,8 @@ def read(known=frozenset()):
         games.append(make_game(
             "epic", ids["appName"], entry.get("title") or item.get("title") or ids["appName"],
             genres=[t["name"] for t in entry.get("tags") or [] if t.get("groupName") == "genre"],
-            developer=item.get("developer") or "", minutes=seconds.get(ids["appName"], 0) // 60,
+            features=features_of(entry, item), developer=item.get("developer") or "",
+            minutes=seconds.get(ids["appName"], 0) // 60, lastPlayed=played.get(ids["appName"]),
             added=iso_to_unix(entry.get("acquisitionDate")), installed=bool(folder), path=folder,
             installedAt=when.get(ids["appName"]), updatedAt=updated.get(ids["appName"]),
             _cover=cover, _coverUrl=image and image["url"] + "?h=480&w=360&resize=1",

@@ -30,7 +30,7 @@ class Saving(Case):
     def test_the_version_comes_first_in_every_layout(self):
         for form in ({}, {"indent": 0}, {"separators": (",", ":")}):
             datafiles.save(path("views.json"), {"a": {}}, **form)
-            self.assertRegex(text_of("views.json"), r'^\{\s*"version":\s*1,\s*"data"')
+            self.assertRegex(text_of("views.json"), r'^\{\s*"version":\s*2,\s*"data"')
 
     def test_a_failed_save_keeps_the_old_file(self):
         datafiles.save(path("favorites.json"), {"games": ["steam:1"]})
@@ -83,6 +83,51 @@ class Upgrading(Case):
         before = text_of("views.json")
         self.upgrade()
         self.assertEqual((text_of("views.json"), self.backups()), (before, []))
+
+    def size_view(self, *filters, **more):
+        """What becomes of a view with these filters from when there were two sizes: {filter: what it's set to}."""
+        put("views.json", {"version": 1, "data": {"Mine": {"filters": list(filters), **more}}})
+        self.upgrade()
+        view = datafiles.load(path("views.json"))["Mine"]
+        return {f["k"]: (f["mode"], f["on"]) if "on" in f else (f["lo"], f["hi"], f["blank"]) for f in view.pop("filters")}, view
+
+    def test_the_two_sizes_became_one(self):
+        found = self.size_view(sort="size", sort2="year", dir=-1, columns=["store", "size"], overlay=["size", "year", "installSize"])
+        self.assertEqual(found, ({}, {"sort": "installSize", "sort2": "year", "dir": -1, "columns": ["store", "installSize"], "overlay": ["year", "installSize"]}))
+        put("last-view.json", {"version": 1, "data": {"name": "size", "settings": {"sort": "size"}}})
+        self.upgrade()
+        self.assertEqual(datafiles.load(path("last-view.json")), {"name": "size", "settings": {"sort": "installSize"}})
+
+    def test_a_filter_by_size_on_disk_still_finds_only_installed_games(self):
+        def size(k="size", lo="", hi="", blank=False):
+            return {"k": k, "lo": lo, "hi": hi, "blank": blank}
+
+        def status(mode, *on):
+            return {"k": "status", "mode": mode, "on": list(on)}
+        for before, after in (
+                ([size(lo="5")], {"installSize": ("5", "", False), "status": ("any", ["in"])}),
+                ([size()], {"installSize": ("", "", False)}),
+                ([size(lo="9", hi="5")], {"installSize": ("9", "5", False)}),
+                ([size(lo="5", blank=True)], {"installSize": ("5", "", True)}),
+                ([size("installSize", hi="7")], {"installSize": ("", "7", False)}),
+                ([size(), size("installSize", hi="7")], {"installSize": ("", "7", False)}),
+                ([size(hi="30"), size("installSize")], {"installSize": ("", "30", False), "status": ("any", ["in"])}),
+                ([size(lo="5", hi="30"), size("installSize", lo="10", hi="100")], {"installSize": ("10", "30", False), "status": ("any", ["in"])}),
+                ([status("any"), size(lo="5")], {"status": ("any", ["in"]), "installSize": ("5", "", False)}),
+                ([status("any", "in", "out"), size(lo="5")], {"status": ("any", ["in"]), "installSize": ("5", "", False)}),
+                ([status("any", "dup"), size(lo="5")], {"status": ("all", ["dup", "in"]), "installSize": ("5", "", False)}),
+                ([status("all", "dup", "in"), size(lo="5")], {"status": ("all", ["dup", "in"]), "installSize": ("5", "", False)}),
+                ([status("none", "dup"), size(lo="5")], {"status": ("none", ["dup", "gone", "out"]), "installSize": ("5", "", False)})):
+            with self.subTest(before):
+                self.assertEqual(self.size_view(*before)[0], after)
+
+    def test_views_in_a_strange_form_do_not_stop_the_upgrade(self):
+        for strange in ([], {"a": 5}, {"a": {"filters": 5, "columns": 5}}, {"a": {"filters": [5]}}, {"a": {"filters": [{"k": "size", "lo": [], "hi": None}]}},
+                        {"a": {"filters": [{"k": "size", "lo": "5"}, {"k": "status", "on": [[], "in"]}]}}):
+            with self.subTest(strange):
+                put("views.json", {"version": 1, "data": strange})
+                self.upgrade()
+                datafiles.load(path("views.json"))
 
     def test_skipped_releases_go_through_every_step_in_order(self):
         datafiles.save(path("favorites.json"), {"games": []})

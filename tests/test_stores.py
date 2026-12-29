@@ -1,3 +1,4 @@
+import json
 import os
 import struct
 import time
@@ -25,10 +26,12 @@ class Steam(Case):
     def test_a_game_and_its_details(self):
         game = self.read(
             {10: game_info("Invented Quest", common={
-                "genres": {"0": 3, "1": 9999}, "associations": {"0": {"type": "developer", "name": "Nobody"}, "1": {"type": "publisher", "name": "No One"}},
+                "genres": {"0": 3, "1": 9999}, "category": {"category_38": 1, "category_2": 1, "category_29": 1, "other": 1},
+                "store_tags": {"10": 21, "2": 1716, "0": 122, "3": 99999999}, "associations": {"0": {"type": "developer", "name": "Nobody"}, "1": {"type": "publisher", "name": "No One"}},
                 "steam_release_date": 1000000000, "review_percentage": 91, "review_score": 8, "metacritic_score": 77})},
             {1: ([10], {})}, played={"10": {"Playtime": 95, "LastPlayed": 1700000000}})["10"]
-        wanted = {"title": "Invented Quest", "genres": ["RPG"], "developer": "Nobody", "publisher": "No One", "year": 2001, "reviews": 91,
+        wanted = {"title": "Invented Quest", "genres": ["RPG"], "tags": ["RPG", "Roguelike", "Adventure"],
+                  "features": ["Single-player", "Multiplayer", "Online multiplayer", "Co-op", "Online co-op"], "developer": "Nobody", "publisher": "No One", "year": 2001, "reviews": 91,
                   "critics": 77, "minutes": 95, "lastPlayed": 1700000000, "installed": False, "gone": False, "sharedBy": None, "path": None}
         self.assertEqual({k: game[k] for k in wanted}, wanted)
 
@@ -64,6 +67,21 @@ class Steam(Case):
                           owners=[(1, ME), (2, FRIEND), (3, ME), (4, FRIEND)], family={ME: "Me", FRIEND: "Friend"})
         self.assertEqual({k: g["sharedBy"] for k, g in found.items()}, {"10": None, "11": "Friend", "12": None})
         self.assertEqual(store_steam.sharing["problem"], "")
+
+    def test_the_bought_date_is_the_first_day_it_was_yours(self):
+        apps = {n: game_info(f"Game {n}") for n in (10, 11, 12, 13, 14)}
+        packages = {1: ([10, 11], {}), 2: ([11], {}), 3: ([12], {}), 4: ([13], {}), 5: ([13], {}), 6: ([14], {})}
+        owners = [(1, ME, 1500000000), (2, ME, 1400000000), (3, FRIEND, 1300000000), (4, FRIEND, 1200000000), (5, ME, 1600000000), (6, ME, 0)]
+        found = self.read(apps, packages, owners=owners, family={ME: "Me", FRIEND: "Friend"})
+        self.assertEqual({k: g["added"] for k, g in found.items()}, {"10": 1500000000, "11": 1400000000, "12": None, "13": 1600000000, "14": None})
+
+    def test_a_package_licensed_twice_counts_from_the_first_time(self):
+        for times in ((1500000000, 1400000000), (1400000000, 1500000000), (0, 1400000000)):
+            store_steam.licenses.clear()
+            self.assertEqual(self.read({10: game_info("Game")}, {1: ([10], {})}, owners=[(1, ME, t) for t in times])["10"]["added"], 1400000000)
+
+    def test_without_a_license_file_there_is_no_bought_date(self):
+        self.assertIsNone(self.read({10: game_info("Game")}, {1: ([10], {})})["10"]["added"])
 
     def test_a_missing_or_changed_license_file_only_matters_in_a_family(self):
         apps, packages = {10: game_info("Game")}, {1: ([10], {})}
@@ -176,6 +194,30 @@ class Epic(Case):
         self.assertEqual((games[0]["minutes"], games[0]["developer"], games[0]["added"]), (120, "Nobody", 1704164645))
         self.assertEqual(games[0]["dlc"], {"owned": [{"name": "Extra level", "id": "item-Extra"}], "total": 2})
         self.assertEqual(games[0]["_link"], "ns:item-One:One")
+
+    def test_genres_and_features(self):
+        self.setup_epic([("One", "Invented One", self.GAME, {"tags": [
+            {"groupName": "genre", "name": "RPG"}, {"groupName": "feature", "name": "Competitive"}, {"groupName": "feature", "name": "Single Player"},
+            {"groupName": "feature", "name": "Something new"}, {"groupName": "subscription", "name": "VR"}]})])
+        game = store_epic.read()[0]
+        self.assertEqual((game["genres"], game["features"], game["tags"]), (["RPG"], ["Single-player", "Multiplayer", "PvP"], []))
+
+    def test_a_cloud_save_folder_counts_as_a_feature(self):
+        folder = {"CloudSaveFolder": {"type": "STRING", "value": "{AppData}/One"}}
+        self.setup_epic([("One", "One", {**self.GAME, "customAttributes": folder}, {"tags": [{"groupName": "feature", "name": "VR"}]}),
+                         ("Two", "Two", {**self.GAME, "customAttributes": {"CloudSaveFolder": {"value": ""}, "CloudSaveFolder_MAC": {"value": "x"}}}, {}),
+                         ("Three", "Three", {**self.GAME, "customAttributes": None}, {})])
+        self.assertEqual({g["title"]: g["features"] for g in store_epic.read()}, {"One": ["Cloud saves", "VR"], "Two": [], "Three": []})
+
+    def test_last_played(self):
+        self.setup_epic([("One", "One", self.GAME, {}), ("Two", "Two", self.GAME, {}), ("Three", "Three", self.GAME, {})])
+        when = "2024-01-02T03:04:05.786819700+00:00"
+        self.write("Epic", "last-played.json", text=json.dumps({"abc123": {"ns:item-One:One": when, "Three": when}, "other": {"ns:item-Two:Two": when}}))
+        self.assertEqual({g["title"]: g["lastPlayed"] for g in store_epic.read()}, {"One": 1704164645, "Two": None, "Three": 1704164645})
+        for strange in ("{", "[]", '{"abc123": 5}', '{"other": {}}', '{"abc123": {"ns:item-One:One": 5}}'):
+            with self.subTest(strange):
+                self.write("Epic", "last-played.json", text=strange)
+                self.assertEqual([g["lastPlayed"] for g in store_epic.read()], [None] * 3)
 
     def test_installs_follow_the_newest_line_of_the_journal(self):
         there, line = self.write("One", "game.txt"), {"installationId": "i1", "artifactId": "One", "complete": True}
