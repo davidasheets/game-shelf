@@ -8,6 +8,9 @@ from unittest import mock
 import app
 import custom
 import datafiles
+import gameinfo
+import reviews
+import sizes
 import stores
 import system
 
@@ -304,6 +307,42 @@ class Library(AppCase):
         app.change_custom({"action": "remove", "id": game})
         self.assertNotIn(game, app.games)
         self.assertEqual((self.saved("custom-games.json"), self.saved("categories.json"), app.load_favorites()), ({}, {"Fruit": []}, set()))
+
+
+class Restart(AppCase):
+    def test_what_was_kept_is_there_after_a_restart(self):
+        for module, table in ((gameinfo, {"gog": {}, "steam": {}}), (reviews, {"checked": 0, "games": {}, "none": []}), (sizes, {"gog": {}, "epic": {}, "checked": 0})):
+            self.replace(module, "table", table)
+        self.replace(app, "COVER_KEY", app.COVER_KEY)
+        app.save_json(app.LIBRARY, app.games)
+        app.change_details({"ids": ["steam:1"], "hidden": True, "progress": "done", "score": 8})
+        app.turn_options({"names": ["tags", "drive"], "on": False})
+        app.change_category({"op": "add", "name": "Fruit", "ids": ["steam:2"]})
+        app.change_favorite({"ids": ["gog:3"], "on": True})
+        app.change_view({"op": "save", "name": "Mine", "settings": {"sort": "title"}})
+        app.keep_last_view({"name": "Mine", "settings": {"sort": "year"}})
+        gameinfo.table["steam"]["1"] = {"checked": 5, "rating": gameinfo.american("t")}
+        gameinfo.save()
+        reviews.table.update(checked=6, none=["gog:3"])
+        datafiles.save(reviews.FILE, reviews.table)
+        sizes.table.update(gog={"3": ["build", 7]}, checked=8)
+        sizes.save()
+        tables = {module: json.loads(json.dumps(module.table)) for module in (gameinfo, reviews, sizes)}
+        before = app.snapshot()
+
+        for kept in (app.games, app.categories, app.views, app.last_view, app.turned_off, app.favorites, app.my_details):
+            self.assertTrue(kept)
+            kept.clear()
+        gameinfo.table.update(gog={}, steam={})
+        reviews.table = {"checked": 0, "games": {}, "none": []}
+        sizes.table.update(gog={}, epic={}, checked=0)
+        app.load_everything()
+        self.assertEqual({module: module.table for module in tables}, tables)
+        after = app.snapshot()
+        for part in ("games", "details", "turnedOff", "categories", "favorites", "views", "lastView"):
+            with self.subTest(part):
+                self.assertTrue(before[part])
+                self.assertEqual(after[part], before[part])
 
 
 class Requests(AppCase):

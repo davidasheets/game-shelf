@@ -451,6 +451,38 @@ test("Every choice in every menu is accepted, and still chosen afterwards",()=>{
   }
   for(const value of [...$("wsort").options].map(o=>o.value)){pickIn($("wsort"),value);same($("wsort").value,value,"wsort")}
 });
+test("Get everything works with the real server",async()=>{  // which has made-up look-ups, see test_page.py
+  const said=()=>["saves","reviews","sizes","details"].map(k=>$("lookups").querySelector(`[data-said="${k}"]`).textContent);
+  try{
+    await $("online").onclick();
+    for(const k of ["saves","reviews","sizes","details"])if(/undefined|NaN/.test(cardOf(k).join()))throw Error(`${k}: ${cardOf(k)}`);
+    same(cardOf("sizes")[2],"Never","GOG sizes");
+    const names=about=>Object.keys(about).sort().map(k=>[k,Object.keys(about[k]).sort()]);
+    same(names((await api("online",{about:true})).about),names(ABOUT_ONLINE),"What the server counts");
+    $("lookups").querySelector('[data-get="all"]').click();
+    for(let i=0;i<200&&!(said().every(Boolean)&&!followingOnline&&!$("onlineBusy").textContent);i++)await new Promise(r=>setTimeout(r,25));
+    same(said(),["saves: 4 games","reviews: 4 games","sizes: 4 games","details: 4 games"],"Answers");
+  }finally{$("lookups").close();online=null}
+});
+// ---- keeping your place
+for(const view of ["covers","rows"])test(`The game at the top stays there when sizes change (${view})`,async()=>{
+  const one=lib.games.find(g=>g.title==="Bare"),kept=[localStorage.shelfSize,localStorage.shelfSide,JSON.stringify(sizeNow)];
+  try{
+    take({...lib,games:Array.from({length:400},(_,i)=>({...one,id:"gog:"+(100+i),title:"Game "+(100+i)}))});
+    S.view=view;render();drawRest();
+    const box=$("scroll"),top=()=>box.getBoundingClientRect().top+60;
+    box.scrollTop=box.scrollHeight/2;
+    const s=SIZES[view];
+    for(const [what,change] of [["Largest",()=>setSize(s.max)],["Smallest",()=>setSize(s.min)],["Usual",()=>setSize(s.first)],["Wide side",()=>setSide(480)],["Narrow side",()=>setSide(SIDE.min)]]){
+      const first=[...$("list").querySelectorAll(".game")].find(b=>b.getBoundingClientRect().bottom>top()),at=()=>first.getBoundingClientRect().top,was=at(),before=box.scrollTop;
+      change();
+      if(Math.abs(at()-was)>3)throw Error(`${what}: ${first.title} moved by ${at()-was}, scrolled from ${before} to ${box.scrollTop}`);
+    }
+  }finally{
+    for(const [i,k] of ["shelfSize","shelfSide"].entries())if(kept[i]===undefined)delete localStorage[k];else localStorage[k]=kept[i];
+    sizeNow=JSON.parse(kept[2]);showSize();showSide();$("scroll").scrollTop=0;
+  }
+});
 // ---- the divider between the left side and the games
 const drag=(from,to)=>{
   const bar=$("split"),at=(type,x)=>bar.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:1,clientX:x}));

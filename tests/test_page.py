@@ -13,6 +13,7 @@ import unittest
 import app
 import gameinfo
 import giveaways
+import online
 import stores
 
 from . import HOME
@@ -63,6 +64,7 @@ def run_page():
     try:
         case.replace(gameinfo, "table", {"gog": {}, "steam": {}})
         fill()
+        case.replace(online, "ALL", {name: lambda games, name=name: f"{name}: {len(games)} games" for name in online.ALL})  # none goes online
 
         def offline(source):
             raise OSError("No internet in tests")
