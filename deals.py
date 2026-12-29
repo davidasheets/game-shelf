@@ -39,13 +39,18 @@ class DealsError(Exception):
 def load():
     try:
         data = datafiles.load(FILE)
-        wishes[:] = [{**blank(), **w} for w in data["games"] if isinstance(w["id"], str) and isinstance(w["title"], str)]
-        settings.update((k, v) for k, v in data["settings"].items() if type(v) is type(settings.get(k)) or k in ("storesAt", "waitUntil"))
+        wishes[:] = [datafiles.fitted(w, blank(), deals=are_deals) for w in data["games"] if isinstance(w["id"], str) and isinstance(w["title"], str)]
+        settings.update(datafiles.fitted(data["settings"], settings, stores=lambda s: isinstance(s, dict) and datafiles.are_texts(list(s.values()))))
     except FileNotFoundError:
         pass
     except (ValueError, LookupError, TypeError, AttributeError):
         wishes.clear()
         os.replace(FILE, FILE + ".damaged")  # set aside for repair
+
+
+def are_deals(value):
+    return isinstance(value, list) and all(isinstance(d, dict) and isinstance(d.get("store"), str) and isinstance(d.get("link"), str)
+                                           and datafiles.is_number(d.get("price")) for d in value)
 
 
 def save():

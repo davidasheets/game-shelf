@@ -44,7 +44,8 @@ def load():
         for source in NAMES:
             s = data["found"].get(source)
             if s and all(isinstance(g["id"], str) and isinstance(g["title"], str) for g in s["games"]):
-                found[source] = {"games": s["games"], "checked": float(s["checked"]), "tried": float(s["tried"]), "problem": str(s["problem"])}
+                texts = dict.fromkeys(("id", "store", "title", "link", "image", "worth", "steam", "endDay"), "")
+                found[source] = {"games": [datafiles.fitted(g, {**texts, "starts": None, "ends": None}) for g in s["games"]], "checked": float(s["checked"]), "tried": float(s["tried"]), "problem": str(s["problem"])}
         for name in ("hidden", "seen"):
             marks[name] = [i for i in data[name] if isinstance(i, str)]
         marks["daily"] = data["daily"] is not False

@@ -5,6 +5,7 @@ The names in __all__ are what a file for another system would have to offer too.
 import ctypes
 import os
 import re
+import struct
 import subprocess
 import threading
 import time
@@ -15,7 +16,7 @@ from ctypes import wintypes
 __all__ = ["NAME", "LISTED_AS", "PROGRAMS", "SHORTCUTS", "KINDS_TEXT", "EXAMPLE_FOLDER", "EXAMPLE_PROGRAM", "EXAMPLE_LOADER", "Declined",
            "private_folder", "steam_folder", "epic_folder", "gog_folder", "gog_account", "battlenet_folder", "battlenet_places",
            "uninstall_commands", "save_places", "is_full_path", "is_on_drive",
-           "drive_ready", "can_open", "open_address", "start_program", "start_gog", "is_running", "bring_forward_program", "open_folder", "about_program", "browse", "show_problem"]
+           "drive_ready", "bytes_written", "can_open", "open_address", "start_program", "start_gog", "is_running", "bring_forward_program", "open_folder", "about_program", "browse", "show_problem"]
 
 NAME = "Windows"
 LISTED_AS = "windows"  # in the list of save locations
@@ -181,8 +182,31 @@ kernel32 = ctypes.WinDLL("kernel32")
 kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
 kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+kernel32.CreateFileW.restype = wintypes.HANDLE
+kernel32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                     ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
 for name in ("Process32FirstW", "Process32NextW"):
     getattr(kernel32, name).argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+
+
+def bytes_written(path):
+    """How much of a file has been written, for one that was given its full size first. 0 if the drive can't tell.
+
+    It only asks for the file's attributes and shares everything, so it can't get in the way of the program writing it.
+    """
+    file = kernel32.CreateFileW(path, 0x80, 7, None, 3, 0, None)
+    if file == wintypes.HANDLE(-1).value:
+        return 0
+    try:
+        out, got = ctypes.create_string_buffer(16 + 24 * 64), wintypes.DWORD()
+        if not kernel32.DeviceIoControl(file, 0x90284, None, 0, out, len(out), ctypes.byref(got), None):  # FSCTL_QUERY_FILE_REGIONS
+            return 0
+        count = struct.unpack_from("<I", out, 8)[0]
+        regions = [struct.unpack_from("<qqI", out, 16 + 24 * i) for i in range(min(count, 64))]
+        return sum(length for _, length, kind in regions if kind & 1)  # 1: holds real data
+    finally:
+        kernel32.CloseHandle(file)
 
 
 def is_running(program):

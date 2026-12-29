@@ -58,7 +58,9 @@ def load():
         data = datafiles.load(FILE)
         for store in table:
             if isinstance(data.get(store), dict):
-                table[store] = {n: found for n, found in data[store].items() if isinstance(found, dict)}
+                table[store] = {n: datafiles.fitted(found, {"checked": 0}, features=datafiles.are_texts, tags=datafiles.are_texts, publisher=datafiles.is_text,
+                                                    year=datafiles.or_none(datafiles.is_number), rating=datafiles.or_none(stores.is_rating))
+                                for n, found in data[store].items() if isinstance(found, dict)}
     except (OSError, ValueError, AttributeError):
         pass  # never fetched, or damaged: the button fetches it again
 

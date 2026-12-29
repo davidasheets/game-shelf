@@ -128,8 +128,101 @@ test("A developer called Unknown something isn't taken for an unknown one",()=>{
   same(items.filter(x=>"head" in x).map(x=>x.head),["Able","Unknown Worlds","Zebra","Unknown developer"],"Groups");
 });
 
-// ---- your status, score and hidden games
 const press=async(button,done)=>{button.click();for(let i=0;i<200&&!done();i++)await new Promise(r=>setTimeout(r,10));if(!done())throw Error("Nothing happened")};
+
+// ---- installing
+test("A game that's being installed names its store",()=>{
+  const says=(title,x)=>{const game=lib.games.find(g=>g.title===title);coming.clear();coming.set(game.id,{game,until:Infinity,...x});showLeaving();return $("leaveBusy").textContent};
+  const bare=lib.games.find(g=>g.title==="Bare"),store=bare.store;
+  for(const [key,name] of Object.entries(STORES).filter(([k])=>k!=="custom")){
+    bare.store=key;
+    same(says("Bare",{begun:true,part:.25,total:4e9}),`${name} Installing Bare… 25%`,`${name}, part known`);
+    same(says("Bare",{begun:true,part:null}),`${name} Installing Bare…`,`${name}, part not known`);
+    same(says("Bare",{begun:false,part:null}),`Waiting for ${name} to install Bare…`,`${name}, not begun`);
+  }
+  bare.store=store;coming.clear();showLeaving();
+});
+
+test("An install that wasn't started here shows up by itself, and is noticed when it's done",async()=>{
+  const real=api,bare=lib.games.find(g=>g.title==="Bare"),asked=[];let answer={ids:[],progress:{[bare.id]:[1,4],"gog:unknown":[1,4]},still:[]};
+  const until=async what=>{for(let i=0;i<900&&!what();i++)await new Promise(r=>setTimeout(r,10));if(!what())throw Error("Nothing happened")};
+  api=async(what,body)=>{if(what==="refresh")return lib;if(what!=="installing")return real(what,body);asked.push(body.ids);return answer};
+  try{
+    settled.add(bare.id);due=true;
+    await until(()=>$("leaveBusy").textContent===`${STORES[bare.store]} Installing Bare… 25%`);
+    same([...coming.keys()],[bare.id],"Only games in the list");same(asked[0],[],"Not asked for");
+    coming.get(bare.id).until=Date.now()+2500;answer={...answer,still:[bare.id]};
+    await until(()=>!coming.size);same($("leaveBusy").textContent,"","A paused one goes away");
+    answer={ids:[],progress:{[bare.id]:[2,4]},still:[]};due=true;await until(()=>coming.size);
+    answer={ids:[bare.id],progress:{},still:[]};await until(()=>settled.has(bare.id));same($("leaveBusy").textContent,"","Done");
+  }finally{api=real;coming.clear();settled.clear();showLeaving()}
+});
+
+// ---- the Settings window
+const choose=async(k,v)=>{const box=$("prefs").querySelector(`[data-setting="${k}"]`);await press({click:()=>{box.value=v;box.dispatchEvent(new Event("change",{bubbles:true}))}},()=>lib.settings[k]===v)};
+test("Every choice in Settings can be made and is kept",async()=>{
+  $("settings").click();
+  for(const [k,s] of Object.entries(SETTINGS)){
+    same($("prefs").querySelector(`[data-setting="${k}"]`).value,s.choices[0][0],`${k} at first`);
+    for(const [v] of [...s.choices].reverse()){await choose(k,v);same((await api("library")).settings[k],v,`${k} ${v}`)}
+  }
+  await choose("messages","10");$("prefs").close();$("settings").click();same($("prefs").querySelector('[data-setting="messages"]').value,"10","Opened again");
+  await choose("messages","5");$("prefs").close();
+});
+test("A setting without a choice works as the first one offered",()=>{
+  for(const none of[{},undefined]){
+    lib.settings=none;
+    same(Object.keys(SETTINGS).map(setting),["5","5","back"],"Used");
+    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back"],"Shown");$("prefs").close();
+  }
+});
+test("Saved views in a strange form can still be shown",()=>{
+  const odd=[null,5,"x",[],{},[null],{a:null}],keys=Object.keys(clean({}));
+  for(const v of odd){
+    const views={Odd:v&&typeof v==="object"&&!Array.isArray(v)?v:{}};
+    for(const k of keys)views[k]={...S,[k]:v};
+    for(const last of[{settings:v,name:v},{settings:{...S,filters:v,sort:v},name:"Odd"},{settings:{...S,filters:[{k:"store",on:v,mode:v,lo:v,hi:v}]},name:"none"}]){
+      lib.views=views;lib.lastView=last;take({...lib});
+      for(const name of Object.keys(views)){S=allowed(clean(views[name]));viewText(S);render()}
+      S=allowed(clean(last.settings));render();
+    }
+  }
+});
+test("Messages stay as long as was chosen",()=>{
+  const real=setTimeout,times=[];
+  try{
+    window.setTimeout=(f,t)=>{times.push(t);return 0};
+    for(const v of["5","10","stay"]){lib.settings={messages:v};toast("Hello");same([$("toast").hidden,!!$("toast").querySelector("button")],[false,v==="stay"],v)}
+  }finally{window.setTimeout=real}
+  same(times,[5000,10000],"Times");
+  $("toast").querySelector("button").click();same($("toast").hidden,true,"Closed");$("toast").textContent="";
+});
+test("New installs are looked for as often as was chosen",()=>{
+  const now=Date.now;let time=now();Date.now=()=>time;
+  const looks=(seconds,busy=0)=>{let n=0;for(let i=0;i<seconds;i++){time+=1000;n+=timeToLook(busy)}return n};
+  try{
+    for(const [v,s] of[["5",5],["15",15],["60",60]]){
+      lib.settings={installs:v};due=true;same(looks(1),1,`${v}, right away`);
+      closer=0;same([looks(s-1),looks(1)],[0,1],v);closer=0;
+    }
+    lib.settings={installs:"refresh"};due=true;same(looks(1),1,"Refreshed");
+    same(looks(60),4,"A few closer looks when there may be one");same(looks(9999),0,"Only on refresh");
+    same(looks(10,1),5,"A known install is followed whatever was chosen");
+  }finally{Date.now=now;closer=0;due=true;lookedAt=0}
+});
+test("My games are read again as was chosen",async()=>{
+  const real=api;let reads=0;api=async(what,body)=>{if(what==="refresh"){reads++;return lib}return real(what,body)};
+  const back=async()=>{reads=0;lastRefresh=Date.now()-6e4;dispatchEvent(new Event("focus"));await 0;return reads};
+  try{
+    for(const [v] of SETTINGS.games.choices){lib.settings={games:v};same(await back(),v==="refresh"?0:1,v)}
+    touched=0;same(inUse(),false,"Nobody is busy");
+    dispatchEvent(new Event("wheel"));same(inUse(),true,"Scrolling");touched=0;
+    $("settings").click();touched=0;same(inUse(),true,"A window is open");$("prefs").close();
+    $("gear").open=true;same(inUse(),true,"A menu is open");$("gear").open=false;
+  }finally{api=real;touched=0}
+});
+
+// ---- your status, score and hidden games
 const idOf=title=>entries.find(g=>g.title===title).id;
 const heads=()=>items.filter(x=>"head" in x).map(x=>x.head);
 test("Status and score can be set and taken away in a game's window",async()=>{
@@ -636,6 +729,19 @@ test("Odd category names work like any other",async()=>{
   drawManager();
   for(const name of odd)take(await api("category",{op:"delete",name}));
 });
+test("An import says how many games were hidden and scores were brought in",async()=>{
+  const real=api,imported={created:[],added:{Cozy:2},failed:[],notes:[],hidden:1,scores:12},said=async found=>{
+    api=async(path,body)=>path==="import"?{...JSON.parse(JSON.stringify(lib)),imported:found}:real(path,body);
+    $("cats").querySelector('[data-m="import"]').click();
+    for(let i=0;i<80&&!$("cats").querySelector("[role=status]").textContent.match(/^(Cozy|Nothing)/);i++)await new Promise(r=>setTimeout(r,25));
+    return $("cats").querySelector("[role=status]").textContent;
+  };
+  $("manage").onclick();
+  try{
+    same(await said(imported),"Cozy: 2 added. 1 game hidden. 12 scores from GOG Galaxy.","Something new");
+    drawManager();same(await said({...imported,added:{},hidden:0,scores:0}),"Nothing new to import.","Nothing new");
+  }finally{api=real;$("cats").close()}
+});
 test("Settings and views with values that don't exist are made valid",()=>{
   const S2=clean({group:"nope",sort:"constructor",sort2:"title",dir:7,view:"x",time:null,prefer:"toString",columns:["store","nope"],q:5,filters:[null,{k:"nope"},{k:"toString"},
     {k:"store",on:["steam","constructor",3]},{k:"status",on:["toString"]},{k:"store",on:["gog"]},{k:"year",lo:"abc",hi:-1},{k:"added",when:"toString"},{k:"cats",mode:"maybe",on:"text"}]});
@@ -655,6 +761,7 @@ test("A view with a category that is gone leaves it out and says so",()=>{
     const fresh=JSON.stringify(await api("library"));
     for(const [name,run] of pageTests){
       try{
+        due=false;lookedAt=Infinity;closer=0;  // no looking for installs in the middle of a test
         lastRefresh=Infinity;  // or the page refreshes by itself on a slow PC, and the games here, which no store has, are gone
         S=clean();query="";viewName="";picked.clear();leave();folded={};finding={};whole={};adding=false;$("q").value="";$("toast").textContent="";
         take(JSON.parse(fresh));

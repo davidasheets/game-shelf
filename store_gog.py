@@ -130,6 +130,21 @@ def collections(kept_names):
     return out, []
 
 
+def own_notes():
+    """The games hidden in Galaxy, and the ratings of 1 to 5 stars given there, which are 2 to 10 here."""
+    try:
+        db = open_galaxy()
+    except StoreError:
+        return {"hidden": [], "scores": {}}
+    try:
+        hidden = [key.replace("_", ":", 1) for key, in db.execute("SELECT releaseKey FROM UserReleaseProperties WHERE isHidden = 1")]
+        stars = {key.replace("_", ":", 1): (json.loads(value) or {}).get("myRating") for key, value in db.execute(
+            "SELECT g.releaseKey, g.value FROM GamePieces g JOIN GamePieceTypes t ON t.id = g.gamePieceTypeId WHERE t.type = 'myRating'")}
+    finally:
+        db.close()
+    return {"hidden": hidden, "scores": {i: round(n * 2) for i, n in stars.items() if type(n) in (int, float) and .5 <= n <= 5}}
+
+
 def link(game, action):
     return f"goggalaxy://openGameView/gog_{game['_link']}"  # Galaxy installs and uninstalls from this page
 
@@ -149,6 +164,15 @@ def uninstalled(game, number):
         db.close()
 
 
+def installing():
+    """Numbers of the games Galaxy hasn't finished installing, also paused ones."""
+    db = open_galaxy()
+    try:
+        return {str(n) for n, in db.execute("SELECT productId FROM BaseModificationTargets WHERE productId NOT IN (SELECT productId FROM InstalledBaseProducts)")}
+    finally:
+        db.close()
+
+
 def install_state(game, number):
     db = open_galaxy()
     try:
@@ -158,6 +182,11 @@ def install_state(game, number):
         return {"path": row[0]} if row else None
     finally:
         db.close()
+
+
+def arrived(path, size):
+    """Galaxy gives every file its full size at the start, and a name that ends in .download until it's finished."""
+    return min(size, system.bytes_written(path)) if path.endswith(".download") else size
 
 
 def install_size(game, number):

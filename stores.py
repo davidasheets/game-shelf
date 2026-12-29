@@ -20,7 +20,10 @@ and what applies of these:
   OPEN, link(game, action)          links that open the launcher, and a game in it. action: install, uninstall, view or play
   open_launcher(), open_game(game, action), play(game)     for a launcher that needs more than a link
   CATEGORIES, collections(kept_names)   the name to import categories under, and ({category: [game ids]}, [messages for the user])
+  own_notes()                       what the user noted there: {"hidden": [game ids], "scores": {game id: 1 to 10}}. Needs CATEGORIES too
   install_size(game, number)        the full size of a game that's being installed
+  installing()                      {what the store calls each game it hasn't finished installing}: the number in the id, or one of _uids
+  arrived(path, size)               how much of a file in the folder of a game that's being installed is really there
   save_places()                     (launcher's folder, user's folder) for save locations that mention them
   still_owned(number)               True for a game that read couldn't judge this time, so it isn't marked as gone
 
@@ -30,6 +33,8 @@ import os
 import sqlite3
 import struct
 
+import datafiles
+import logs
 import store_battlenet
 import store_epic
 import store_gog
@@ -135,6 +140,29 @@ def play(game):
         open_link(game["store"], store.link(game, "play"))
 
 
+def from_file(game, number):
+    """A game from library.json, with the usual value for whatever isn't as it should be."""
+    fits, some_text = datafiles.fitted, datafiles.or_none(datafiles.is_text)
+
+    def dlc(d):
+        return (isinstance(d, dict) and datafiles.is_number(d.get("total")) and isinstance(d.get("owned"), list)
+                and all(isinstance(o, dict) and isinstance(o.get("name"), str) and isinstance(o.get("id"), str) for o in d["owned"]))
+
+    return fits(game, make_game(game["store"], number, game["title"]), dlc=datafiles.or_none(dlc), ageRating=datafiles.or_none(is_rating),
+                path=some_text, sharedBy=some_text, _cover=some_text, _coverUrl=some_text)
+
+
+def is_rating(r):
+    return isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("board", "name")) and datafiles.is_number(r.get("age"))
+
+
+def unreadable(name, error):
+    """Log that a store's files couldn't be followed, once for each kind of error. These are read every few seconds."""
+    if not isinstance(error, StoreMissing) and find_root(name):  # else it's simply not on this PC
+        kind = type(error).__name__
+        logs.note(f"Installing and uninstalling can't be followed for {LABELS[name]}: {kind}: {error}", (name, kind))
+
+
 def uninstalled(game):
     """True once an installed game has really been removed. Quick enough to ask every few seconds.
 
@@ -144,7 +172,8 @@ def uninstalled(game):
         return False
     try:
         return ALL[game["store"]].uninstalled(game, game["id"].partition(":")[2])
-    except UNREADABLE:
+    except UNREADABLE as e:
+        unreadable(game["store"], e)
         return False
 
 
@@ -155,13 +184,34 @@ def install_state(game):
     """
     try:
         return ALL[game["store"]].install_state(game, game["id"].partition(":")[2])
-    except UNREADABLE:
+    except UNREADABLE as e:
+        unreadable(game["store"], e)
         return None
+
+
+def installing(listed):
+    """Which of these games their stores are installing, no matter who asked for it. Quick enough to ask every few seconds."""
+    found = []
+    for name in {g["store"] for g in listed} & ALL.keys():
+        try:
+            busy = ALL[name].installing()
+        except UNREADABLE as e:
+            unreadable(name, e)
+            continue
+        found += [g for g in listed if g["store"] == name and busy.intersection([g["id"].partition(":")[2], *g["_uids"]])]
+    return found
+
+
+def file_counter(game):
+    """What tells how much of a file has arrived while this game is being installed. None if its size does."""
+    return getattr(ALL[game["store"]], "arrived", None)
 
 
 def install_size(game):
     """The full size of a game that's being installed, from the store's own log. None if it isn't there."""
     try:
         return ALL[game["store"]].install_size(game, game["id"].partition(":")[2])
-    except UNREADABLE:
+    except UNREADABLE as e:
+        if hasattr(ALL[game["store"]], "install_size"):
+            unreadable(game["store"], e)
         return None

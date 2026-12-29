@@ -1,8 +1,14 @@
+import contextlib
+import ctypes
 import json
+import msvcrt
 import os
+import sqlite3
 import struct
 import time
+from ctypes import wintypes
 
+import app
 import store_epic
 import store_gog
 import store_steam
@@ -119,8 +125,15 @@ class Steam(Case):
         self.write("Steam", "userdata", str(ME), "config", "cloudstorage", "cloud-storage-namespace-1.json", text="""[
             ["user-collections.a", {"value": "{\\"name\\": \\"Best\\", \\"added\\": [10, 11]}"}],
             ["user-collections.b", {"value": "{\\"name\\": \\"Old\\", \\"added\\": [12]}", "is_deleted": true}],
+            ["user-collections.hidden", {"value": "{\\"id\\": \\"hidden\\", \\"name\\": \\"Hidden\\", \\"added\\": [13]}"}],
             ["something-else", {"value": "{}"}]]""")
         self.assertEqual(store_steam.collections({})[0], {"Best": ["steam:10", "steam:11"]})
+        self.assertEqual(store_steam.own_notes(), {"hidden": ["steam:13"], "scores": {}})
+
+    def test_no_collections(self):
+        for root in (None, made_up.steam(self, {}, {})):
+            self.replace(system, "steam_folder", lambda root=root: root)
+            self.assertEqual((store_steam.collections({}), store_steam.own_notes()), (({}, []), {"hidden": [], "scores": {}}))
 
 
 class Details(Case):
@@ -286,12 +299,89 @@ class Gog(Case):
         self.setup_gog([(1, {}, {})], tags=[(1, "Someday")])
         self.assertEqual(store_gog.collections({})[0], {"Someday": ["gog:1"]})
 
+    def test_hidden_games_and_ratings(self):
+        stars = {1: 5, 2: 3.5, 3: 1, 4: None, 5: 0, 6: "5", 7: 9, 8: True}
+        self.setup_gog([(n, {"myRating": {"myRating": v}}, {}) for n, v in stars.items()] + [("epic_One", {"myRating": {"myRating": 4}}, {})], unseen=(2, 4))
+        self.assertEqual(store_gog.own_notes(), {"hidden": ["gog:2", "gog:4"], "scores": {"gog:1": 10, "gog:2": 7, "gog:3": 2, "epic:One": 8}})
+
+    def test_no_galaxy_has_no_notes(self):
+        self.replace(system, "gog_folder", lambda: os.path.join(self.folder, "none"))
+        self.assertEqual(store_gog.own_notes(), {"hidden": [], "scores": {}})
+
     def test_a_changed_database_is_reported(self):
         self.write("Galaxy", "storage", "galaxy-2.0.db", text=b"SQLite? no")
         self.replace(system, "gog_folder", lambda: os.path.join(self.folder, "Galaxy"))
         self.replace(system, "gog_account", lambda: ("", ""))
         with self.assertRaisesRegex(stores.StoreError, "couldn't be read"):
             store_gog.read()
+
+
+class GogInstalling(Case):
+    def reserve(self, *parts, size, written):
+        """A file that has its full size already, but only this much in it."""
+        path = self.write(*parts, text="")
+        with open(path, "r+b") as f:
+            f.seek(size)
+            self.assertTrue(ctypes.windll.kernel32.SetEndOfFile(wintypes.HANDLE(msvcrt.get_osfhandle(f.fileno()))))
+            f.seek(0)
+            f.write(b"x" * written)
+        self.assertEqual(os.path.getsize(path), size)
+        return path
+
+    def test_only_what_was_written_counts(self):
+        self.assertEqual(system.bytes_written(self.reserve("a", size=5_000_000, written=200_000)), 200_000)
+        self.assertEqual(system.bytes_written(self.reserve("b", size=5_000_000, written=0)), 0)
+        self.assertEqual(system.bytes_written(self.reserve("c", size=90_000, written=90_000)), 90_000)
+        self.assertEqual(system.bytes_written(os.path.join(self.folder, "gone")), 0)
+
+    def test_files_that_galaxy_only_reserved_dont_count(self):
+        folder = os.path.dirname(self.write("Game", "done.bin", text="x" * 100_000))
+        self.reserve("Game", "deep", "half.bin.download", size=600_000, written=200_000)
+        self.reserve("Game", "waiting.bin.download", size=300_000, written=0)
+        self.replace(store_gog, "install_state", lambda game, number: {"path": folder})
+        self.replace(store_gog, "install_size", lambda game, number: 1_000_000)
+        app.arriving.clear()
+        self.addCleanup(app.arriving.clear)
+        self.assertEqual(app.installs([stores.make_game("gog", "7", "x")]), {"ids": [], "progress": {"gog:7": [300_000, 1_000_000]}})
+
+    def test_other_stores_count_whole_files(self):
+        folder = os.path.dirname(self.reserve("Game", "x.download", size=300_000, written=0))
+        self.replace(store_epic, "install_state", lambda game, number: {"path": folder})
+        self.replace(store_epic, "install_size", lambda game, number: 400_000)
+        app.arriving.clear()
+        self.addCleanup(app.arriving.clear)
+        self.assertEqual(app.installs([stores.make_game("epic", "7", "x")])["progress"], {"epic:7": [300_000, 400_000]})
+
+
+class Installing(Case):
+    """Which games each store says it hasn't finished installing."""
+
+    def test_steam(self):
+        root = made_up.steam(self, {}, {}, installed=[(10, {"StateFlags": 1026}), (11, {}), (12, {"StateFlags": 1030})])  # 1030: an update
+        self.replace(system, "steam_folder", lambda: root)
+        self.assertEqual(store_steam.installing(), {"10"})
+
+    def test_gog(self):
+        made_up.gog(self, [(1, {}, {}), (2, {}, {})], installed=[(1, "x", "2024-01-01 00:00:00")])
+        self.replace(system, "gog_folder", lambda: os.path.join(self.folder, "Galaxy"))
+        with contextlib.closing(sqlite3.connect(os.path.join(self.folder, "Galaxy", "storage", "galaxy-2.0.db"))) as db, db:
+            db.executemany("INSERT INTO BaseModificationTargets VALUES (?, 'x')", [(1,), (2,)])  # 1 is being updated
+        self.assertEqual(store_gog.installing(), {"2"})
+
+    def test_epic(self):
+        line = {"dir": self.folder, "writtenAt": "2024-01-01T00:00:00Z"}
+        root = made_up.epic(self, [("One", "One", {}, {})], [{**line, "installationId": "i1", "artifactId": "One", "complete": False}, {**line, "installationId": "i1", "artifactId": "One", "complete": True},
+                                                            {**line, "installationId": "i2", "artifactId": "Two", "complete": False}, {"installationId": "i3", "artifactId": "Gone", "complete": False}])
+        self.replace(system, "epic_folder", lambda: root)
+        self.assertEqual(store_epic.installing(), {"Two"})
+
+    def test_games_are_matched_with_what_their_store_calls_them(self):
+        def broken():
+            raise OSError
+        for store, busy in ((store_steam, lambda: {"1"}), (store_gog, broken), (store_epic, lambda: {"1"}), (stores.store_battlenet, lambda: {"quest_beta"})):
+            self.replace(store, "installing", busy)
+        listed = [stores.make_game(*at, "x") for at in (("steam", "1"), ("steam", "2"), ("gog", "1"), ("epic", "2"))] + [stores.make_game("battlenet", "Quest", "x", _uids=["quest", "quest_beta"])]
+        self.assertEqual(sorted(g["id"] for g in stores.installing(listed)), ["battlenet:Quest", "steam:1"])
 
 
 class Launching(Case):

@@ -15,6 +15,7 @@ LABEL = "Steam"
 LAUNCHER = "Steam"
 MARK = os.path.join("appcache", "packageinfo.vdf")
 CATEGORIES = "Steam"
+HIDDEN = "hidden"  # the id of the collection Steam keeps hidden games in
 OPEN = "steam://open/main"
 PAGE = {"name": "Steam", "time": True, "sells": True,
         "gives": ["cats", "own", "added", "installedAt", "updatedAt", "lastPlayed", "year", "genres", "features", "tags", "rating", "reviews", "critics", "developer", "publisher", "installSize"],
@@ -256,6 +257,18 @@ def library_folders(root):
     return list({os.path.normcase(os.path.normpath(p)): p for p in folders}.values())
 
 
+def installing():
+    """Numbers of the games Steam hasn't finished installing, also paused ones."""
+    found = set()
+    for folder in library_folders(home()):
+        for path in glob.glob(os.path.join(folder, "steamapps", "appmanifest_*.acf")):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                state = parse_text_vdf(f.read()).get("appstate", {})
+            if not int(state.get("stateflags", 0)) & 4:
+                found.add(str(state.get("appid")))
+    return found
+
+
 def read_installed(root):
     out = {}
     for folder in library_folders(root):
@@ -441,19 +454,24 @@ def account():
     return number, users.get(str(int(number) + 76561197960265728), {}).get("personaname", "")
 
 
-def collections(kept_names):
-    """The hand-made collections in the Steam library."""
+def saved_collections():
+    """Every collection in the Steam library as Steam saves it: {"id", "name", "added": [numbers]}."""
     root = home()
     user = user_folder(root) if root else None
     path = user and os.path.join(user, "cloudstorage", "cloud-storage-namespace-1.json")
-    out = {}
-    if path and os.path.exists(path):
-        for key, entry in load_json(path):
-            if key.startswith("user-collections.") and entry.get("value") and not entry.get("is_deleted"):
-                data = json.loads(entry["value"])
-                if data.get("added") and data.get("name"):
-                    out[data["name"]] = [f"steam:{a}" for a in data["added"]]
-    return out, []
+    if not path or not os.path.exists(path):
+        return []
+    return [json.loads(entry["value"]) for key, entry in load_json(path)
+            if key.startswith("user-collections.") and entry.get("value") and not entry.get("is_deleted")]
+
+
+def collections(kept_names):
+    """The hand-made collections in the Steam library, without the one that holds the hidden games."""
+    return {c["name"]: [f"steam:{a}" for a in c["added"]] for c in saved_collections() if c.get("added") and c.get("name") and c.get("id") != HIDDEN}, []
+
+
+def own_notes():
+    return {"hidden": [f"steam:{a}" for c in saved_collections() if c.get("id") == HIDDEN for a in c.get("added") or []], "scores": {}}
 
 
 def link(game, action):

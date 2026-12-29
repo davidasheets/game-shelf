@@ -38,7 +38,9 @@ def load():
     try:
         data = datafiles.load(FILE)
         if isinstance(data.get("games"), dict):
-            table = data
+            table = datafiles.fitted(data, {"checked": 0, "games": {}, "none": []})
+            table["games"] = {i: g for i, g in data["games"].items()
+                              if isinstance(g, dict) and all(datafiles.is_number(g.get(k)) for k in ("app", "percent", "level"))}
     except (OSError, ValueError, AttributeError):
         pass  # never fetched, or damaged: the button fetches it again
 

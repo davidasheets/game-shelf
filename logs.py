@@ -32,12 +32,12 @@ class Log:
         self.file.flush()
 
 
-def note(text):
-    """Print something once, however often it happens again."""
+def note(text, about=None):
+    """Print something once, however often it happens again. about: what makes it the same thing, if that's not the whole text."""
     with lock:
-        if text in said or len(said) >= 500:
+        if (about or text) in said or len(said) >= 500:
             return
-        said.add(text)
+        said.add(about or text)
     print(text, file=sys.stderr, flush=True)
 
 

@@ -15,7 +15,7 @@ import system
 from . import made_up
 from .test_app import AppCase
 
-SOURCES = dict(app.SOURCES)  # the real ones, which AppCase replaces
+SOURCES, NOTED = dict(app.SOURCES), dict(app.NOTED)  # the real ones, which AppCase replaces
 STORES = ("steam", "epic", "gog", "battlenet")
 IDS = {"steam": "steam:10", "epic": "epic:One", "gog": "gog:1", "battlenet": "battlenet:Pear"}
 
@@ -25,6 +25,7 @@ class Missing(AppCase):
         super().setUp()
         app.games.clear()
         self.replace(app, "SOURCES", SOURCES)
+        self.replace(app, "NOTED", NOTED)
         self.replace(stores, "chosen_folders", {})
         self.replace(system, "gog_account", lambda: ("", ""))
         self.replace(system, "can_open", lambda address: True)

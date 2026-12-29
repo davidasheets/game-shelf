@@ -23,10 +23,11 @@ class AppCase(Case):
     def setUp(self):
         super().setUp()
         self.addCleanup(app.wait_for_sizes)  # it may still be saving
-        for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.turned_off, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.switched,
-                     app.hidden, app.imported, app.epic_names, custom.mine):
+        for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.switched,
+                     app.hidden, app.imported, app.imported_notes, app.epic_names, custom.mine):
             kept.clear()
         self.replace(app, "SOURCES", {})
+        self.replace(app, "NOTED", {})
         app.games.update((g["id"], g) for g in (stores.make_game("steam", "1", "Apple"), stores.make_game("steam", "2", "Banana"),
                                                 stores.make_game("gog", "3", "Cherry")))
 
@@ -217,6 +218,113 @@ class Categories(AppCase):
         with self.assertRaisesRegex(datafiles.CantStart, "damaged"):
             app.load_category_data()
         self.assertTrue(os.path.exists(app.CATEGORIES))
+
+
+class InstallsFromElsewhere(AppCase):
+    """Installs that weren't started here, or before Game-Shelf was opened."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock, self.got = 1000, {"steam:1": 5, "gog:2": 5}
+        self.replace(app, "moves", {})
+        self.replace(app, "arriving", {})
+        self.replace(app.time, "monotonic", lambda: self.clock)
+        self.replace(stores, "installing", lambda listed: [g for g in listed if g["id"] in self.got])
+        self.replace(stores, "install_state", lambda g: {"got": self.got[g["id"]], "total": 100} if g["id"] in self.got else None)
+        app.games.clear()
+        app.games.update((g["id"], g) for g in (stores.make_game("steam", "1", "x"), stores.make_game("gog", "2", "x"), stores.make_game("epic", "3", "x")))
+
+    def look(self, *ids, after=5):
+        self.clock += after
+        found = app.all_installs(list(ids))
+        self.unsure = found["unsure"]
+        return sorted(found["progress"]), found["still"]
+
+    def test_one_shows_once_it_moves_and_goes_after_a_standstill(self):
+        self.assertEqual(self.look(), ([], []))
+        self.assertEqual(self.look(), ([], []))
+        self.assertTrue(self.unsure)
+        del self.got["steam:1"]
+        self.got["gog:2"] = 6
+        self.assertEqual(self.look(), (["gog:2"], []))
+        self.assertFalse(self.unsure)
+        self.assertEqual(self.look(after=app.STANDSTILL), (["gog:2"], []))
+        self.assertEqual(self.look(after=1), ([], []))
+        self.got["gog:2"] = 7
+        self.assertEqual(self.look(), (["gog:2"], []))
+
+    def test_one_that_was_asked_for_shows_right_away_and_says_when_it_stands_still(self):
+        self.assertEqual(self.look("steam:1"), (["steam:1"], ["steam:1"]))
+        self.got["steam:1"] = 6
+        self.assertEqual(self.look("steam:1"), (["steam:1"], []))
+        self.assertEqual(self.look("steam:1", after=app.STANDSTILL + 1), (["steam:1"], ["steam:1"]))
+
+    def test_a_cancelled_one_is_forgotten(self):
+        self.look()
+        self.got["steam:1"] = 6
+        self.assertEqual(self.look()[0], ["steam:1"])
+        del self.got["steam:1"]
+        self.assertEqual(self.look(), ([], []))
+        self.assertNotIn("steam:1", app.moves)
+
+    def test_installed_gone_and_custom_games_are_left_out(self):
+        app.games["steam:1"]["installed"] = app.games["gog:2"]["gone"] = True
+        app.games["custom:9"] = stores.make_game("custom", "9", "x")
+        asked = []
+        self.replace(stores, "installing", lambda listed: asked.extend(g["id"] for g in listed) or [])
+        app.all_installs([])
+        self.assertEqual(asked, ["epic:3"])
+
+
+class ImportedNotes(AppCase):
+    """Hidden games and scores from the stores."""
+
+    def bring(self, hidden=(), scores=None, source="GOG Galaxy"):
+        app.NOTED[source] = lambda: {"hidden": list(hidden), "scores": scores or {}}
+        found = app.import_categories()
+        return found["hidden"], found["scores"]
+
+    def test_they_are_added_and_saved(self):
+        self.assertEqual(self.bring(["steam:1", "gog:unknown"], {"gog:3": 10, "steam:1": 4}), (1, 2))
+        want = {"steam:1": {"hidden": True, "score": 4}, "gog:3": {"score": 10}, "gog:unknown": {"hidden": True}}
+        self.assertEqual((app.my_details, self.saved("my-details.json")), (want, want))
+
+    def test_what_was_set_here_wins(self):
+        app.change_details({"ids": ["gog:3"], "score": 6, "progress": "done"})
+        self.assertEqual(self.bring(["gog:3"], {"gog:3": 10}), (1, 0))
+        self.assertEqual(app.my_details, {"gog:3": {"hidden": True, "progress": "done", "score": 6}})
+
+    def test_what_was_undone_here_stays_undone(self):
+        self.bring(["gog:3"], {"gog:3": 10})
+        app.change_details({"ids": ["gog:3"], "hidden": False, "score": None})
+        self.assertEqual(self.bring(["gog:3", "steam:2"], {"gog:3": 8}), (1, 0))
+        self.assertEqual(app.my_details, {"steam:2": {"hidden": True}})
+        app.imported_notes.clear()  # and after a restart
+        app.my_details.clear()
+        self.replace(app, "COVER_KEY", app.COVER_KEY)
+        app.load_everything()
+        self.assertEqual(self.bring(["gog:3", "steam:2"], {"gog:3": 8}), (0, 0))
+
+    def test_what_a_store_takes_back_stays_here(self):
+        self.bring(["gog:3"], {"gog:3": 10})
+        self.assertEqual(self.bring(), (0, 0))
+        self.assertEqual(app.my_details, {"gog:3": {"hidden": True, "score": 10}})
+
+    def test_the_first_start_keeps_details_that_are_already_there(self):
+        app.change_details({"ids": ["steam:1"], "score": 6})
+        app.my_details.clear()
+        app.NOTED["Steam"] = lambda: {"hidden": ["steam:1"], "scores": {}}
+        self.assertFalse(os.path.exists(app.CATEGORIES))
+        self.replace(app, "COVER_KEY", app.COVER_KEY)
+        app.load_everything()
+        self.assertEqual((app.my_details, self.saved("my-details.json")), ({"steam:1": {"hidden": True, "score": 6}},) * 2)
+
+    def test_a_store_that_fails_is_named_once_and_the_rest_goes_on(self):
+        app.SOURCES["Steam"] = app.NOTED["Steam"] = lambda: 1 / 0
+        app.NOTED["GOG Galaxy"] = lambda: {"hidden": [], "scores": {"gog:3": 2}}
+        with mock.patch("traceback.print_exc"):
+            found = app.import_categories()
+        self.assertEqual((found["failed"], found["scores"]), (["Steam"], 1))
 
 
 class Library(AppCase):

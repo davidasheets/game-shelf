@@ -41,6 +41,7 @@ h1{font-size:18px;margin:0 8px 12px}
 .dlc{margin:12px 0 0}.dlc summary{cursor:pointer;font-weight:600}.dlc ul{margin:6px 0 0;padding-left:22px;max-height:220px;overflow:auto}.dlc small{display:block;margin-top:6px;color:var(--dim)}.dlc a{color:inherit}p.dlc{color:var(--dim)}
 .leave{flex:1 0 100%;color:var(--dim)}.leave progress,.busy progress{display:block;width:100%;height:8px;margin-top:4px;accent-color:var(--accent)}
 .busy{margin:0 8px 8px;color:var(--dim)}.busy:empty{display:none}
+.leave,#leaveBusy>div{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-left:4px solid var(--accent);border-radius:6px;padding:8px 10px;color:var(--text)}#leaveBusy{margin:0 0 8px}#leaveBusy>div+div{margin-top:6px}
 #size{width:88px;accent-color:var(--accent)}
 .warn{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;background:var(--panel)}
 .warn span{flex:1 1 300px}
@@ -218,6 +219,8 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 .manage hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 .manage small{display:block;padding:6px 10px;color:var(--dim);overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:8px;max-width:90vw;z-index:9}
+#toast:not([hidden]):has(button){display:flex;gap:12px;align-items:center;padding-right:8px}#toast button{background:none;border:0;color:inherit;font-size:18px;line-height:1;width:28px;height:28px;flex:none;border-radius:6px;cursor:pointer}#toast button:hover{background:color-mix(in srgb,var(--bg) 20%,transparent)}#toast button:focus-visible{outline-color:var(--bg)}
+#prefs label{display:block;margin-top:16px;font-weight:600}#prefs select{display:block;font-weight:400;margin-top:6px;max-width:100%}#prefs small{display:block;margin-top:5px;font-weight:400;color:var(--dim)}
 #bulk:not([hidden])~#toast{bottom:calc(var(--bulk,60px) + 32px)}
 @container(max-width:760px){.show>b{min-width:54px}}
 @container(max-width:560px){.wacts{padding-left:0}}
@@ -230,6 +233,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <button class="row" id="accounts">Stores and accounts</button>
   <button class="row" id="addOwn" title="Add a game that isn't from any of your stores">Add a custom game</button><hr>
   <button class="row" id="online" title="Look up what the launchers don't keep on this PC. Shows what each look-up sends and could fill in.">Get online information</button><hr>
+  <button class="row" id="settings">Settings</button>
   <button class="row" id="dataFolder" title="Your categories, favorites, statuses, scores, hidden games, views, loaders and custom games. Copy this folder to back them up.">Open data folder</button>
   <button class="row" id="export" title="Save a list of all your games for a spreadsheet, whatever filters are on">Export all games to CSV</button>
   <button class="row" id="about">About and licenses</button>
@@ -295,6 +299,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 <dialog id="offers" aria-labelledby="oftitle" style="width:min(680px,94vw)"></dialog>
 <dialog id="licenses" aria-labelledby="abtitle"></dialog>
 <dialog id="lookups" aria-labelledby="lutitle"></dialog>
+<dialog id="prefs" aria-labelledby="pftitle" style="width:min(520px,94vw)"></dialog>
 <dialog id="shops" aria-labelledby="stitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="loader" aria-labelledby="ltitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="own" aria-labelledby="otitle" style="width:min(640px,94vw)"></dialog>
@@ -307,6 +312,7 @@ const cover=g=>`/cover/${encodeURIComponent(g.id+(g.custom?".v"+g.custom.cover:"
 // __proto__:null, here and below, so that words every object knows, such as "constructor", don't count as entries.
 const ABOUT={__proto__:null,...%STORES%};  // from each store's own file: see PAGE in stores.py
 const namesOf=want=>({__proto__:null,...Object.fromEntries(Object.entries(ABOUT).filter(([,s])=>want(s)).map(([k,s])=>[k,s.name]))});
+const SETTINGS=%SETTINGS%;  // what the Settings window offers: see settings.py
 const PROGRESS={__proto__:null,...%PROGRESS%},STEPS=Object.keys(PROGRESS),TOP_SCORE=10;  // how far you got: see details.py
 const SHOPS=namesOf(()=>true),SELLERS=namesOf(s=>s.sells),TIMED=Object.keys(namesOf(s=>s.time)),STORES={__proto__:null,...SHOPS,custom:"Custom"}; // custom: added by the user
 const listOf=names=>new Intl.ListFormat("en-GB",{type:"conjunction"}).format(names);
@@ -504,7 +510,13 @@ async function api(path,body){
   if(!r.ok)throw Error(data.error);
   return data;
 }
-function toast(text){$("toast").textContent=text;$("toast").hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").hidden=true,5000)}
+const setting=k=>lib.settings?.[k]??SETTINGS[k].choices[0][0];
+function toast(text){
+  const time=setting("messages"),box=$("toast");
+  box.textContent=text;box.hidden=false;clearTimeout(toastTimer);
+  if(time!=="stay")return void(toastTimer=setTimeout(()=>box.hidden=true,time*1000));
+  const close=document.createElement("button");close.textContent="×";close.title="Close";close.setAttribute("aria-label","Close message");close.onclick=()=>box.hidden=true;box.append(close);
+}
 const attempt=fn=>async(...a)=>{try{return await fn(...a)}catch(e){toast(e.message)}};
 
 // What's on screen is kept in last-view.json, a moment after each change, because closing the window gives no time for it.
@@ -1567,7 +1579,7 @@ function drawManager(note=""){
   const list=l=>l.map(n=>`<label><input type="checkbox" value="${esc(n)}"${isHidden(n)?"":" checked"}><span>${esc(n)}${from(n).length?` <small>${esc(from(n).join(", "))}</small>`:""}</span><span>${count(n)}</span></label>`).join("");
   d.innerHTML=`<h2 id="ctitle">Manage categories</h2><p class="meta" style="margin:0">Untick a category to hide it. Its games stay in your library, and it stays hidden after an import.</p>
    <div class="pick"><h3>My categories</h3>${list(mine)||"<p>None yet. Use New category to make one.</p>"}<h3>From your stores</h3>${list(stores)||"<p>None yet. Use Import from stores to bring them in.</p>"}</div>
-   <p role="status">${esc(note||"Importing adds new Steam and Epic collections and GOG Galaxy tags. It never removes your categories, or brings back games you took out of one.")}</p>
+   <p role="status">${esc(note||"Importing adds new Steam and Epic collections and GOG Galaxy tags. It also hides games you hid in Steam or GOG Galaxy, and takes over your GOG Galaxy ratings: 5 stars become a score of 10. It never replaces or undoes what you set here.")}</p>
    <div class="acts"><button class="btn main" data-m="import">Import from stores</button><button class="btn" data-m="new">New category</button><button class="btn" data-m="close" style="margin-left:auto">Close</button></div>`;
 }
 $("manage").onclick=()=>{drawManager();$("cats").showModal()};
@@ -1585,10 +1597,12 @@ $("cats").addEventListener("click",attempt(async e=>{
   if(e.target.dataset.m!=="import")return;
   e.target.disabled=true;
   try{
-    const data=await api("import",{}),{created,added,failed,notes=[]}=data.imported;
+    const data=await api("import",{}),{created,added,failed,notes=[],hidden:hid=0,scores=0}=data.imported;
     take(data);
     const parts=Object.entries(added).map(([n,c])=>`${n}: ${c} added${isHidden(n)?" (still hidden)":""}`);
     for(const n of created)if(!(n in added))parts.push(`${n}: new, no games in your list`);
+    if(hid)parts.push(`${count(hid)} hidden`);
+    if(scores)parts.push(`${count(scores,"score")} from GOG Galaxy`);
     drawManager((parts.length?parts.join(". ")+".":failed.length||notes.length?"":"Nothing new to import.")+(failed.length?` Couldn't read ${failed.join(" or ")}.`:"")+notes.map(n=>" "+n).join(""));
   }finally{e.target.disabled=false}
 }));
@@ -1619,6 +1633,19 @@ function drawOffers(){
    <p role="status"></p><div class="acts"><button class="btn" data-all>Turn all on</button><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
   $("offers").querySelector("[data-all]").disabled=!OFF.size;
 }
+// ---- Settings
+$("settings").onclick=()=>{
+  $("prefs").innerHTML=`<h2 id="pftitle">Settings</h2>${Object.entries(SETTINGS).map(([k,s])=>`<label>${esc(s.name)}<select data-setting="${k}" aria-describedby="pf-${k}">${s.choices.map(([v,name])=>`<option value="${v}"${v===setting(k)?" selected":""}>${esc(name)}</option>`).join("")}</select></label><small id="pf-${k}">${esc(s.about)}</small>`).join("")}
+   <p role="status"></p><div class="acts"><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
+  $("prefs").showModal();
+};
+$("prefs").onclick=e=>{if(e.target===$("prefs")||e.target.closest("[data-close]"))$("prefs").close()};
+$("prefs").onchange=async e=>{
+  const box=e.target.closest("[data-setting]"),says=$("prefs").querySelector("[role=status]");
+  if(!box)return;
+  try{lib.settings=(await api("settings",{name:box.dataset.setting,value:box.value})).settings;due=true;says.textContent="Saved."}
+  catch(x){box.value=setting(box.dataset.setting);says.textContent=x.message}
+};
 $("manageFilters").onclick=()=>{drawOffers();$("offers").showModal()};
 $("offers").addEventListener("change",attempt(async e=>{
   const box=e.target,k=box.value,on=box.checked,was=viewText(S);
@@ -1757,7 +1784,7 @@ $("export").onclick=attempt(async()=>{
   try{const {path,games}=await api("export",{});if(path)toast(`Exported ${games.toLocaleString()} ${games===1?"game":"games"} to ${path}`)}
   finally{b.disabled=false}
 });
-const reload=attempt(async()=>{lastRefresh=Date.now();take(await api("refresh",{}))});
+const reload=attempt(async()=>{lastRefresh=Date.now();due=true;take(await api("refresh",{}))});
 // ---- Get online information: four look-ups that only run when asked. The server does them one after the other, see online.py
 const count=(n,one="game")=>`${n.toLocaleString()} ${one}${n===1?"":"s"}`;
 const LOOKUPS={
@@ -1856,7 +1883,7 @@ function showLeaving(){
   const inLine=(x,name)=>{
     const store=STORES[x.game.store],pc=Math.min(99,Math.floor((x.part||0)*100)),what=name?" "+x.game.title:"";
     if(!x.begun)return esc(`Waiting for ${store} to install ${name?x.game.title:"it"}…`);
-    return esc(x.part===null?`Installing${what}…`:`Installing${what}… ${pc}%${name||x.total===1?"":` (${amount(x)})`}`)+`<progress max="100"${x.part===null?"":` value="${pc}"`} aria-label="Install progress"></progress>`;
+    return esc(x.part===null?`${store} Installing${what}…`:`${store} Installing${what}… ${pc}%${name||x.total===1?"":` (${amount(x)})`}`)+`<progress max="100"${x.part===null?"":` value="${pc}"`} aria-label="Install progress"></progress>`;
   };
   for(const row of $("detail").querySelectorAll("[data-leaving]")){
     const x=leaving.get(row.dataset.leaving),y=coming.get(row.dataset.leaving);
@@ -1888,19 +1915,29 @@ setInterval(async()=>{
     if(left.length)toast(`${left.map(g=>g.title).join(", ")} was uninstalled.`);
   }catch{}finally{looking=false}
 },2000);
-// The same for installs, including ones started in the store itself while the game's view is open.
-let expecting=false;
+// The same for installs, including ones started in the store itself or before Game-Shelf was opened.
+// "due" means it should look now. Closer looks follow one after the other, as an install only shows once it's seen to move.
+let expecting=false,lookedAt=0,closer=0,due=true;
+function timeToLook(busy){
+  const every=setting("installs")==="refresh"?Infinity:setting("installs")*1000,since=Date.now()-lookedAt+100,planned=due||since>=every;
+  if(!planned&&(since<2000||!busy&&!closer))return false;
+  closer=planned?(due||every>5000?4:0):Math.max(0,closer-1);due=false;lookedAt=Date.now();
+  return true;
+}
 setInterval(async()=>{
   if(expecting||!lib)return;
   const shown=$("detail").open?byId.get($("detail").dataset.id):null,ids=new Set((shown?.all||[]).filter(c=>!c.installed&&!c.gone&&!c.custom&&!settled.has(c.id)).map(c=>c.id));
   for(const [id,x] of coming)if(Date.now()<x.until)ids.add(id);else{coming.delete(id);showLeaving()}
-  if(!ids.size)return;
+  if(!timeToLook(ids.size))return;
   expecting=true;
   try{
-    const {ids:done,progress}=await api("installing",{ids:[...ids]});
+    const {ids:done,progress,still,unsure}=await api("installing",{ids:[...ids]});
+    if(!unsure)closer=0;
     for(const [id,sizes] of Object.entries(progress)){
-      const x=coming.get(id)||{game:lib.games.find(g=>g.id===id),part:null};
-      x.begun=true;x.until=Date.now()+PATIENCE;
+      const x=coming.get(id)||{game:lib.games.find(g=>g.id===id),part:null,until:0};
+      if(!x.game)continue; // new since the list was read
+      settled.delete(id);x.begun=true;
+      if(!still.includes(id)||shown?.all.some(c=>c.id===id))x.until=Date.now()+PATIENCE; // a paused one goes away after a while
       if(sizes){x.total=sizes[1];x.part=Math.max(sizes[0]/sizes[1],x.part||0)}
       coming.set(id,x);
     }
@@ -1916,9 +1953,14 @@ setInterval(async()=>{
     take(data);
     toast(`${names.join(", ")} ${names.length===1?"is":"are"} installed.`);
   }catch{}finally{expecting=false}
-},2000);
-addEventListener("focus",()=>{if(Date.now()-lastRefresh>15000&&!document.querySelector("dialog[open]"))reload()});
-$("detail").addEventListener("close",()=>{if(Date.now()-lastRefresh>15000)reload()});
+},1000);
+// Refresh when the user comes back, and now and then if they chose that, but not in the middle of something.
+let touched=0;
+for(const what of["pointerdown","keydown","wheel"])addEventListener(what,()=>{touched=Date.now()},{capture:true,passive:true});
+const inUse=()=>{if(Date.now()-touched<3000||document.querySelector("dialog[open],details.menu[open]"))return true;try{return !!document.querySelector("select:open")}catch{return false}};
+setInterval(()=>{const every=+setting("games");if(every&&!document.hidden&&Date.now()-lastRefresh>=every*1000&&!inUse())reload()},5000);
+addEventListener("focus",()=>{if(setting("games")!=="refresh"&&Date.now()-lastRefresh>15000&&!document.querySelector("dialog[open]"))reload()});
+$("detail").addEventListener("close",()=>{if(setting("games")!=="refresh"&&Date.now()-lastRefresh>15000)reload()});
 setInterval(()=>api("ping",{}).catch(()=>{}),45000);
 // Keys scroll the game list wherever the focus is, except while typing, in a menu or in a dialog.
 document.addEventListener("keydown",e=>{

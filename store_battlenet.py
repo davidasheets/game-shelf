@@ -297,19 +297,32 @@ def uninstalled(game, number):
     return not os.path.isdir(game["path"]) or not installed_as(game["_uids"], read_installs())
 
 
+def moving():
+    """{uid: part done, from 0 to 1} of what's being installed or updated now.
+
+    Battle.net's helper logs this about twice a second. When the lines stop, it was paused, cancelled or finished.
+    """
+    logs = glob.glob(os.path.join(system.battlenet_places()["agent"], "Agent.*", "Logs", "AgentUpdate-*.log"))
+    newest = max(logs, key=os.path.getmtime, default=None)
+    if not newest or time.time() - os.path.getmtime(newest) > 60:
+        return {}
+    found = {}
+    for when, uid, part in re.findall(r"^\[\w (\d+-\d+-\d+ \d+:\d+:\d+)[^\]]*\] (\S+) Update Progress - ([\d.]+)", read_log(newest), re.M):
+        found.pop(uid, None)  # so that the last one logged comes last
+        found[uid] = when, part
+    return {uid: min(1, float(part)) for uid, (when, part) in found.items()
+            if time.time() - datetime.strptime(when, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp() < 60}
+
+
+def installing():
+    return set(moving())
+
+
 def install_state(game, number):
-    """Battle.net's helper logs how far it is about twice a second. When the lines stop, it was paused, cancelled or finished."""
     if installed_as(game["_uids"], read_installs()):
         return {"done": True}
-    logs = glob.glob(os.path.join(system.battlenet_places()["agent"], "Agent.*", "Logs", "AgentUpdate-*.log"))
-    if not logs or not game["_uids"]:
-        return None
-    lines = re.findall(r"^\[\w (\d+-\d+-\d+ \d+:\d+:\d+)[^\]]*\] (?:" + "|".join(map(re.escape, game["_uids"])) + r") Update Progress - ([\d.]+)",
-                       read_log(max(logs, key=os.path.getmtime)), re.M)
-    if not lines:
-        return None
-    when = datetime.strptime(lines[-1][0], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
-    return {"part": min(1, float(lines[-1][1]))} if time.time() - when < 60 else None
+    parts = [part for uid, part in moving().items() if uid in game["_uids"]]
+    return {"part": parts[-1]} if parts else None
 
 
 # ---------------------------------------------------------------- having Battle.net do something

@@ -122,12 +122,17 @@ class Upgrading(Case):
                 self.assertEqual(self.size_view(*before)[0], after)
 
     def test_views_in_a_strange_form_do_not_stop_the_upgrade(self):
-        for strange in ([], {"a": 5}, {"a": {"filters": 5, "columns": 5}}, {"a": {"filters": [5]}}, {"a": {"filters": [{"k": "size", "lo": [], "hi": None}]}},
+        for strange in ({"a": 5}, {"a": {"filters": 5, "columns": 5}}, {"a": {"filters": [5]}}, {"a": {"filters": [{"k": "size", "lo": [], "hi": None}]}},
                         {"a": {"filters": [{"k": "size", "lo": "5"}, {"k": "status", "on": [[], "in"]}]}}):
             with self.subTest(strange):
                 put("views.json", {"version": 1, "data": strange})
                 self.upgrade()
                 datafiles.load(path("views.json"))
+
+    def test_what_is_not_a_dict_is_damaged_and_left_alone(self):
+        put("views.json", {"version": 1, "data": []})
+        self.upgrade()
+        self.assertEqual((json.loads(text_of("views.json")), self.backups()), ({"version": 1, "data": []}, []))
 
     def test_skipped_releases_go_through_every_step_in_order(self):
         datafiles.save(path("favorites.json"), {"games": []})

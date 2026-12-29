@@ -194,6 +194,11 @@ def uninstalled(game, number):
         e.get("artifactId") == number and e.get("dir") for e in read_installs(home())[0].values())
 
 
+def installing():
+    """Names of the games Epic hasn't finished installing, also paused ones."""
+    return {e.get("artifactId") for e in read_installs(home())[0].values() if e.get("dir") and not e.get("complete")}
+
+
 def install_state(game, number):
     for e in read_installs(home())[0].values():
         if e.get("artifactId") == number and e.get("dir") and os.path.isdir(e["dir"]):

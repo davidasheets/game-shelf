@@ -118,8 +118,8 @@ def epic(case, games, installs=(), collections=None):
 
 # ---------------------------------------------------------------- GOG
 
-def gog(case, games, installed=(), tags=(), user="77"):
-    """games: [(number, pieces, {"dlc", "hidden", "user"})]. installed: [(number, folder, date)]. tags: [(number, tag)]"""
+def gog(case, games, installed=(), tags=(), unseen=(), user="77"):
+    """games: [(number, pieces, {"dlc", "hidden", "user"})]. installed: [(number, folder, date)]. tags: [(number, tag)]. unseen: numbers the user hid"""
     path = case.write("Galaxy", "storage", "galaxy-2.0.db")
     db = sqlite3.connect(path)
     db.executescript("""
@@ -135,8 +135,9 @@ def gog(case, games, installed=(), tags=(), user="77"):
         CREATE TABLE WebCache (id INTEGER, releaseKey TEXT, userId INTEGER);
         CREATE TABLE WebCacheResources (webCacheId INTEGER, webCacheResourceTypeId INTEGER, filename TEXT);
         CREATE TABLE WebCacheResourceTypes (id INTEGER, type TEXT);
+        CREATE TABLE UserReleaseProperties (releaseKey TEXT, isHidden INTEGER);
         CREATE TABLE UserReleaseTags (releaseKey TEXT, tag TEXT);""")
-    kinds = ["title", "originalTitle", "meta", "originalImages", "summary", "dlcs"]
+    kinds = ["title", "originalTitle", "meta", "originalImages", "summary", "dlcs", "myRating"]
     db.executemany("INSERT INTO GamePieceTypes VALUES (?, ?)", enumerate(kinds))
     for number, pieces, more in games:
         key = number if "_" in str(number) else f"gog_{number}"
@@ -145,6 +146,7 @@ def gog(case, games, installed=(), tags=(), user="77"):
         db.executemany("INSERT INTO GamePieces VALUES (?, ?, ?)", [(key, kinds.index(k), json.dumps(v)) for k, v in pieces.items()])
         db.execute("INSERT INTO GameTimes VALUES (?, ?)", (key, more.get("minutes", 0)))
     db.executemany("INSERT INTO InstalledBaseProducts VALUES (?, ?, ?)", installed)
+    db.executemany("INSERT INTO UserReleaseProperties VALUES (?, ?)", [(f"gog_{number}", int(number in unseen)) for number, *_ in games])
     db.executemany("INSERT INTO UserReleaseTags VALUES (?, ?)", [(f"gog_{n}", t) for n, t in tags])
     db.commit()
     db.close()

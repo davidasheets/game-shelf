@@ -37,9 +37,10 @@ class LookupFailed(Exception):
 def load():
     try:
         data = datafiles.load(FILE)
-        for store in ("gog", "epic"):
+        number = datafiles.or_none(datafiles.is_number)
+        for store, fits in (("gog", lambda v: isinstance(v, list) and len(v) > 1 and number(v[1])), ("epic", number)):
             if isinstance(data.get(store), dict):
-                table[store] = data[store]
+                table[store] = {n: v for n, v in data[store].items() if fits(v)}
         if type(data.get("checked")) is int:
             table["checked"] = data["checked"]
     except (OSError, ValueError, AttributeError):

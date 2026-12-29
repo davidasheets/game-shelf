@@ -9,6 +9,7 @@ Every file starts with the version of its format: {"version": 1, "data": ...}. T
 Never change or remove an old step. Someone who skipped a few releases goes through all of them in turn.
 """
 import json
+import math
 import os
 import re
 import shutil
@@ -29,6 +30,7 @@ FORMATS = {
     "loaders.json": 1,
     "my-details.json": 1,
     "save-locations.json": 1,
+    "settings.json": 1,
     "steam-reviews.json": 1,
     "store-settings.json": 1,
     "turned-off.json": 1,
@@ -106,6 +108,51 @@ class CantStart(Exception):
     """The saved data can't be used as it is. The text is shown to the user."""
 
 
+def parsed(text):
+    """What a JSON text says. ValueError if it's damaged. Python also reads NaN and Infinity, which the page can't."""
+    def finite(number):
+        return float(number) if math.isfinite(float(number)) else None
+    try:
+        return json.loads(text, parse_constant=lambda name: None, parse_float=finite)
+    except RecursionError:
+        raise ValueError("It's nested too deeply.") from None
+
+
+# Whether a value from a file is of the right kind. Someone may have edited the file, or another program damaged it.
+
+def is_text(value):
+    return isinstance(value, str)
+
+
+def is_number(value):
+    return type(value) in (int, float)
+
+
+def are_texts(value):
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+KINDS = {str: is_text, int: is_number, float: is_number, type(None): is_number, list: are_texts,
+         bool: lambda v: type(v) is bool, dict: lambda v: isinstance(v, dict)}
+
+
+def or_none(fits):
+    return lambda value: value is None or fits(value)
+
+
+def fitted(found, usual, **kinds):
+    """found, with the usual value for whatever is missing or of another kind than usual. None stands for a number or None.
+
+    kinds: {name: function that says if a value fits}, for those that need another rule.
+    """
+    def fits(name, value):
+        if name in kinds:
+            return kinds[name](value)
+        return name not in usual or value is None and usual[name] is None or KINDS[type(usual[name])](value)
+
+    return {**usual, **{name: value for name, value in found.items() if fits(name, value)}}
+
+
 def opened(found):
     """(version, data) of what was read from a file."""
     if isinstance(found, dict) and type(found.get("version")) is int and "data" in found:
@@ -116,7 +163,7 @@ def opened(found):
 def load(path):
     """The data in a file. ValueError if it's damaged."""
     with open(path, encoding="utf-8") as f:
-        version, data = opened(json.load(f))
+        version, data = opened(parsed(f.read()))
     if version != FORMATS[os.path.basename(path)]:
         raise ValueError(f"{path} has version {version}")
     return data
@@ -143,9 +190,11 @@ def upgrade(folder):
                 if top and int(top[1]) == wanted:
                     continue
                 f.seek(0)
-                version, data = opened(json.loads(f.read().decode("utf-8")))
+                version, data = opened(parsed(f.read().decode("utf-8")))
         except (FileNotFoundError, ValueError):
             continue  # not there, or damaged: whoever loads it deals with that
+        if not isinstance(data, dict):
+            continue  # damaged too: all of them have a dict
         if version > wanted:
             newer.append(name)
         elif version < wanted:

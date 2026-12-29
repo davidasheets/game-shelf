@@ -27,6 +27,7 @@ import logs
 import online
 import reviews
 import saves
+import settings
 import sizes as install_sizes
 import store_epic
 import store_steam
@@ -49,6 +50,7 @@ STORE_SETTINGS = os.path.join(DATA, "store-settings.json")
 FAVORITES = os.path.join(DATA, "favorites.json")
 MY_DETAILS = os.path.join(DATA, "my-details.json")
 TURNED_OFF = os.path.join(DATA, "turned-off.json")
+CHOSEN = os.path.join(DATA, "settings.json")
 PORT = int(os.environ.get("GAME_SHELF_PORT") or 47821)
 URL = f"http://127.0.0.1:{PORT}/"
 IDLE_LIMIT = 5 * 60
@@ -56,6 +58,7 @@ MOST_BODY = 2_000_000
 LABELS = stores.LABELS  # {store: its launcher's name}
 STORES_FOR_PAGE = json.dumps({name: store.PAGE for name, store in stores.ALL.items()}).replace("<", "\\u003c")
 PROGRESS_FOR_PAGE = json.dumps(details.PROGRESS)
+SETTINGS_FOR_PAGE = json.dumps(settings.SETTINGS)
 COVER_KEY = secrets.token_urlsafe(24)  # goes in cover addresses, so other sites can't test which games are here. See cover_key
 TOKEN = secrets.token_urlsafe(24)  # only our own page knows it, so other sites can't send commands
 KEY_FILE = os.path.join(system.private_folder() or DATA, "Game-Shelf", "key.txt")
@@ -70,12 +73,13 @@ games, errors = {}, {}
 sizes = {}  # {folder: bytes}, for installed games whose store doesn't record it. Kept between starts, and measured again on each
 categories, views = {}, {}  # {name: [game ids]} and {name: page settings}
 last_view = {}  # {"name": the saved view that was open or "", "settings"}: what the page showed last, to open with next time
+chosen = {}  # {setting: choice}, see settings.py
 turned_off = set()  # what Manage filters leaves out of the menus, by the names the page uses, such as "genres"
 favorites = set()  # game ids
 my_details = {}  # {game id: {"hidden", "progress", "score"}}, see details.py
 chosen_loaders = {}  # {game id: {"path", "args"}}: what Play starts in place of the game
 accounts, switched = {}, set()  # {store: account id read last}, and stores whose account changed since
-hidden, imported, epic_names = set(), {}, {}  # see load_category_data
+hidden, imported, imported_notes, epic_names = set(), {}, {}, {}  # see load_category_data
 sharing_checked = False  # whether the first setup is past the point where it warns about family-share games
 sizing = False
 sized = threading.Condition(lock)  # notified when "sizing" is over
@@ -83,6 +87,8 @@ sizes_version = 0  # goes up when a size has changed
 measured = set()  # the folders measured since the start
 removing = {}  # {game id: size of its folder when Uninstall was pressed, or None until that's measured}
 arriving = {}  # {game id: {"total", "size", "next"}}: how much of a game GOG or Epic has put on the drive
+moves = {}  # {game id: (how much of it had arrived, when that last changed or None)}, see all_installs
+STANDSTILL = 120  # seconds without any change after which an install counts as paused
 last_seen = time.monotonic()
 
 
@@ -117,10 +123,11 @@ def title_of(game):
 
 
 def load_library():
-    blank = stores.make_game("", "", "")
     for game_id, game in load_or_empty(LIBRARY).items():
-        if isinstance(game, dict) and game.get("id") == game_id and game.get("store") in LABELS:
-            games[game_id] = {**blank, **game}
+        store, _, number = game_id.partition(":")
+        if (isinstance(game, dict) and game.get("id") == game_id and store in LABELS and game.get("store") == store
+                and isinstance(game.get("title"), str)):
+            games[game_id] = stores.from_file(game, number)
 
 
 def forget(body):
@@ -213,7 +220,8 @@ def load_store_settings():
             stores.chosen_folders[store] = folder
         if isinstance(number, str):
             accounts[store] = number
-    switched.update(s for s in saved.get("switched") or [] if s in LABELS)
+    found = saved.get("switched")
+    switched.update(s for s in LABELS if isinstance(found, list) and s in found)
     global sharing_checked
     sharing_checked = saved.get("sharingChecked") is True
 
@@ -334,7 +342,8 @@ def refresh():
     threading.Thread(target=saves.load, daemon=True).start()
 
 
-def folder_size(path):
+def folder_size(path, arrived=None):
+    """The files in a folder added up. arrived(path, size): how much of a file counts, for a game that's still being installed."""
     total, todo = 0, [path]
     while todo:
         try:
@@ -345,7 +354,8 @@ def folder_size(path):
                     if e.is_dir(follow_symlinks=False):
                         todo.append(e.path)
                     elif e.is_file(follow_symlinks=False):
-                        total += e.stat(follow_symlinks=False).st_size
+                        size = e.stat(follow_symlinks=False).st_size
+                        total += arrived(e.path, size) if arrived else size
         except OSError:
             pass
     return total
@@ -390,11 +400,39 @@ def installs(asked):
             if time.monotonic() >= seen["next"]:  # a big folder takes a while to add up, so don't do it constantly
                 begun = time.monotonic()
                 seen["total"] = seen["total"] or stores.install_size(g)
-                seen["size"] = folder_size(state["path"])
+                seen["size"] = folder_size(state["path"], stores.file_counter(g))
                 seen["next"] = time.monotonic() + max(3, 10 * (time.monotonic() - begun))
             amount = [min(seen["size"], seen["total"]), seen["total"]] if seen["total"] else None
         progress[g["id"]] = amount
     return {"ids": done, "progress": progress}
+
+
+def all_installs(ids):
+    """What installs says of these games and of any other game a store is installing, also when that was started in the store.
+
+    Stores keep paused and abandoned installs on record too. So another game only counts once more of it arrives while we look,
+    and "still" has those of the asked games that nothing has arrived of lately. "unsure" means that another one is on record
+    that hasn't moved yet, so it's worth looking again soon.
+    """
+    with lock:
+        asked = [games[i] for i in ids if i in games and games[i]["store"] != "custom"]
+        others = [g for g in games.values() if not g["installed"] and not g["gone"] and g["store"] != "custom" and g["id"] not in ids]
+    found = installs(asked + stores.installing(others))
+    progress, still, unsure, now = found["progress"], [], False, time.monotonic()
+    for ended in (moves, arriving):
+        for i in ended.keys() - progress.keys():
+            ended.pop(i, None)
+    for i, amount in list(progress.items()):
+        size = arriving[i]["size"] if i in arriving else amount and amount[0]
+        before, changed = moves.get(i, (size, None))
+        moves[i] = size, now if size != before else changed
+        if moves[i][1] is None or now - moves[i][1] > STANDSTILL:
+            if i in ids:
+                still.append(i)
+            else:
+                unsure = unsure or moves[i][1] is None
+                del progress[i]
+    return {"ids": [i for i in found["ids"] if i in ids], "progress": progress, "still": still, "unsure": unsure}
 
 
 def load_folder_sizes():
@@ -448,6 +486,7 @@ def wait_for_sizes():
 # Where categories can be imported from.
 # Each returns ({category: [game ids]}, [messages for the user]).
 SOURCES = {store.CATEGORIES: lambda store=store: store.collections(epic_names) for store in stores.ALL.values() if hasattr(store, "CATEGORIES")}
+NOTED = {store.CATEGORIES: store.own_notes for store in stores.ALL.values() if hasattr(store, "own_notes")}  # hidden games and scores
 
 
 def load_or_empty(path):
@@ -477,25 +516,36 @@ def read_sources():
 
 
 def load_category_data():
-    """Fill in categories, hidden, imported and epic_names from disk.
+    """Fill in categories, hidden, imported, imported_notes and epic_names from disk. my_details must be there already.
 
     imported is {source: {store's name: {"to": name here, "ids": [ids already brought in]}}}.
     It lets a later import add only what is new, and follow categories renamed here.
+    imported_notes is {source: {"hidden": [ids], "scores": [ids]}}, for the same reason.
     """
     saved = load_or_empty(CATEGORY_INFO)
-    hidden.update(n for n in saved.get("hidden", []) if isinstance(n, str))
-    if isinstance(saved.get("epicNames"), dict):
-        epic_names.update(saved["epicNames"])
+    def part(name):
+        return saved[name] if isinstance(saved.get(name), dict) else {}
+
+    if isinstance(saved.get("hidden"), list):
+        hidden.update(n for n in saved["hidden"] if isinstance(n, str))
+    epic_names.update((i, name) for i, name in part("epicNames").items() if isinstance(name, str))
+    imported_notes.update((source, {kind: ids for kind, ids in record.items() if datafiles.are_texts(ids)})
+                          for source, record in part("importedNotes").items() if isinstance(record, dict))
     if not os.path.exists(CATEGORIES):  # first run, or the user deleted it to start over
         import_categories()
         return
     try:
-        categories.update(datafiles.load(CATEGORIES))
-    except (ValueError, TypeError) as e:
+        found = datafiles.load(CATEGORIES)
+        if not isinstance(found, dict) or not all(map(datafiles.are_texts, found.values())):
+            raise ValueError("It isn't a list of games for each category.")
+        categories.update(found)
+    except ValueError as e:
         raise datafiles.CantStart(f"Your categories can't be read, because this file is damaged: {CATEGORIES}. "
                                   "Repair it, or remove it to import the categories from your stores again.") from e
     if isinstance(saved.get("imported"), dict):
-        imported.update(saved["imported"])
+        imported.update((source, {name: record for name, record in found.items() if isinstance(record, dict)
+                                  and isinstance(record.get("to"), str) and datafiles.are_texts(record.get("ids"))})
+                        for source, found in saved["imported"].items() if isinstance(found, dict))
         return
     # Saved before imports were tracked: whatever matches a store now came from there.
     for source, found in read_sources()[0].items():
@@ -506,12 +556,47 @@ def load_category_data():
 
 
 def save_category_info():
-    save_json(CATEGORY_INFO, {"hidden": sorted(hidden), "imported": imported, "epicNames": epic_names})
+    save_json(CATEGORY_INFO, {"hidden": sorted(hidden), "imported": imported, "importedNotes": imported_notes, "epicNames": epic_names})
+
+
+def read_noted():
+    found, failed = {}, []
+    for source, read in NOTED.items():
+        try:
+            found[source] = read()
+        except Exception:
+            logs.problem()
+            failed.append(source)
+    return found, failed
+
+
+def add_notes(found):
+    """Hide what is hidden in the stores and take over ratings given there. Call this with the lock.
+
+    What was set here wins, and each game is brought in only once, so showing it again or taking its score away here lasts.
+    """
+    now, new = dict(my_details), {"hidden": set(), "scores": set()}
+    for source, marks in found.items():
+        record = imported_notes.setdefault(source, {})
+        for kind, field in (("hidden", "hidden"), ("scores", "score")):
+            before = set(record.get(kind) or [])
+            for i in set(marks[kind]) - before:
+                if field not in now.get(i, {}):
+                    now = details.changed(now, [i], {field: marks[kind][i] if kind == "scores" else True})
+                    new[kind].add(i)
+            record[kind] = sorted(before | set(marks[kind]))
+    if now != my_details:
+        save_json(MY_DETAILS, now)
+        my_details.clear()
+        my_details.update(now)
+    return {kind: len(ids & set(games)) for kind, ids in new.items()}
 
 
 def import_categories():
-    """Add what is new in the stores since the last import. Never removes or renames anything."""
+    """Add what is new in the stores since the last import: categories, hidden games and scores. Never removes or renames anything."""
     found, failed, notes = read_sources()
+    noted, unread = read_noted()
+    failed += [source for source in unread if source not in failed]
     with lock:
         now = {k: list(v) for k, v in categories.items()}
         created, added = [], {}
@@ -527,11 +612,12 @@ def import_categories():
                 added.setdefault(target, set()).update(new)
                 # Remember everything ever brought in, so games removed here stay removed.
                 record["ids"] = sorted(set(record["ids"]) | set(ids))
+        brought = add_notes(noted)
         save_json(CATEGORIES, now)
         save_category_info()
         categories.clear()
         categories.update(now)
-        return {"created": created, "failed": failed, "notes": notes,
+        return {"created": created, "failed": failed, "notes": notes, **brought,
                 "added": {k: len(v & set(games)) for k, v in added.items() if v & set(games)}}
 
 
@@ -712,6 +798,18 @@ def turn_options(body):
         turned_off.update(now)
 
 
+def load_settings():
+    return settings.from_file(load_or_empty(CHOSEN))
+
+
+def change_setting(body):
+    with lock:
+        now = settings.changed(chosen, body.get("name"), body.get("value"))
+        save_json(CHOSEN, now)
+        chosen.update(now)
+        return {"settings": dict(chosen)}
+
+
 # ---------------------------------------------------------------- web server
 
 def category_sources():
@@ -745,7 +843,7 @@ def snapshot():
         stores.one_spelling(listed)
         return {"games": listed, "errors": dict(errors), "categories": dict(categories), "hidden": sorted(hidden),
                 "categorySources": category_sources(),
-                "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
+                "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "settings": dict(chosen), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
                 "online": bool(online.state["now"]), "switched": sorted(switched),
                 "sharingProblem": store_steam.sharing["problem"], "warnSharing": bool(store_steam.sharing["problem"]) and not sharing_checked,
                 "missing": sorted(s for s in LABELS if not stores.find_root(s))}
@@ -831,7 +929,7 @@ class Handler(BaseHTTPRequestHandler):
             last_seen = time.monotonic()
             nonce = secrets.token_urlsafe(16)  # marks our own script; the browser runs no other
             with open(os.path.join(HERE, "page.html"), encoding="utf-8") as f:
-                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1).replace("%PROGRESS%", PROGRESS_FOR_PAGE, 1)
+                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1).replace("%PROGRESS%", PROGRESS_FOR_PAGE, 1).replace("%SETTINGS%", SETTINGS_FOR_PAGE, 1)
             return self.reply(
                 200, page.encode(), "text/html; charset=utf-8", X_Frame_Options="DENY",
                 Content_Security_Policy=f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; "
@@ -895,9 +993,7 @@ class Handler(BaseHTTPRequestHandler):
                     asked = [games[i] for i in body.get("ids") or [] if i in games]
                 return self.reply(200, removal(asked))
             elif self.path == "/api/installing":
-                with lock:
-                    asked = [games[i] for i in body.get("ids") or [] if i in games and games[i]["store"] != "custom"]
-                return self.reply(200, installs(asked))
+                return self.reply(200, all_installs(body.get("ids") or []))
             elif self.path == "/api/stores":
                 return self.reply(200, store_details())
             elif self.path == "/api/store":
@@ -926,6 +1022,8 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/favorite":
                 change_favorite(body)
                 return self.reply(200, {})
+            elif self.path == "/api/settings":
+                return self.reply(200, change_setting(body))
             elif self.path == "/api/details":
                 change_details(body)
             elif self.path == "/api/loader":
@@ -1015,7 +1113,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.reply(404, {"error": "Not found."})
             self.reply(200, snapshot())
-        except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, details.DetailsError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
+        except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, details.DetailsError, settings.SettingsError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
             self.reply(400, {"error": str(e)})
         except ConnectionError:
             raise
@@ -1064,14 +1162,15 @@ def load_everything():
     datafiles.upgrade(DATA)
     COVER_KEY = cover_key()
     load_store_settings()
-    load_category_data()
+    my_details.update(details.from_file(load_or_empty(MY_DETAILS)))
+    load_category_data()  # adds to my_details when it's the first start
     views.update(load_views())
     last_view.update(load_or_empty(LAST_VIEW))
     turned_off.update(load_turned_off())
+    chosen.update(load_settings())
     sizes.update(load_folder_sizes())
     chosen_loaders.update(load_loaders())
     favorites.update(load_favorites())
-    my_details.update(details.from_file(load_or_empty(MY_DETAILS)))
     load_library()
     reviews.load()
     install_sizes.load()

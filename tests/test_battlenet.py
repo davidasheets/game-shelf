@@ -311,6 +311,11 @@ class Progress(Case):
         self.assertIsNone(self.state("nothing yet"))
         self.assertIsNone(stores.install_state(stores.make_game("battlenet", "Old", "x")))
 
+    def test_what_is_moving_now(self):
+        self.state(self.line("0.1"), self.line("0.7", uid="other"), self.line("0.2"), self.line("0.9", 300, uid="old"))
+        self.assertEqual(stores.store_battlenet.moving(), {"other": 0.7, "quest": 0.2})
+        self.assertEqual(stores.store_battlenet.installing(), {"quest", "other"})
+
     def test_the_page_gets_a_part_of_one(self):
         self.state(self.line("0.25"))
         found = app.installs([stores.make_game("battlenet", "Quest", "x", _uids=["quest"])])

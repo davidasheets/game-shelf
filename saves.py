@@ -129,6 +129,8 @@ def parse_manifest(text):
 
 def use(data):
     global table, by_id, by_title
+    if not datafiles.is_number(data["checked"]) or not isinstance(data["etag"], str):
+        raise ValueError("This isn't the list of save locations.")
     ids, titles = {}, {}
     for title, game in data["games"].items():
         for i in game["ids"]:

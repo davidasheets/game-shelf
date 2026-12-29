@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 import urllib.parse
@@ -44,7 +45,10 @@ def blank():
 def load():
     try:
         saved = datafiles.load(FILE)
-        mine.update((n, {**blank(), **g}) for n, g in saved.items() if isinstance(g["title"], str))
+        good = {n: datafiles.fitted(g, blank()) for n, g in saved.items() if isinstance(g, dict) and isinstance(g.get("title"), str)}
+        if len(good) < len(saved):
+            shutil.copy2(FILE, FILE + ".damaged")  # the next save leaves the others out, so keep them for repair
+        mine.update(good)
     except FileNotFoundError:
         pass
     except (ValueError, LookupError, TypeError, AttributeError):
