@@ -652,6 +652,25 @@ test("Dragging the divider changes both sides and is remembered",roomy(()=>{
   same([document.body.classList.contains("sizing"),document.activeElement===$("split")],[false,false],"Let go");
   $("split").dispatchEvent(new MouseEvent("dblclick"));same(widths(),[240,240,"240"],"Double-clicked");
 }));
+test("The left side folds away, stays that way and shows what matters",roomy(async()=>{
+  const seen=e=>e.getClientRects().length>0,key=()=>document.dispatchEvent(new KeyboardEvent("keydown",{key:"b",ctrlKey:true,bubbles:true,cancelable:true}));
+  try{
+    setSide(300);$("fold").click();
+    same([sideNow(),localStorage.shelfFold,$("fold").getAttribute("aria-expanded")],[56,"1","false"],"Folded");
+    same([seen($("side")),seen($("pages")),seen($("split")),seen($("fold")),seen($("gear")),seen($("stripFilters"))],[false,false,false,true,true,false],"What's there");
+    boxOf("store").on=["steam"];render();same([seen($("stripFilters")),$("stripFilters").textContent],[true,"1filter"],"A filter is on");
+    coming.set("steam:1",{game:byId.get("steam:1"),begun:true,part:.285,until:Date.now()+9e5});showLeaving();
+    same([$("stripBusy").textContent,$("stripBusy").firstChild.title,seen($("stripBusy").firstChild)],["28%","Steam Installing Full… 28%",true],"An install");
+    coming.clear();showLeaving();same($("stripBusy").textContent,"","Finished");
+    $("gear").open=true;const menu=$("gear").querySelector("div").getBoundingClientRect();
+    same([menu.left>=sideNow(),menu.right<=innerWidth,menu.bottom<=innerHeight,menu.width>200],[true,true,true,true],"The settings menu fits");
+    showFold(false);showFold(localStorage.shelfFold==="1");same(sideNow(),56,"Opened again");
+    $("gear").open=false;showPage("wish");same(seen($("stripFilters")),false,"No filters beside the wishlist");showPage("games");
+    $("stripFilters").click();same([sideNow(),localStorage.shelfFold,seen($("side"))],[300,undefined,true],"Back, as wide as before");
+    key();same(sideNow(),56,"Ctrl+B");key();same(sideNow(),300,"Ctrl+B again");
+    $("settings").click();key();same(sideNow(),300,"Not behind a window");$("prefs").close();
+  }finally{coming.clear();showLeaving();setFold(false)}
+}));
 test("A wider left side puts its buttons and choices beside each other",roomy(()=>{
   const lines=els=>new Set([...els].map(e=>Math.round(e.getBoundingClientRect().top))).size;
   const now=()=>[lines(document.querySelectorAll("#pages .btn")),lines(sideBox("store").querySelectorAll(".opt"))],all=ticks("store").length;

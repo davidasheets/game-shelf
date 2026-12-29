@@ -21,6 +21,15 @@ a.btn{color:inherit;text-decoration:none;display:inline-flex;align-items:center}
 .btn:hover{border-color:var(--accent)}
 .btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 nav{background:var(--panel);border-right:1px solid var(--line);padding:16px 12px;overflow:auto}
+/* The left side folded away: a strip with its button, the settings menu, how many filters are on, and running installs. */
+#fold{margin-left:auto;width:34px;height:34px;flex:none;display:grid;place-items:center;border:0;border-radius:6px;background:none}#fold:hover{background:var(--bg)}
+#fold svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#strip{display:none}#strip:has(~#side[hidden]) #stripFilters{display:none}
+.slim{--wide:56px!important}.slim nav{padding:12px 0;overflow:hidden auto;scrollbar-width:none}.slim #split,.slim #top h1,.slim nav>:not(#top,#strip){display:none}
+.slim #top{flex-direction:column;margin:0}.slim #fold{margin:0;order:-1}.slim #fold svg{transform:scaleX(-1)}
+.slim #strip{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:12px}
+#strip>*{width:44px;padding:5px 2px;border-radius:6px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}
+#strip small{display:block;font-size:11px;color:var(--dim)}#strip progress{display:block;width:34px;height:6px;margin:3px auto 0;accent-color:var(--accent)}
 /* Beside the left side's scroll bar, not over it. */
 #split{position:fixed;top:0;bottom:0;left:calc(var(--wide) - 1px);width:9px;z-index:4;cursor:col-resize;touch-action:none}
 #split::before{content:"";position:absolute;inset:0 auto 0 0;width:3px}
@@ -36,6 +45,7 @@ h1{font-size:18px;margin:0 8px 12px}
 #gear>div{position:fixed;left:12px;top:54px;padding:6px;gap:0;width:270px}
 #gear .row{padding:8px 10px}
 #gear hr{border:0;border-top:1px solid var(--line);margin:6px 4px;width:auto}
+@media(min-width:761px){.slim #gear>div{left:62px;top:48px}}
 /* stays in the corner while the window scrolls, without taking up a line */
 #detail h2{padding-right:32px}.shut{position:sticky;top:0;height:0;z-index:3;text-align:right}.shut .btn{width:34px;height:34px;padding:0;margin:-8px -8px 0 0}
 .dlc{margin:12px 0 0}.dlc summary{cursor:pointer;font-weight:600}.dlc ul{margin:6px 0 0;padding-left:22px;max-height:220px;overflow:auto}.dlc small{display:block;margin-top:6px;color:var(--dim)}.dlc a{color:inherit}p.dlc{color:var(--dim)}
@@ -226,6 +236,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 @container(max-width:760px){.show>b{min-width:54px}}
 @container(max-width:560px){.wacts{padding-left:0}}
 @media(max-width:760px){#split{display:none}.wacts{padding-left:0}body{grid-template-columns:1fr;grid-template-rows:auto 1fr}nav{max-height:32vh;border-right:0;border-bottom:1px solid var(--line)}
+.slim nav{display:flex;align-items:center;gap:8px;padding:8px 12px}.slim #top{flex-direction:row}.slim #strip{flex-direction:row;margin:0}
 #detail .top{grid-template-columns:100px 1fr}}
 </style>
 <nav aria-label="Filters"><div id="top"><details class="menu" id="gear"><summary title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10.3 3h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8-2.6-.5v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z" transform="translate(12 12) scale(.88) translate(-12 -13.1)"/></svg></summary><div>
@@ -239,7 +250,8 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <button class="row" id="export" title="Save a list of all your games for a spreadsheet, whatever filters are on">Export all games to CSV</button>
   <button class="row" id="updates">Check for updates</button>
   <button class="row" id="about">About and licenses</button>
- </div></details><h1>Game-Shelf</h1></div>
+ </div></details><h1>Game-Shelf</h1><button id="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 9l-3 3 3 3"/></svg></button></div>
+ <div id="strip"><button id="stripFilters" hidden></button><span id="stripBusy" style="display:contents"></span></div>
  <p class="busy" id="onlineBusy" role="status"></p><div class="busy" id="leaveBusy"></div>
  <div id="pages" role="group" aria-label="Page"><button class="btn" data-page="games" aria-pressed="true"><span>My games</span></button><button class="btn" data-page="wish" aria-pressed="false"><span>Wishlist</span><span id="wcount"></span></button><button class="btn" data-page="give" aria-pressed="false"><span>Giveaways</span><span id="gcount"></span></button></div>
  <div id="side"></div></nav>
@@ -1113,6 +1125,9 @@ function boxHtml(f){
   return `<div class="fbox${backwards(f)?" backwards":""}${shut?" folded":""}${used(f)?" used":""}" data-kind="${k}"><div><button class="fold"${FIELDS[k]?.hint?` title="${FIELDS[k].hint}"`:""} data-fold="${k}" data-key="h${k}" aria-expanded="${!shut}"><span>${kind.name}</span><i data-live="u${k}">${used(f)?"On":""}</i></button><button class="drop" data-drop="${k}" data-key="x${k}" title="Remove this filter" aria-label="Remove the ${kind.name} filter">×</button></div>${body}</div>`;
 }
 function renderSide(){
+  const on=S.filters.filter(used).length;
+  $("stripFilters").hidden=!on;$("stripFilters").innerHTML=`${on}<small>${on===1?"filter":"filters"}</small>`;
+  $("stripFilters").title=`${on} ${on===1?"filter is":"filters are"} on. Click to show the left panel.`;
   const saved=Object.keys(lib.views).sort(collator.compare),side=$("side"),at=document.activeElement;
   $("manage").textContent=lib.hidden.length?`Manage categories (${lib.hidden.length} hidden)`:"Manage categories";
   const left=ORDER.filter(k=>!boxOf(k)&&!OFF.has(k)&&(k!=="own"||listed().some(g=>g.sharedBy)));
@@ -1723,6 +1738,26 @@ $("split").addEventListener("keydown",e=>{
   e.preventDefault();e.stopPropagation();setSide(to);
 });
 addEventListener("resize",tellSide);showSide();
+// ---- folding the left side away, which is remembered like its width
+const isSlim=()=>document.body.classList.contains("slim");
+function showFold(on){
+  document.body.classList.toggle("slim",on);
+  $("fold").title=(on?"Show the left panel":"Hide the left panel")+" (Ctrl+B)";
+  $("fold").setAttribute("aria-label",on?"Show the left panel":"Hide the left panel");$("fold").setAttribute("aria-expanded",!on);
+  tellSide();
+}
+function setFold(on){
+  const hold=holdPlace();
+  try{if(on)localStorage.shelfFold="1";else delete localStorage.shelfFold}catch{}
+  $("gear").open=false;showFold(on);hold();fitMenu();
+}
+$("fold").onclick=()=>setFold(!isSlim());
+$("stripFilters").onclick=()=>{setFold(false);$("fold").focus()};
+document.addEventListener("keydown",e=>{
+  if(!e.ctrlKey||e.altKey||e.shiftKey||e.metaKey||e.key.toLowerCase()!=="b"||document.querySelector("dialog[open]"))return;
+  e.preventDefault();if(!e.repeat)setFold(!isSlim());
+});
+showFold((()=>{try{return localStorage.shelfFold==="1"}catch{return false}})());
 // ---- stores and accounts
 async function drawShops(note=""){
   const d=$("shops"),found=await api("stores",{});
@@ -1946,6 +1981,9 @@ function showLeaving(){
     const x=leaving.get(row.dataset.leaving),y=coming.get(row.dataset.leaving);
     row.hidden=!x&&!y;row.innerHTML=x?line(x,false):y?inLine(y,false):"";
   }
+  const small=(x,text,part)=>`<div title="${text.replace(/<.*/,"")}"><span>${part==null?"…":part+"%"}</span><progress max="100"${part==null?"":` value="${part}"`} aria-label="${esc(x.game.title)}"></progress></div>`;
+  $("stripBusy").innerHTML=[...leaving.values()].map(x=>small(x,line(x,true),null)).join("")
+    +[...coming.values()].map(x=>small(x,inLine(x,true),x.begun&&x.part!==null?Math.min(99,Math.floor((x.part||0)*100)):null)).join("");
   $("leaveBusy").innerHTML=[...leaving.values()].map(x=>`<div>${line(x,true)}</div>`).join("")+[...coming.values()].map(x=>`<div>${inLine(x,true)}</div>`).join("");
 }
 let looking=false;
