@@ -1,0 +1,381 @@
+import http.client
+import json
+import os
+import re
+import threading
+from unittest import mock
+
+import app
+import custom
+import datafiles
+import stores
+import system
+
+from . import DATA, Case
+
+
+class AppCase(Case):
+    """Game-Shelf with three invented games and nothing saved."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(app.wait_for_sizes)  # it may still be saving
+        for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.favorites, app.chosen_loaders, app.accounts, app.switched,
+                     app.hidden, app.imported, app.epic_names, custom.mine):
+            kept.clear()
+        self.replace(app, "SOURCES", {})
+        app.games.update((g["id"], g) for g in (stores.make_game("steam", "1", "Apple"), stores.make_game("steam", "2", "Banana"),
+                                                stores.make_game("gog", "3", "Cherry")))
+
+    def saved(self, name):
+        return datafiles.load(os.path.join(DATA, name))
+
+
+class FolderSizes(AppCase):
+    def setUp(self):
+        super().setUp()
+        self.path = os.path.join(self.folder, "Cherry")
+        self.write("Cherry", "game.exe", text="x" * 1000)
+        app.games["gog:3"].update(installed=True, path=self.path)
+
+    def measure(self):
+        before = app.sizes_version
+        app.start_sizing()
+        self.assertTrue(app.wait_for_sizes()["done"])
+        return app.sizes_version - before
+
+    def start_again(self):
+        app.sizes.clear()
+        app.measured.clear()
+        app.sizes.update(app.load_folder_sizes())
+
+    def size(self):
+        return next(g["size"] for g in app.snapshot()["games"] if g["id"] == "gog:3")
+
+    def test_sizes_are_there_at_the_next_start_before_measuring(self):
+        self.assertIsNone(self.size())
+        self.assertEqual(self.measure(), 1)
+        self.assertEqual(self.saved("folder-sizes.json"), {self.path: 1000})
+        self.start_again()
+        self.assertEqual(self.size(), 1000)
+
+    def test_each_start_measures_again_and_says_only_when_a_size_changed(self):
+        self.measure()
+        self.start_again()
+        self.assertEqual((self.measure(), self.size()), (0, 1000))
+        self.write("Cherry", "more", "data.bin", text="x" * 500)
+        self.start_again()
+        self.assertEqual((self.measure(), self.size()), (1, 1500))
+        self.assertEqual(self.saved("folder-sizes.json"), {self.path: 1500})
+
+    def test_it_measures_once_per_start(self):
+        self.measure()
+        self.replace(app, "folder_size", lambda path: self.fail("It was measured again"))
+        self.assertEqual(self.measure(), 0)
+
+    def test_a_folder_on_a_drive_that_is_away_keeps_its_size(self):
+        self.measure()
+        os.rename(self.path, self.path + " away")
+        self.start_again()
+        self.assertEqual((self.measure(), self.size()), (0, 1000))
+
+    def test_an_uninstalled_game_is_measured_when_it_comes_back(self):
+        self.measure()
+        app.games["gog:3"].update(installed=False, path=None)
+        self.measure()
+        self.assertEqual(app.sizes, {})
+        self.write("Cherry", "game.exe", text="x" * 300)
+        app.games["gog:3"].update(installed=True, path=self.path)
+        self.assertEqual((self.measure(), self.size()), (1, 300))
+
+    def test_the_page_is_told_as_soon_as_measuring_is_done(self):
+        go = threading.Event()
+        self.replace(app, "folder_size", lambda path: go.wait(10) and 7)
+        app.start_sizing()
+        self.assertTrue(app.snapshot()["sizing"])
+        answers = []
+        waiting = threading.Thread(target=lambda: answers.append((app.wait_for_sizes(), self.size())))
+        waiting.start()
+        waiting.join(0.1)
+        self.assertEqual(answers, [])  # and snapshot() above shows the rest isn't held up
+        go.set()
+        waiting.join(5)
+        self.assertEqual(answers, [({"done": True, "version": app.sizes_version}, 7)])
+
+    def test_a_failure_does_not_keep_the_page_waiting(self):
+        def broken(path):
+            raise RuntimeError("made up")
+        self.replace(app, "folder_size", broken)
+        self.replace(threading, "excepthook", lambda problem: None)
+        app.start_sizing()
+        self.assertTrue(app.wait_for_sizes()["done"])
+
+    def test_damaged_sizes_are_left_out(self):
+        datafiles.save(app.FOLDER_SIZES, {"a": 5, "b": "5", "c": -1, "d": None, "e": True})
+        self.assertEqual(app.load_folder_sizes(), {"a": 5})
+        self.write_data("folder-sizes.json", "{")
+        self.assertEqual(app.load_folder_sizes(), {})
+
+    def write_data(self, name, text):
+        with open(os.path.join(DATA, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+class Categories(AppCase):
+    def sources(self, **found):
+        self.replace(app, "SOURCES", {name: (lambda groups=groups: (groups, [])) for name, groups in found.items()})
+
+    def change(self, op, name, **more):
+        app.change_category({"op": op, "name": name, **more})
+
+    def test_add_and_remove_games(self):
+        self.change("add", "Fruit", ids=["steam:1", "gog:3", "steam:unknown"])
+        self.change("remove", "Fruit", ids=["steam:1"])
+        self.assertEqual((app.categories, self.saved("categories.json")), ({"Fruit": ["gog:3"]}, {"Fruit": ["gog:3"]}))
+
+    def test_names_are_checked(self):
+        self.change("add", "Fruit")
+        self.change("add", "Other")
+        for op, name, more in (("add", " ", {}), ("add", "x" * 61, {}), ("rename", "Fruit", {"to": "Other"}), ("delete", "None", {}), ("nonsense", "Fruit", {})):
+            with self.assertRaises(app.BadRequest):
+                self.change(op, name, **more)
+        self.assertEqual(set(app.categories), {"Fruit", "Other"})
+
+    def test_importing_again_adds_only_what_is_new(self):
+        self.sources(Steam={"Best": ["steam:1"]})
+        app.import_categories()
+        self.change("remove", "Best", ids=["steam:1"])  # the user doesn't want it there
+        self.change("add", "Best", ids=["gog:3"])  # but this one, which Steam knows nothing about
+        self.sources(Steam={"Best": ["steam:1", "steam:2"]})
+        self.assertEqual(app.import_categories()["added"], {"Best": 1})
+        self.assertEqual(app.categories, {"Best": ["gog:3", "steam:2"]})
+
+    def test_an_import_follows_a_renamed_category(self):
+        self.sources(Steam={"Best": ["steam:1"]})
+        app.import_categories()
+        self.change("rename", "Best", to="Favourites")
+        self.sources(Steam={"Best": ["steam:1", "steam:2"]})
+        app.import_categories()
+        self.assertEqual(app.categories, {"Favourites": ["steam:1", "steam:2"]})
+
+    def test_imported_names_can_be_used_here(self):
+        """A store may allow names that Game-Shelf doesn't, and then the category couldn't be hidden or renamed."""
+        self.sources(Steam={" Best\t": ["steam:1"], "": ["steam:2"], "x" * 80: ["steam:1"], "Two\nlines": ["steam:1"]})
+        app.import_categories()
+        self.assertEqual(set(app.categories), {"Best", "Unnamed", "x" * 60, "Two lines"})
+        for name in list(app.categories):
+            self.change("hide", name)
+        app.import_categories()
+        self.assertEqual((set(app.categories), len(app.hidden)), ({"Best", "Unnamed", "x" * 60, "Two lines"}, 4))
+
+    def test_a_deleted_category_comes_back_whole(self):
+        self.sources(Steam={"Best": ["steam:1", "steam:2"]})
+        app.import_categories()
+        self.change("delete", "Best")
+        app.import_categories()
+        self.assertEqual(app.categories, {"Best": ["steam:1", "steam:2"]})
+
+    def test_a_store_that_fails_does_not_stop_the_others(self):
+        self.sources(GOG={"Mine": ["gog:3"]})
+        app.SOURCES["Steam"] = lambda: 1 / 0
+        with mock.patch("traceback.print_exc"):
+            self.assertEqual(app.import_categories()["failed"], ["Steam"])
+        self.assertEqual(app.categories, {"Mine": ["gog:3"]})
+
+    def test_hidden_stays_with_a_renamed_category(self):
+        self.change("add", "Fruit")
+        self.change("hide", "Fruit")
+        self.change("rename", "Fruit", to="Food")
+        self.assertEqual((app.hidden, self.saved("category-info.json")["hidden"]), ({"Food"}, ["Food"]))
+
+    def test_saved_views_follow_a_renamed_category(self):
+        self.change("add", "Fruit")
+        boxes = [{"k": "cats", "mode": "any", "on": ["Fruit", "Other"]}, {"k": "genres", "mode": "any", "on": ["Fruit"]}]
+        app.change_view({"op": "save", "name": "Mine", "settings": {"filters": boxes}})
+        app.change_view({"op": "save", "name": "Old form", "settings": {"cat": "Fruit"}})
+        self.change("rename", "Fruit", to="Food")
+        saved = self.saved("views.json")
+        self.assertEqual([b["on"] for b in saved["Mine"]["filters"]], [["Food", "Other"], ["Fruit"]])
+        self.assertEqual(saved["Old form"], {"cat": "Food"})
+
+    def test_all_of_it_survives_a_restart(self):
+        self.sources(Steam={"Best": ["steam:1"]})
+        app.import_categories()
+        self.change("hide", "Best")
+        before = dict(app.categories), set(app.hidden), json.loads(json.dumps(app.imported))
+        for kept in (app.categories, app.hidden, app.imported):
+            kept.clear()
+        app.load_category_data()
+        self.assertEqual((app.categories, app.hidden, app.imported), before)
+
+    def test_a_damaged_file_stops_the_start_instead_of_losing_it(self):
+        with open(app.CATEGORIES, "w", encoding="utf-8") as f:
+            f.write('{"version": 1, "da')
+        with self.assertRaisesRegex(datafiles.CantStart, "damaged"):
+            app.load_category_data()
+        self.assertTrue(os.path.exists(app.CATEGORIES))
+
+
+class Library(AppCase):
+    def read(self, **readers):
+        def missing(known):
+            raise stores.StoreMissing("not here")
+        self.replace(stores, "READERS", {name: readers.get(name, missing) for name in ("steam", "gog", "epic")})
+        with mock.patch("traceback.print_exc"):
+            app.read_stores()
+
+    def test_a_store_that_fails_keeps_its_last_list(self):
+        def broken(known):
+            raise stores.StoreError("Steam changed.")
+        self.replace(stores, "find_root", lambda store: self.folder)  # it's there, unlike in test_missing.py
+        self.read(steam=broken, gog=lambda known: [stores.make_game("gog", "3", "Cherry")])
+        self.assertEqual(set(app.games), {"steam:1", "steam:2", "gog:3"})
+        self.assertEqual(app.errors, {"steam": "Steam changed."})
+
+    def test_a_crash_while_reading_is_reported_too(self):
+        self.read(steam=lambda known: 1 / 0)
+        self.assertIn("ZeroDivisionError", app.errors["steam"])
+
+    def test_a_game_the_store_dropped_stays_as_gone(self):
+        self.read(steam=lambda known: [stores.make_game("steam", "1", "Apple")], gog=lambda known: [stores.make_game("gog", "3", "Cherry")])
+        self.assertEqual({i: g["gone"] for i, g in app.games.items()}, {"steam:1": False, "steam:2": True, "gog:3": False})
+        self.assertEqual(app.games["steam:2"]["title"], "Banana")
+
+    def test_only_games_that_are_gone_can_be_forgotten(self):
+        self.replace(stores, "find_root", lambda store: self.folder)
+        app.games["steam:2"]["gone"] = True
+        app.categories["Fruit"] = ["steam:1", "steam:2"]
+        app.favorites.add("steam:2")
+        with self.assertRaises(app.BadRequest):
+            app.forget({"ids": ["steam:1", "steam:2"]})
+        app.forget({"ids": ["steam:2"]})
+        self.assertEqual((set(app.games), app.categories, app.favorites), ({"steam:1", "gog:3"}, {"Fruit": ["steam:1"]}, set()))
+
+    def test_the_page_gets_names_in_one_spelling_and_the_saved_ones_stay(self):
+        for number, name in (("1", "SEGA"), ("2", "SEGA"), ("3", "Sega")):
+            app.games[("gog:" if number == "3" else "steam:") + number]["developer"] = name
+        self.assertEqual({g["developer"] for g in app.snapshot()["games"]}, {"SEGA"})
+        self.assertEqual(app.games["gog:3"]["developer"], "Sega")
+
+    def test_damaged_favorites_are_set_aside(self):
+        with open(app.FAVORITES, "w", encoding="utf-8") as f:
+            f.write("oops")
+        self.assertEqual(app.load_favorites(), set())
+        self.assertTrue(os.path.exists(app.FAVORITES + ".damaged"))
+
+    def test_favorites_and_views_are_saved(self):
+        app.change_favorite({"ids": ["steam:1"], "on": True})
+        app.change_view({"op": "save", "name": "Mine", "settings": {"sort": "title"}})
+        self.assertEqual((app.load_favorites(), app.load_views()), ({"steam:1"}, {"Mine": {"sort": "title"}}))
+        app.change_view({"op": "delete", "name": "Mine"})
+        self.assertEqual(app.load_views(), {})
+
+    def test_the_last_view_is_kept_apart_from_the_saved_ones(self):
+        app.keep_last_view({"name": "Mine", "settings": {"sort": "title"}})
+        self.assertEqual(self.saved("last-view.json"), {"name": "Mine", "settings": {"sort": "title"}})
+        self.assertEqual(app.snapshot()["lastView"], {"name": "Mine", "settings": {"sort": "title"}})
+        self.assertFalse(os.path.exists(app.VIEWS))
+        for settings in (None, [], {"q": "x" * 20001}):
+            with self.assertRaises(app.BadRequest):
+                app.keep_last_view({"settings": settings})
+        self.assertEqual(self.saved("last-view.json")["name"], "Mine")
+
+    def test_removing_a_custom_game_leaves_no_trace(self):
+        game = app.change_custom({"action": "save", "title": "My own"})
+        self.assertEqual(app.games[game]["title"], "My own")
+        app.change_category({"op": "add", "name": "Fruit", "ids": [game]})
+        app.change_favorite({"ids": [game], "on": True})
+        app.change_custom({"action": "remove", "id": game})
+        self.assertNotIn(game, app.games)
+        self.assertEqual((self.saved("custom-games.json"), self.saved("categories.json"), app.load_favorites()), ({}, {"Fruit": []}, set()))
+
+
+class Requests(AppCase):
+    """What the local server gives to whom."""
+
+    def setUp(self):
+        super().setUp()
+        server = app.Server(("127.0.0.1", 0), app.Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
+        self.replace(app, "PORT", server.server_address[1])
+        app.KEY = "the-key"  # normally set when the program starts
+
+    def ask(self, method, path, body=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", app.PORT, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request(method, path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+        answer = connection.getresponse()
+        return answer.status, answer.read().decode("utf-8"), answer.headers
+
+    def post(self, path, body, **headers):
+        return self.ask("POST", path, json.dumps(body) if not isinstance(body, (bytes, str)) else body, X_Token=app.TOKEN, **headers)
+
+    def test_the_page_needs_its_key(self):
+        for path in ("/", "/?key=", "/?key=wrong", "/?key=the-key&x=1", "/?key=%74he-key"):
+            status, text, _ = self.ask("GET", path)
+            self.assertEqual(status, 403)
+            self.assertNotIn(app.TOKEN, text)
+        status, text, _ = self.ask("GET", "/?key=the-key")
+        self.assertEqual(status, 200)
+        self.assertIn(app.TOKEN, text)
+
+    def test_only_our_own_script_may_run(self):
+        first, second = (self.ask("GET", "/?key=the-key") for _ in range(2))
+        rule = first[2]["Content-Security-Policy"]
+        nonce = re.search(r"script-src 'nonce-([\w-]+)'", rule)[1]
+        self.assertIn(f'<script nonce="{nonce}">', first[1])
+        self.assertNotIn(nonce, second[1])
+        self.assertIn("default-src 'none'", rule)
+        self.assertEqual(first[2]["X-Frame-Options"], "DENY")
+
+    def test_the_library_and_commands_need_the_token(self):
+        for method, path in (("GET", "/api/library"), ("POST", "/api/ping"), ("POST", "/api/category")):
+            self.assertEqual(self.ask(method, path, "{}" if method == "POST" else None)[0], 403)
+            self.assertEqual(self.ask(method, path, "{}" if method == "POST" else None, X_Token="wrong")[0], 403)
+        self.assertEqual(self.post("/api/ping", {})[0], 200)
+        self.assertEqual(self.ask("GET", "/api/library", X_Token=app.TOKEN)[0], 200)
+
+    def test_another_site_pointing_its_name_here_gets_nothing(self):
+        for host in ("evil.example", f"evil.example:{app.PORT}", f"localhost:{app.PORT}"):
+            self.assertEqual(self.ask("GET", "/?key=the-key", Host=host)[0], 403)
+            self.assertEqual(self.post("/api/ping", {}, Host=host)[0], 403)
+
+    def test_covers_do_not_tell_others_which_games_are_here(self):
+        self.assertEqual(self.ask("GET", "/cover/steam:1")[:2], self.ask("GET", "/cover/steam:unknown")[:2])
+        self.assertEqual(self.ask("GET", "/cover/steam:1")[0], 403)
+
+    def test_unreadable_requests(self):
+        for body in ("nonsense", "[1]", "[" * 100000):
+            self.assertEqual(self.post("/api/category", body)[0], 400)
+        self.assertEqual(self.ask("POST", "/api/ping", None, X_Token=app.TOKEN, Content_Length=str(app.MOST_BODY + 1))[0], 400)
+        self.assertEqual(self.ask("POST", "/api/ping", None, X_Token=app.TOKEN, Content_Length="-1")[0], 400)
+
+    def test_a_mistake_is_explained(self):
+        status, text, _ = self.post("/api/category", {"op": "delete", "name": "None"})
+        self.assertEqual((status, json.loads(text)), (400, {"error": "That category no longer exists."}))
+
+    def test_what_only_the_server_knows_is_not_sent(self):
+        game = json.loads(self.ask("GET", "/api/library", X_Token=app.TOKEN)[1])["games"][0]
+        self.assertFalse([k for k in game if k.startswith("_")])
+
+    def test_only_folders_it_found_itself_are_opened(self):
+        app.games["steam:1"].update(installed=True, path=self.folder)
+        opened = []
+        self.replace(system, "open_folder", opened.append)
+        self.assertEqual(self.post("/api/launch", {"id": "steam:1", "action": "saves", "path": DATA})[0], 400)
+        self.assertEqual(opened, [])
+        self.assertEqual(self.post("/api/launch", {"id": "steam:1", "action": "folder"})[0], 200)
+        self.assertEqual(opened, [self.folder])
+
+    def test_play_uses_the_store_or_the_chosen_loader(self):
+        app.games["steam:1"].update(installed=True, path=self.folder)
+        done = []
+        self.replace(system, "open_address", done.append)
+        self.replace(system, "start_program", lambda *a: done.append(a))
+        self.post("/api/launch", {"id": "steam:1", "action": "play"})
+        loader = self.write("loader.exe")
+        app.chosen_loaders["steam:1"] = {"path": loader, "args": "-x"}
+        self.post("/api/launch", {"id": "steam:1", "action": "play"})
+        self.assertEqual(done, ["steam://rungameid/1", (loader, "-x")])

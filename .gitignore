@@ -1,0 +1,25 @@
+# Your own games, categories, wishlist, account numbers and covers. Never share these.
+/data/
+Game?Shelf?data/
+
+# Built programs: share these on the Releases page instead
+*.exe
+/standalone/build/
+
+# Microsoft's files, which the build downloads
+*.dll
+/standalone/webview2/
+
+# Leftovers
+__pycache__/
+*.py[co]
+*.tmp
+*.new
+*.damaged
+log*.txt
+
+# Where Install.bat put it last
+/install-folder.txt
+
+# Private notes
+/roadmap.md

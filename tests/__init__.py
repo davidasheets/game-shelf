@@ -1,0 +1,74 @@
+"""Unit tests: py -m unittest, from the folder above this one.
+
+They only use made-up data in a temporary folder. Reaching the internet or starting a game or launcher is an error here, so a test
+that forgets to replace such a call fails instead of doing it.
+"""
+import atexit
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-tests-"))
+
+
+def remove(folder):
+    """Delete a test's folder. A virus scanner or a thread that's finishing may have a file in use for a moment, so try again."""
+    for _ in range(40):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not os.path.exists(folder):
+            return
+        time.sleep(0.05)
+    print(f"This test folder couldn't be deleted: {folder}", file=sys.stderr)
+
+
+atexit.register(remove, DATA)
+os.environ["GAME_SHELF_DATA"] = DATA  # before the modules are loaded, which is when they look at it
+os.environ["GAME_SHELF_KEY"] = "key-for-tests"
+sys.path.insert(0, HOME)
+
+import system  # noqa: E402
+import web  # noqa: E402
+
+
+def forbidden(what):
+    def call(*args, **more):
+        raise AssertionError(f"A test tried to {what}: {args[:1]}")
+    return call
+
+
+web.opener.open = forbidden("reach the internet")
+for name in ("open_address", "start_program", "start_gog", "open_folder", "browse", "show_problem"):
+    setattr(system, name, forbidden(f"use system.{name}"))
+for name in ("steam_folder", "epic_folder", "gog_folder"):  # the stores on this PC are never found, only those a test makes up
+    setattr(system, name, lambda name=name: os.path.join(DATA, "no-" + name))
+system.gog_account = lambda: ("", "")
+
+
+class Case(unittest.TestCase):
+    """Starts every test with an empty data folder. self.folder is another empty folder, for made-up files."""
+
+    def setUp(self):
+        for name in os.listdir(DATA):
+            path = os.path.join(DATA, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+        self.folder = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-tests-"))
+        self.addCleanup(remove, self.folder)
+
+    def replace(self, target, name, value):
+        """Replace something for this test only."""
+        change = mock.patch.object(target, name, value)
+        change.start()
+        self.addCleanup(change.stop)
+
+    def write(self, *path, text=""):
+        """Write a file in self.folder and return its path. text can be bytes."""
+        full = os.path.join(self.folder, *path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as f:
+            f.write(text if isinstance(text, bytes) else text.encode("utf-8"))
+        return full

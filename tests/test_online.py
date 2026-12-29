@@ -1,0 +1,204 @@
+"""The wishlist, giveaways and downloads, with made-up answers from the sites."""
+import email.message
+import io
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from unittest import mock
+
+import deals
+import giveaways
+import web
+
+from . import Case
+
+SHOPS = [{"storeID": "1", "storeName": "Shop A"}, {"storeID": "2", "storeName": "Shop B"}]
+FOUND = [{"gameID": "5", "external": "Quest 2", "cheapest": "9"}, {"gameID": "7", "external": "Quest", "steamAppID": "10", "cheapest": "4.99", "thumb": "https://x.example/a.jpg"},
+         {"gameID": "8", "external": "Quest (GOG)", "cheapest": "3.99"}, {"gameID": "bad"}]
+
+
+def offer(store, price, link="abc%3D", usual="20"):
+    return {"storeID": store, "price": price, "retailPrice": usual, "dealID": link}
+
+
+class Wishlist(Case):
+    def setUp(self):
+        super().setUp()
+        self.replace(deals, "wishes", [])
+        self.replace(deals, "offered", {})
+        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0})
+        self.replace(deals, "last_request", 0.0)
+        self.answers, self.asked = {"7": {"deals": [offer("1", "5.00"), offer("2", "4.00")], "cheapestPriceEver": {"price": "2.50", "date": 100}}}, []
+        self.replace(deals, "fetch", self.fetch)
+
+    def fetch(self, path, **query):
+        self.asked.append((path, query))
+        if path == "stores":
+            return SHOPS
+        return FOUND if "title" in query else {i: self.answers[i] for i in query["ids"].split(",") if i in self.answers}
+
+    def add(self):
+        deals.handle({"action": "search", "text": "quest"})
+        return deals.handle({"action": "add", "id": "7"})["games"][0]
+
+    def test_search_puts_the_exact_title_first_and_joins_double_listings(self):
+        found = deals.handle({"action": "search", "text": "Quest"})["found"]
+        self.assertEqual([(g["title"], g["ids"], g["cheapest"]) for g in found], [("Quest", ["7", "8"], 3.99), ("Quest 2", ["5"], 9.0)])
+
+    def test_only_games_that_were_offered_can_be_added_and_only_once(self):
+        with self.assertRaises(deals.DealsError):
+            deals.handle({"action": "add", "id": "7"})
+        self.add()
+        with self.assertRaisesRegex(deals.DealsError, "already"):
+            deals.handle({"action": "add", "id": "7"})
+
+    def test_prices(self):
+        self.add()
+        game = deals.handle({"action": "check", "id": "7"})["games"][0]
+        self.assertEqual([(d["store"], d["price"]) for d in game["deals"]], [("Shop B", 4.0), ("Shop A", 5.0)])
+        self.assertEqual((game["low"], game["usual"]), ([2.5, 100], 20.0))
+        self.assertEqual(game["deals"][0]["link"], "https://www.cheapshark.com/redirect?dealID=abc%3D")
+
+    def test_strange_offers_are_skipped(self):
+        self.answers["7"]["deals"] = [offer("1", "free"), offer("1", "-1"), offer("2", "3", 'x"><script>')]
+        self.add()
+        self.assertEqual(deals.handle({"action": "check", "id": "7"})["games"][0]["deals"], [])
+
+    def test_a_reached_price_is_news_once_until_it_rises_again(self):
+        self.add()
+        deals.handle({"action": "want", "id": "7", "want": "4.50"})
+        deals.handle({"action": "check", "id": "7"})
+        self.assertFalse(deals.wishes[0]["told"])
+        deals.handle({"action": "told", "ids": ["7"]})
+        deals.handle({"action": "check", "id": "7"})
+        self.assertTrue(deals.wishes[0]["told"])
+        self.answers["7"]["deals"] = [offer("1", "9")]
+        deals.handle({"action": "check", "id": "7"})
+        self.assertFalse(deals.wishes[0]["told"])
+
+    def test_never_more_than_25_games_in_a_request(self):
+        deals.wishes += [{**deals.blank(), "id": str(i), "ids": [str(i)], "title": str(i)} for i in range(100, 160)]
+        deals.check()
+        self.assertEqual([len(q["ids"].split(",")) for path, q in self.asked if path == "games"], [25, 25, 10])
+
+    def test_it_survives_a_restart(self):
+        self.add()
+        before = [dict(w) for w in deals.wishes]
+        deals.wishes.clear()
+        deals.load()
+        self.assertEqual(deals.wishes, before)
+
+
+class CheapShark(Case):
+    """The real fetch, with the connection replaced."""
+
+    def setUp(self):
+        super().setUp()
+        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0})
+        self.replace(deals, "last_request", -100.0)
+
+    def test_it_waits_when_told_to(self):
+        headers = email.message.Message()
+        headers["Retry-After"] = "600"
+        busy = mock.Mock(side_effect=urllib.error.HTTPError("https://x.example", 429, "", headers, io.BytesIO()))
+        self.replace(web, "urlopen", busy)
+        for _ in range(3):
+            with self.assertRaisesRegex(deals.DealsError, "10 minutes"):
+                deals.fetch("games")
+        self.assertEqual(busy.call_count, 1)  # after the first answer it doesn't even ask
+
+    def test_no_connection_and_nonsense(self):
+        self.replace(deals.time, "sleep", lambda s: None)
+        for answer in (mock.Mock(side_effect=OSError), mock.mock_open(read_data=b"<html>")):
+            self.replace(web, "urlopen", answer)
+            with self.assertRaisesRegex(deals.DealsError, "Couldn't reach"):
+                deals.fetch("games")
+
+
+def when(seconds):
+    return datetime.fromtimestamp(time.time() + seconds, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def epic(title, begins, ends, percent=0, **more):
+    promotion = {"promotionalOffers": [{"startDate": when(begins), "endDate": when(ends), "discountSetting": {"discountPercentage": percent}}]}
+    return {"title": title, "productSlug": "quest", "price": {"totalPrice": {"originalPrice": 1999, "fmtPrice": {"originalPrice": "$19.99"}}},
+            "promotions": {"promotionalOffers": [promotion], "upcomingPromotionalOffers": []}, **more}
+
+
+def epic_list(*games):
+    return {"data": {"Catalog": {"searchStore": {"elements": list(games)}}}}
+
+
+def power(title, platforms="PC", **more):
+    return {"title": title, "platforms": platforms, "open_giveaway_url": "https://www.gamerpower.com/open/quest", "worth": "$9.99", "end_date": "N/A", **more}
+
+
+class Giveaways(Case):
+    def setUp(self):
+        super().setUp()
+        self.replace(giveaways, "found", {})
+        self.replace(giveaways, "marks", {"hidden": [], "seen": [], "daily": True})
+        self.answers = {"epic": epic_list(), "steam": {"results_html": ""}, "gamerpower": []}
+        self.replace(giveaways, "fetch", self.fetch)
+
+    def fetch(self, source):
+        if isinstance(self.answers[source], Exception):
+            raise self.answers[source]
+        return self.answers[source]
+
+    def check(self):
+        return giveaways.handle({"action": "check"})
+
+    def test_epic_lists_only_what_is_free_now_or_soon(self):
+        self.answers["epic"] = epic_list(epic("Now", -100, 100), epic("Soon", 100, 200), epic("Over", -200, -100), epic("Half price", -100, 100, 50),
+                                         {"title": "None", "promotions": None})
+        games = self.check()["games"]
+        self.assertEqual([g["title"] for g in games], ["Now", "Soon"])
+        self.assertEqual((games[0]["link"], games[0]["worth"]), ("https://store.epicgames.com/en-US/p/quest", "$19.99"))
+
+    def test_steam_needs_a_full_discount(self):
+        row = '<a href="https://store.steampowered.com/app/%d/"><img src="https://x.example/a.jpg"><span class="title">%s</span><div data-price-final="0" data-discount="%d"></div></a>'
+        self.answers["steam"] = {"results_html": row % (10, "Quest &amp; Co", 100) + row % (11, "Free part", 0)}
+        self.assertEqual([(g["title"], g["steam"]) for g in self.check()["games"]], [("Quest & Co", "10")])
+
+    def test_gamerpower_titles_and_shops(self):
+        self.answers["gamerpower"] = [power("Quest (Steam) Giveaway"), power("Realm (GOG) Key Giveaway"), power("Moon (Amazon Prime) Giveaway"),
+                                      power("Bad", open_giveaway_url="javascript:alert(1)")]
+        self.assertEqual([(g["title"], g["store"]) for g in self.check()["games"]], [("Quest", "steam"), ("Realm", "gog"), ("Moon", "luna")])
+
+    def test_the_same_giveaway_in_two_lists_is_shown_once(self):
+        self.answers["epic"] = epic_list(epic("Quest", -100, 100))
+        self.answers["gamerpower"] = [power("Quest (Epic Games) Giveaway")]
+        self.assertEqual([g["link"] for g in self.check()["games"]], ["https://store.epicgames.com/en-US/p/quest"])
+
+    def test_a_site_that_fails_keeps_its_last_list(self):
+        self.answers["epic"] = epic_list(epic("Quest", -100, 100))
+        self.check()
+        for trouble, said in ((OSError(), "Couldn't reach Epic."), ({"data": None}, "couldn't read"), ([], "couldn't read")):
+            self.answers["epic"] = trouble
+            now = self.check()
+            self.assertEqual([g["title"] for g in now["games"]], ["Quest"])
+            self.assertIn(said, now["problems"][0])
+
+    def test_hiding_survives_a_restart(self):
+        self.answers["epic"] = epic_list(epic("Quest", -100, 100))
+        number = self.check()["games"][0]["id"]
+        giveaways.handle({"action": "hide", "id": number})
+        giveaways.found.clear()
+        giveaways.marks["hidden"] = []
+        giveaways.load()
+        self.assertEqual(giveaways.public()["hidden"], [number])
+
+
+class Connections(Case):
+    def test_only_encrypted_addresses(self):
+        for address in ("http://x.example/", "file:///C:/Windows/win.ini", "ftp://x.example/"):
+            with self.assertRaisesRegex(urllib.error.URLError, "https"):
+                web.urlopen(urllib.request.Request(address), timeout=1)
+
+    def test_no_redirect_to_an_unencrypted_address(self):
+        request, handler = urllib.request.Request("https://x.example/"), web.SecureRedirects()
+        with self.assertRaisesRegex(urllib.error.URLError, "without encryption"):
+            handler.redirect_request(request, None, 302, "", {}, "http://x.example/")
+        self.assertEqual(handler.redirect_request(request, None, 302, "", {}, "https://y.example/").full_url, "https://y.example/")

@@ -1,0 +1,102 @@
+"""Runs tests/page_tests.js in the page itself, in Microsoft Edge without a window, and reports each of its tests here.
+
+Some mistakes only show in a real browser. It's cut off from the internet and uses a temporary profile.
+"""
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+
+import app
+import giveaways
+import stores
+
+from . import HOME
+from .test_app import AppCase
+
+SCRIPT = os.path.join(HOME, "tests", "page_tests.js")
+EDGE = next((p for p in (os.path.join(os.environ.get(v, ""), "Microsoft", "Edge", "Application", "msedge.exe")
+                         for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")) if os.path.isfile(p)), None)
+
+
+class Handler(app.Handler):
+    def do_POST(self):
+        if self.path != "/test-results":
+            return super().do_POST()
+        found = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.reply(200, {})
+        self.server.found = found
+        self.server.finished.set()
+
+    def log_message(self, *args):
+        pass
+
+
+def fill():
+    """Four games, see page_tests.js."""
+    now = int(time.time())
+    full = stores.make_game("steam", "1", "Full", genres=["RPG"], developer="Able", publisher="Public", year=2001, minutes=600, lastPlayed=now - 864000,
+                            added=now - 10**8, installed=True, installedAt=now - 10**7, updatedAt=now - 10**6, path=None, size=5 * 10**9, installSize=5 * 10**9,
+                            reviews=90, reviewLevel=8, critics=88)
+    app.games.clear()
+    app.games.update((g["id"], g) for g in (full, stores.make_game("gog", "2", "Bare"), stores.make_game("epic", "3", "Tucked", gone=True),
+                                            stores.make_game("steam", "4", "Lent", sharedBy="Friend", minutes=30)))
+    app.categories.update({"Later": ["steam:1"], "Secret": ["epic:3"]})
+    app.imported.update({"Steam": {"Later": {"to": "Later", "ids": ["steam:1"]}}})
+    app.hidden.add("Secret")
+    app.favorites.add("steam:1")
+
+
+def run_page():
+    """{test: what went wrong, or ""}"""
+    case = AppCase()
+    case.setUp()
+    server = app.Server(("127.0.0.1", 0), Handler)
+    server.found, server.finished = {}, threading.Event()
+    browser = None
+    try:
+        fill()
+
+        def offline(source):
+            raise OSError("No internet in tests")
+        case.replace(giveaways, "fetch", offline)
+        with open(os.path.join(HOME, "page.html"), encoding="utf-8") as f, open(SCRIPT, encoding="utf-8") as tests:
+            before, end, after = f.read().rpartition("</script>")
+            case.write("page.html", text=before + "\n" + tests.read() + "\n" + end + after)
+        case.replace(app, "HERE", case.folder)
+        case.replace(app, "PORT", server.server_address[1])
+        app.KEY = "the-key"
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
+        with tempfile.TemporaryDirectory(prefix="Game-Shelf-tests-", ignore_cleanup_errors=True) as profile:
+            browser = subprocess.Popen(
+                [EDGE, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--disable-background-networking",
+                 "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", f"--user-data-dir={profile}",
+                 f"http://127.0.0.1:{app.PORT}/?key=the-key"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                if not server.finished.wait(60):
+                    raise AssertionError("The page didn't finish its tests within a minute.")
+            finally:  # with everything it started itself
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(browser.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                browser.wait(20)
+        return server.found
+    finally:
+        server.shutdown()
+        server.server_close()
+        case.doCleanups()
+
+
+@unittest.skipIf(not EDGE and not os.environ.get("GITHUB_ACTIONS"), "Microsoft Edge isn't here")
+class Page(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.found = run_page()
+
+    def test_the_page(self):
+        self.assertNotIn("", self.found, self.found.get(""))
+        self.assertGreater(len(self.found), 50)
+        for name, problem in self.found.items():
+            with self.subTest(name):
+                self.assertEqual(problem, "")

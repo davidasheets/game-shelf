@@ -1,0 +1,320 @@
+"""Everything that talks to Windows itself. The rest of Game-Shelf reaches it through system.py.
+
+The names in __all__ are what a file for another system would have to offer too.
+"""
+import ctypes
+import os
+import re
+import subprocess
+import threading
+import time
+import uuid
+import winreg
+from ctypes import wintypes
+
+__all__ = ["NAME", "LISTED_AS", "PROGRAMS", "SHORTCUTS", "KINDS_TEXT", "EXAMPLE_FOLDER", "EXAMPLE_PROGRAM", "EXAMPLE_LOADER", "Declined",
+           "private_folder", "steam_folder", "epic_folder", "gog_folder", "gog_account", "save_places", "is_full_path", "is_on_drive",
+           "drive_ready", "can_open", "open_address", "start_program", "start_gog", "open_folder", "about_program", "browse", "show_problem"]
+
+NAME = "Windows"
+LISTED_AS = "windows"  # in the list of save locations
+PROGRAMS = (".exe", ".bat", ".cmd")  # the usual kind first
+SHORTCUTS = (".lnk",)
+KINDS_TEXT = "a program (.exe), a script (.bat or .cmd) or a shortcut (.lnk)"
+EXAMPLE_FOLDER = r"D:\Games\My Game"
+EXAMPLE_PROGRAM = r"D:\Games\My Game\game.exe"
+EXAMPLE_LOADER = r"D:\Games\Skyrim\skse64_loader.exe"
+
+
+class Declined(OSError):
+    """The user said no when Windows asked for permission to start a program."""
+
+
+# ---------------------------------------------------------------- where things are
+
+def reg_value(root, key, name):
+    try:
+        with winreg.OpenKey(root, key) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except OSError:
+        return None
+
+
+def private_folder():
+    """A folder only this Windows account can open, or None."""
+    return os.environ.get("LOCALAPPDATA")
+
+
+def steam_folder():
+    return reg_value(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")
+
+
+def epic_folder():
+    return reg_value(winreg.HKEY_CURRENT_USER, r"Software\Epic Games\EpicGamesLauncher", "AppDataPath")
+
+
+def gog_folder():
+    return os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "GOG.com", "Galaxy")
+
+
+def gog_account():
+    """(id, name) of who is signed in to GOG Galaxy."""
+    key = r"Software\GOG.com\Galaxy\settings"
+    return tuple(str(reg_value(winreg.HKEY_CURRENT_USER, key, n) or "") for n in ("userId", "username"))
+
+
+def known_folder(guid, fallback):
+    """Ask Windows, because Documents and Saved Games can be moved, for example into OneDrive."""
+    out = ctypes.c_wchar_p()
+    raw = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(guid).bytes_le)
+    try:
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(raw), 0, None, ctypes.byref(out)) == 0:
+            return out.value
+        return fallback
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(out)
+
+
+def documents():
+    return known_folder("FDD39AD0-238F-46AF-ADB4-6C85480369C7", os.path.join(os.path.expanduser("~"), "Documents"))
+
+
+def save_places():
+    """What the parts of a path like <winAppData> in the list of save locations stand for here."""
+    home, env = os.path.expanduser("~"), os.environ.get
+    ubisoft = reg_value(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Ubisoft\Launcher", "InstallDir") or os.path.join(
+        env("PROGRAMFILES(X86)", ""), "Ubisoft", "Ubisoft Game Launcher")
+    return {
+        "<osUserName>": env("USERNAME", ""), "<winAppData>": env("APPDATA"), "<winLocalAppData>": env("LOCALAPPDATA"),
+        "<winDocuments>": documents(),
+        "<winProgramData>": env("PROGRAMDATA"), "<winPublic>": env("PUBLIC"), "<winDir>": env("WINDIR"), "<ubisoft>": ubisoft,
+        "<savedGames>": known_folder("4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4", os.path.join(home, "Saved Games")),
+    }
+
+
+def is_full_path(path):
+    return os.path.isabs(path) and bool(os.path.splitdrive(path)[0])
+
+
+def is_on_drive(path):
+    """Whether it's a full path on a drive with a letter, so not one on the network."""
+    return bool(re.match(r"[A-Za-z]:[\\/]", path))
+
+
+def drive_ready(path):
+    """False if the drive the path is on isn't there, such as one that's unplugged."""
+    return os.path.isdir(os.path.splitdrive(path)[0] + os.sep)
+
+
+# ---------------------------------------------------------------- opening and starting things
+
+def can_open(address):
+    """Whether a program for links like this one is here. If not, Windows would offer to look for one in its store."""
+    kind = address.partition(":")[0]
+    if reg_value(winreg.HKEY_CLASSES_ROOT, kind, "URL Protocol") is None:
+        return False
+    command = os.path.expandvars(reg_value(winreg.HKEY_CLASSES_ROOT, kind + r"\shell\open\command", "") or "")
+    program = re.match(r'"([^"]+)"', command)  # left behind by an uninstall, it names a program that's gone
+    return not program or os.path.isfile(program[1])
+
+
+def open_address(address):
+    """Open a link such as steam://open/main with the program it belongs to."""
+    os.startfile(address)
+
+
+def start_program(program, args):
+    """Start it from its own folder, because script extenders look for the game beside them."""
+    try:
+        os.startfile(program, "open", args, os.path.dirname(program))
+    except OSError as e:
+        if getattr(e, "winerror", 0) == 1223:
+            raise Declined(*e.args) from e
+        raise
+
+
+def start_gog(number, folder):
+    """Have GOG Galaxy start an installed game. False if Galaxy isn't there."""
+    place = reg_value(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\GOG.com\GalaxyClient\paths", "client")
+    client = os.path.join(place or "", "GalaxyClient.exe")
+    if not os.path.isfile(client):
+        return False
+    subprocess.Popen(f'"{client}" /command=runGame /gameId={number} /path="{folder}"', cwd=place)
+    return True
+
+
+# ---------------------------------------------------------------- opening a folder in File Explorer, on top of the browser
+#
+# Windows doesn't let a background program take the focus, so a folder it opens can land behind
+# the browser. Raising the window is allowed, so find the Explorer window and do that.
+
+user32 = ctypes.WinDLL("user32")
+VISITOR = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.EnumWindows.argtypes = [VISITOR, wintypes.LPARAM]
+user32.GetClassNameW.argtypes = user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+for name in ("IsWindowVisible", "IsIconic", "SetForegroundWindow"):
+    getattr(user32, name).argtypes = [wintypes.HWND]
+user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+
+RESTORE = 9
+TOPMOST, NOT_TOPMOST = wintypes.HWND(-1), wintypes.HWND(-2)
+KEEP_SIZE_AND_PLACE = 0x0001 | 0x0002
+
+
+def explorer_windows():
+    """{window handle: title} for open File Explorer windows, topmost first."""
+    found = {}
+
+    def visit(window, _):
+        text = ctypes.create_unicode_buffer(512)
+        user32.GetClassNameW(window, text, 512)
+        if text.value == "CabinetWClass" and user32.IsWindowVisible(window):
+            user32.GetWindowTextW(window, text, 512)
+            found[window] = text.value
+        return True
+
+    user32.EnumWindows(VISITOR(visit), 0)
+    return found
+
+
+def raise_window(window):
+    if user32.IsIconic(window):
+        user32.ShowWindow(window, RESTORE)
+    # Topmost for an instant: this moves it above the browser without leaving it pinned there.
+    user32.SetWindowPos(window, TOPMOST, 0, 0, 0, 0, KEEP_SIZE_AND_PLACE)
+    user32.SetWindowPos(window, NOT_TOPMOST, 0, 0, 0, 0, KEEP_SIZE_AND_PLACE)
+    user32.SetForegroundWindow(window)  # Windows may refuse the focus; the window is on top anyway
+
+
+# Prints the handle of the window showing exactly this folder. Titles aren't enough: "Quest" and
+# "quest-old" look alike, and folders in different places can share a name.
+FIND_BY_PATH = """
+$want = $env:GAME_SHELF_FOLDER.TrimEnd('\\')
+foreach ($w in (New-Object -ComObject Shell.Application).Windows()) {
+  try { if ($w.Document.Folder.Self.Path.TrimEnd('\\') -eq $want) { $w.HWND; break } } catch {}
+}
+"""
+
+
+def window_showing(path):
+    try:
+        found = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", FIND_BY_PATH],
+            env={**os.environ, "GAME_SHELF_FOLDER": os.path.normpath(path)}, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return int(found[0]) if found and found[0].isdigit() else None
+
+
+def bring_forward(before, path):
+    # Explorer either opens a new window or reuses one already showing this folder. Look for
+    # both at once, and never settle for a window that merely looks similar.
+    reused = []
+    lookup = threading.Thread(target=lambda: reused.append(window_showing(path)), daemon=True)
+    lookup.start()
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        new = [w for w in explorer_windows() if w not in before]
+        if new:
+            time.sleep(0.15)  # let Explorer finish placing it
+            return raise_window(new[0])
+        if reused and reused[0]:
+            return raise_window(reused[0])
+    window = window_showing(path)  # a slow Explorer may have reused a window after the first look
+    if window:
+        raise_window(window)
+
+
+def open_folder(path):
+    before = explorer_windows()
+    os.startfile(path)
+    threading.Thread(target=bring_forward, args=(before, path), daemon=True).start()
+
+
+# ---------------------------------------------------------------- programs and Windows' own windows
+
+def about_program(program):
+    """(product name, company) that a program states about itself."""
+    try:
+        version = ctypes.WinDLL("version")
+        size = version.GetFileVersionInfoSizeW(program, None)
+        block = ctypes.create_string_buffer(size)
+        if not size or not version.GetFileVersionInfoW(program, 0, size, block):
+            return "", ""
+        text = block.raw.decode("utf-16-le", "replace")
+    except OSError:
+        return "", ""
+    return tuple((m[1].strip()[:200] if (m := re.search(name + r"\0+([^\0\x01-\x1f]+)\0", text)) else "")
+                 for name in ("ProductName", "CompanyName"))
+
+
+def show_problem(title, text):
+    ctypes.windll.user32.MessageBoxW(None, text, title, 0x10030)
+
+
+class OpenFile(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("owner", wintypes.HWND), ("instance", wintypes.HINSTANCE), ("filter", wintypes.LPCWSTR),
+                ("customFilter", wintypes.LPWSTR), ("maxCustomFilter", wintypes.DWORD), ("filterIndex", wintypes.DWORD),
+                ("file", ctypes.c_void_p), ("maxFile", wintypes.DWORD), ("fileTitle", wintypes.LPWSTR), ("maxFileTitle", wintypes.DWORD),
+                ("initialDir", wintypes.LPCWSTR), ("title", wintypes.LPCWSTR), ("flags", wintypes.DWORD), ("fileOffset", wintypes.WORD),
+                ("fileExtension", wintypes.WORD), ("defExt", wintypes.LPCWSTR), ("custData", wintypes.LPARAM), ("hook", ctypes.c_void_p),
+                ("template", wintypes.LPCWSTR), ("reserved", ctypes.c_void_p), ("reserved2", wintypes.DWORD), ("flagsEx", wintypes.DWORD)]
+
+
+class BrowseInfo(ctypes.Structure):
+    _fields_ = [("owner", wintypes.HWND), ("root", ctypes.c_void_p), ("name", ctypes.c_void_p), ("title", wintypes.LPCWSTR),
+                ("flags", wintypes.UINT), ("callback", ctypes.c_void_p), ("param", wintypes.LPARAM), ("image", ctypes.c_int)]
+
+
+FILTERS = {"program": "Programs\0*.exe;*.bat;*.cmd;*.lnk\0All files\0*.*\0\0", "picture": "Pictures\0*.png;*.jpg;*.jpeg;*.webp;*.gif\0\0",
+           "table": "CSV files\0*.csv\0\0"}
+
+
+def browse(what, start):
+    """Let the user pick a "program", "picture" or "folder". Returns its path, or "" if they cancelled.
+
+    start is the folder to begin in. For a "table", which is saved instead of opened, it's the suggested name.
+    """
+    user32, ole32 = ctypes.WinDLL("user32"), ctypes.WinDLL("ole32")
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, *[ctypes.c_int] * 4,
+                                       wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    user32.DestroyWindow.argtypes = user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    ole32.CoInitialize.argtypes = [ctypes.c_void_p]
+    begun = ole32.CoInitialize(None) >= 0
+    # An unseen window that stays on top, so the one it opens isn't lost behind the browser.
+    owner = user32.CreateWindowExW(0x8 | 0x80, "STATIC", "Game-Shelf", 0x80000000, 300, 200, 0, 0, None, None, None, None)
+    try:
+        user32.SetForegroundWindow(owner)
+        if what == "folder":
+            shell32 = ctypes.WinDLL("shell32")
+            shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
+            shell32.SHBrowseForFolderW.argtypes = [ctypes.POINTER(BrowseInfo)]
+            shell32.SHGetPathFromIDListW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR]
+            ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+            info = BrowseInfo(owner=owner, title="Choose the game's folder", flags=0x1 | 0x10 | 0x40 | 0x200)
+            item = shell32.SHBrowseForFolderW(ctypes.byref(info))
+            if not item:
+                return ""
+            path = ctypes.create_unicode_buffer(1024)
+            shell32.SHGetPathFromIDListW(item, path)
+            ole32.CoTaskMemFree(item)
+            return path.value
+        saving = what == "table"
+        path = ctypes.create_unicode_buffer(start if saving else "", 4096)
+        titles = {"program": "Choose the game's program", "picture": "Choose a cover picture", "table": "Export games"}
+        ask = OpenFile(owner=owner, filter=FILTERS[what], filterIndex=1, file=ctypes.addressof(path), maxFile=4096,
+                       initialDir=documents() if saving else start or None, title=titles[what], defExt="csv" if saving else None,
+                       flags=0x80000 | 0x800 | 0x8 | 0x4 | (0x2 if saving else 0x1000))  # 2: ask before replacing a file
+        ask.size = ctypes.sizeof(ask)
+        comdlg32 = ctypes.WinDLL("comdlg32")
+        dialog = comdlg32.GetSaveFileNameW if saving else comdlg32.GetOpenFileNameW
+        dialog.argtypes = [ctypes.POINTER(OpenFile)]
+        return path.value if dialog(ctypes.byref(ask)) else ""
+    finally:
+        user32.DestroyWindow(owner)
+        if begun:
+            ole32.CoUninitialize()

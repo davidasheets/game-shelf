@@ -1,0 +1,43 @@
+# Pushing a tag such as v1.0.0 runs the unit tests, builds Game-Shelf.exe, checks that it works and puts it in a draft release.
+# "Run workflow" on the Actions page does the build and the check only.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to make the draft release
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      # Actions are named by their exact commit, so nobody can swap in other code under the same version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.15.3"  # this Python is packed into the exe
+          architecture: x64
+
+      - name: Unit tests
+        run: python -B -m unittest
+
+      - name: Build
+        run: python -B standalone/build.py
+
+      - name: Check that it works
+        run: python -B standalone/check.py
+
+      - name: Make the draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $hash = (Get-FileHash standalone/Game-Shelf.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Game-Shelf.exe" | Set-Content standalone/Game-Shelf.exe.sha256
+          gh release create $env:GITHUB_REF_NAME standalone/Game-Shelf.exe standalone/Game-Shelf.exe.sha256 --repo $env:GITHUB_REPOSITORY --draft --verify-tag --generate-notes --title "Game-Shelf $env:GITHUB_REF_NAME"

@@ -1,0 +1,27 @@
+# Runs the unit tests on every upload, and on changes that others propose.
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      # Actions are named by their exact commit, so nobody can swap in other code under the same version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.15.3"
+          architecture: x64
+
+      - name: Unit tests
+        run: python -B -m unittest -v
