@@ -13,8 +13,9 @@ import winreg
 from ctypes import wintypes
 
 __all__ = ["NAME", "LISTED_AS", "PROGRAMS", "SHORTCUTS", "KINDS_TEXT", "EXAMPLE_FOLDER", "EXAMPLE_PROGRAM", "EXAMPLE_LOADER", "Declined",
-           "private_folder", "steam_folder", "epic_folder", "gog_folder", "gog_account", "save_places", "is_full_path", "is_on_drive",
-           "drive_ready", "can_open", "open_address", "start_program", "start_gog", "open_folder", "about_program", "browse", "show_problem"]
+           "private_folder", "steam_folder", "epic_folder", "gog_folder", "gog_account", "battlenet_folder", "battlenet_places",
+           "uninstall_commands", "save_places", "is_full_path", "is_on_drive",
+           "drive_ready", "can_open", "open_address", "start_program", "start_gog", "is_running", "bring_forward_program", "open_folder", "about_program", "browse", "show_problem"]
 
 NAME = "Windows"
 LISTED_AS = "windows"  # in the list of save locations
@@ -61,6 +62,33 @@ def gog_account():
     """(id, name) of who is signed in to GOG Galaxy."""
     key = r"Software\GOG.com\Galaxy\settings"
     return tuple(str(reg_value(winreg.HKEY_CURRENT_USER, key, n) or "") for n in ("userId", "username"))
+
+
+UNINSTALL = r"SOFTWARE\%sMicrosoft\Windows\CurrentVersion\Uninstall"
+
+
+def battlenet_folder():
+    return reg_value(winreg.HKEY_LOCAL_MACHINE, UNINSTALL % "WOW6432Node\\" + r"\Battle.net", "InstallLocation")
+
+
+def battlenet_places():
+    """Where Battle.net keeps its files: its helper's folder, the one with its catalog and logs, and its settings file."""
+    return {"agent": os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "Battle.net", "Agent"),
+            "cache": os.path.join(os.environ.get("LOCALAPPDATA", ""), "Battle.net"),
+            "settings": os.path.join(os.environ.get("APPDATA", ""), "Battle.net", "Battle.net.config")}
+
+
+def uninstall_commands():
+    """The command for each program in Windows' list of installed programs, for all users of the PC."""
+    found = []
+    for part in ("WOW6432Node\\", ""):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, UNINSTALL % part) as listed:
+                names = [winreg.EnumKey(listed, i) for i in range(winreg.QueryInfoKey(listed)[0])]
+        except OSError:
+            continue
+        found += [str(reg_value(winreg.HKEY_LOCAL_MACHINE, UNINSTALL % part + "\\" + n, "UninstallString") or "") for n in names]
+    return [command for command in found if command]
 
 
 def known_folder(guid, fallback):
@@ -143,6 +171,41 @@ def start_gog(number, folder):
     return True
 
 
+class ProcessEntry(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("id", wintypes.DWORD), ("heap", ctypes.c_size_t), ("module", wintypes.DWORD),
+                ("threads", wintypes.DWORD), ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD),
+                ("name", wintypes.WCHAR * 260)]
+
+
+kernel32 = ctypes.WinDLL("kernel32")
+kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+for name in ("Process32FirstW", "Process32NextW"):
+    getattr(kernel32, name).argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+
+
+def is_running(program):
+    """Whether a program with this file name is running."""
+    return bool(processes_of(program))
+
+
+def processes_of(program):
+    """The numbers of the running processes with this file name."""
+    found = set()
+    processes, entry = kernel32.CreateToolhelp32Snapshot(2, 0), ProcessEntry()  # 2 = the list of processes
+    entry.size = ctypes.sizeof(entry)
+    try:
+        more = kernel32.Process32FirstW(processes, ctypes.byref(entry))
+        while more:
+            if entry.name.casefold() == program.casefold():
+                found.add(entry.id)
+            more = kernel32.Process32NextW(processes, ctypes.byref(entry))
+        return found
+    finally:
+        kernel32.CloseHandle(processes)
+
+
 # ---------------------------------------------------------------- opening a folder in File Explorer, on top of the browser
 #
 # Windows doesn't let a background program take the focus, so a folder it opens can land behind
@@ -155,6 +218,8 @@ user32.GetClassNameW.argtypes = user32.GetWindowTextW.argtypes = [wintypes.HWND,
 user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 for name in ("IsWindowVisible", "IsIconic", "SetForegroundWindow"):
     getattr(user32, name).argtypes = [wintypes.HWND]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 
 RESTORE = 9
@@ -185,6 +250,31 @@ def raise_window(window):
     user32.SetWindowPos(window, TOPMOST, 0, 0, 0, 0, KEEP_SIZE_AND_PLACE)
     user32.SetWindowPos(window, NOT_TOPMOST, 0, 0, 0, 0, KEEP_SIZE_AND_PLACE)
     user32.SetForegroundWindow(window)  # Windows may refuse the focus; the window is on top anyway
+
+
+def main_window(program):
+    """The biggest window with a title that this program shows, or None if it has none, for example while it's only beside the clock."""
+    processes, found = processes_of(program), []
+
+    def visit(window, _):
+        owner, place = wintypes.DWORD(), wintypes.RECT()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+        text = ctypes.create_unicode_buffer(8)
+        if owner.value in processes and user32.IsWindowVisible(window) and user32.GetWindowTextW(window, text, 8):
+            user32.GetWindowRect(window, ctypes.byref(place))
+            found.append(((place.right - place.left) * (place.bottom - place.top), window))
+        return True
+
+    user32.EnumWindows(VISITOR(visit), 0)
+    return max(found)[1] if found else None
+
+
+def bring_forward_program(program):
+    """Put a running program's window on top. False if it shows none."""
+    window = main_window(program)
+    if window:
+        raise_window(window)
+    return bool(window)
 
 
 # Prints the handle of the window showing exactly this folder. Titles aren't enough: "Quest" and

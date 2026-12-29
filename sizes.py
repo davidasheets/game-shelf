@@ -1,18 +1,15 @@
 """How much room a game needs before it's installed.
 
-Steam keeps this for every game (see stores.py). Epic's launcher writes it in its log once you've looked at a game
+Steam keeps this for every game (see store_steam.py). Epic's launcher writes it in its log once you've looked at a game
 there. GOG publishes a small file per game, which is fetched only when the user asks.
 """
-import glob
 import gzip
 import json
 import os
-import re
 import sqlite3
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 import datafiles
 import logs
 import saves
+import store_epic
+import store_gog
 import stores
 import web
 
@@ -54,13 +53,7 @@ def save():
 def note_epic():
     """Keep the sizes in Epic's logs, which it deletes after a while."""
     try:
-        found = {}
-        logs = glob.glob(os.path.join(stores.epic_root() or "", "logs", "EpicGamesLauncher_*.log"))
-        for path in sorted(logs, key=os.path.getmtime):
-            with open(path, "rb") as f:
-                for name, size in re.findall(rb"ManifestSizesComputed app_id=\S*:(\S+) bytes=\d+ total_bytes=(\d+)", f.read()):
-                    if int(size):
-                        found[name.decode("ascii", "replace")] = int(size)
+        found = store_epic.logged_sizes()
         if any(table["epic"].get(k) != v for k, v in found.items()):
             table["epic"] = {**table["epic"], **found}
             save()
@@ -84,18 +77,6 @@ def add_to(listed):
     for g in listed:
         if not g["installSize"]:
             g["installSize"], g["sizeFrom"] = known.get(saves.title_key(g["title"]), (None, None))
-
-
-def newest_build(record):
-    """The address of the details of GOG's current Windows version of a game."""
-    builds = [b for b in record.get("items") or [] if b.get("os") == "windows" and not b.get("branch")]
-    if not builds:
-        return None
-    build = max(builds, key=lambda b: b.get("date_published") or "")
-    url = (build.get("urls") or [{}])[0].get("url") or build.get("link") or ""
-    parts = urllib.parse.urlsplit(url)
-    safe = parts.scheme == "https" and (parts.hostname or "").endswith((".gog.com", ".gcdn.co"))
-    return url if safe else None
 
 
 def fetch(url):
@@ -122,43 +103,15 @@ def fetch(url):
     raise LookupFailed("GOG couldn't be reached.")
 
 
-def products_of(part, number):
-    return [str(part["productId"])] if part.get("productId") else [str(i) for i in part.get("gameIDs") or [number]]
-
-
-def add_ons(details, number):
-    parts = (details.get("product") or details).get("depots") or []
-    return {p for part in parts for p in products_of(part, number)} - {number}
-
-
 def current(number, link, owned):
     """Whether the saved size still holds: the same version of the game, and the same add-ons owned."""
     saved = table["gog"].get(number) or []
     return len(saved) == 4 and saved[0] == link and owned.issuperset(saved[2]) and owned.isdisjoint(saved[3])
 
 
-def total(details, number, owned):
-    """Add up the parts that a 64-bit English install gets, with the add-ons the user owns."""
-    size = 0
-    for part in (details.get("product") or details).get("depots") or []:
-        products = products_of(part, number)
-        languages = {str(x).lower() for x in part.get("languages") or ["*"]}
-        if (part.get("size") and (number in products or owned.intersection(products))
-                and languages & {"*", "en", "en-us", "english", "neutral"}
-                and "64" in (part.get("osBitness") or ["64"])
-                and "Windows" in (part.get("systems") or ["Windows"])):
-            size += int(part["size"])
-    return size
-
-
 def look_up(numbers):
     try:
-        db = stores.open_galaxy()
-        try:
-            links = {str(n): newest_build(json.loads(m)) for n, m in db.execute("SELECT productId, manifest FROM Builds")}
-            owned = {k[4:] for k, in db.execute("SELECT DISTINCT releaseKey FROM LibraryReleases WHERE releaseKey LIKE 'gog\\_%' ESCAPE '\\'")}
-        finally:
-            db.close()
+        links, owned = store_gog.builds_and_owned()
     except (sqlite3.Error, ValueError, stores.StoreError) as e:
         raise LookupFailed(f"GOG Galaxy's files couldn't be read ({e}).")
     ask = [n for n in numbers if links.get(n) and not current(n, links[n], owned)]
@@ -171,8 +124,8 @@ def look_up(numbers):
             try:
                 details = fetch(links[number])
                 details = details if isinstance(details, dict) else {}
-                extra = add_ons(details, number)
-                found[number] = [links[number], total(details, number, owned), sorted(extra & owned), sorted(extra - owned)]
+                extra = store_gog.add_ons(details, number)
+                found[number] = [links[number], store_gog.total(details, number, owned), sorted(extra & owned), sorted(extra - owned)]
             except LookupFailed as e:
                 failed.append(str(e))
             except (ValueError, TypeError, AttributeError):

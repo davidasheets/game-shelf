@@ -2,6 +2,9 @@ import os
 import struct
 import time
 
+import store_epic
+import store_gog
+import store_steam
 import stores
 import system
 
@@ -17,7 +20,7 @@ class Steam(Case):
     def read(self, apps, packages, known=(), **more):
         root = made_up.steam(self, apps, packages, **more)
         self.replace(system, "steam_folder", lambda: root)
-        return {g["id"].partition(":")[2]: g for g in stores.read_steam(frozenset(known))}
+        return {g["id"].partition(":")[2]: g for g in store_steam.read(frozenset(known))}
 
     def test_a_game_and_its_details(self):
         game = self.read(
@@ -60,7 +63,7 @@ class Steam(Case):
         found = self.read({10: game_info("Mine"), 11: game_info("Theirs"), 12: game_info("Both")}, {1: ([10], {}), 2: ([11], {}), 3: ([12], {}), 4: ([12], {})},
                           owners=[(1, ME), (2, FRIEND), (3, ME), (4, FRIEND)], family={ME: "Me", FRIEND: "Friend"})
         self.assertEqual({k: g["sharedBy"] for k, g in found.items()}, {"10": None, "11": "Friend", "12": None})
-        self.assertEqual(stores.sharing["problem"], "")
+        self.assertEqual(store_steam.sharing["problem"], "")
 
     def test_a_missing_or_changed_license_file_only_matters_in_a_family(self):
         apps, packages = {10: game_info("Game")}, {1: ([10], {})}
@@ -68,29 +71,29 @@ class Steam(Case):
             if damaged:
                 self.write("Steam", "userdata", str(ME), "config", "licensecache", text=b"not a license file")
             self.assertEqual(self.read(apps, packages, family=family)["10"]["sharedBy"], None)
-            self.assertEqual(stores.sharing["problem"], problem)
+            self.assertEqual(store_steam.sharing["problem"], problem)
 
     def test_the_scrambling_is_the_one_steam_uses(self):  # recorded when it read a real file correctly
-        self.assertEqual(stores.unscramble(bytes(12), 1001).hex(), "25235c6e583a756f7b65316a")
-        self.assertEqual(stores.unscramble(bytes(12), 2**31 - 5).hex(), "5756463547512235652f6633")
+        self.assertEqual(store_steam.unscramble(bytes(12), 1001).hex(), "25235c6e583a756f7b65316a")
+        self.assertEqual(store_steam.unscramble(bytes(12), 2**31 - 5).hex(), "5756463547512235652f6633")
 
     def test_a_new_file_format_is_reported(self):
         self.read({10: game_info("Game")}, {1: ([10], {})})
         self.write("Steam", "appcache", "packageinfo.vdf", text=b"\x99\x99\x99\x99" + bytes(20))
         with self.assertRaisesRegex(stores.StoreError, "needs an update"):
-            stores.read_steam()
+            store_steam.read()
 
     def test_no_steam_is_not_an_error_to_show(self):
         self.replace(system, "steam_folder", lambda: None)
         with self.assertRaises(stores.StoreMissing):
-            stores.read_steam()
+            store_steam.read()
 
     def test_download_size_counts_only_what_would_be_installed(self):
         def depot(size, more=None, **config):
             return {"config": config, "manifests": {"public": {"size": str(size)}}, **(more or {})}
         depots = {"1": depot(100), "2": depot(10, oslist="linux"), "3": depot(20, language="french"), "4": depot(40, {"dlcappid": "13"}),
                   "5": depot(80, {"dlcappid": "14"}), "6": depot(7, osarch="32"), "branches": {}}
-        self.assertEqual(stores.steam_install_size({"depots": depots}, {10, 13}), 140)
+        self.assertEqual(store_steam.download_size({"depots": depots}, {10, 13}), 140)
 
     def test_collections(self):
         root = made_up.steam(self, {}, {})
@@ -99,7 +102,7 @@ class Steam(Case):
             ["user-collections.a", {"value": "{\\"name\\": \\"Best\\", \\"added\\": [10, 11]}"}],
             ["user-collections.b", {"value": "{\\"name\\": \\"Old\\", \\"added\\": [12]}", "is_deleted": true}],
             ["something-else", {"value": "{}"}]]""")
-        self.assertEqual(stores.steam_collections(), {"Best": ["steam:10", "steam:11"]})
+        self.assertEqual(store_steam.collections({})[0], {"Best": ["steam:10", "steam:11"]})
 
 
 class Details(Case):
@@ -145,15 +148,15 @@ class Spelling(Case):
 class SteamFormats(Case):
     def test_text_with_quotes_and_backslashes(self):
         tree = {"a": {"path": r"D:\Games\The \"Best\"", "empty": "", "inner": {"x": "1"}}}
-        self.assertEqual(stores.parse_text_vdf(made_up.text_vdf(tree)), tree)
+        self.assertEqual(store_steam.parse_text_vdf(made_up.text_vdf(tree)), tree)
 
     def test_binary(self):
         tree = {"name": "Größe", "number": -5, "big": 2**40, "inner": {"x": 1, "empty": {}}}
-        self.assertEqual(stores.parse_binary_vdf(made_up.binary_vdf(tree), 0)[0], tree)
+        self.assertEqual(store_steam.parse_binary_vdf(made_up.binary_vdf(tree), 0)[0], tree)
 
     def test_an_unknown_field_type_is_an_error(self):
         with self.assertRaises(ValueError):
-            stores.parse_binary_vdf(b"\x63name\0" + struct.pack("<I", 1) + b"\x08", 0)
+            store_steam.parse_binary_vdf(b"\x63name\0" + struct.pack("<I", 1) + b"\x08", 0)
 
 
 class Epic(Case):
@@ -168,7 +171,7 @@ class Epic(Case):
             ("One", "Invented One", {**self.GAME, "dlcItemList": [{"id": "item-Extra"}, {"id": "item-More"}]}, {"acquisitionDate": "2024-01-02T03:04:05Z"}),
             ("Extra", "Extra", {**self.GAME, "title": "Extra level", "mainGameItem": {"id": "item-One"}}, {}),
             ("Engine", "Rock models", {"categories": [{"path": "assets"}]}, {}), ("No", "Not owned", self.GAME, {"owned": False})])
-        games = stores.read_epic()
+        games = store_epic.read()
         self.assertEqual([g["title"] for g in games], ["Invented One"])
         self.assertEqual((games[0]["minutes"], games[0]["developer"], games[0]["added"]), (120, "Nobody", 1704164645))
         self.assertEqual(games[0]["dlc"], {"owned": [{"name": "Extra level", "id": "item-Extra"}], "total": 2})
@@ -180,7 +183,7 @@ class Epic(Case):
         first, update = {**line, "dir": folder, "writtenAt": "2024-01-01T00:00:00Z"}, {**line, "dir": folder, "writtenAt": "2024-02-01T00:00:00Z"}
         two = {"installationId": "i2", "artifactId": "Two", "complete": False, "dir": folder}
         self.setup_epic([("One", "One", self.GAME, {}), ("Two", "Two", self.GAME, {})], [first, update, two])
-        one, other = stores.read_epic()
+        one, other = store_epic.read()
         self.assertEqual((one["installed"], one["installedAt"], one["updatedAt"]), (True, 1704067200, 1706745600))
         self.assertFalse(other["installed"])
         self.assertEqual((stores.install_state(one), stores.install_state(other)), ({"done": True}, {"path": folder}))
@@ -188,11 +191,11 @@ class Epic(Case):
     def test_collections_keep_their_names_when_epic_deletes_the_list(self):
         self.setup_epic([("One", "One", self.GAME, {})], collections={"c1": ("Cozy", ["One"])})
         names = {}
-        self.assertEqual(stores.epic_collections(names), ({"Cozy": ["epic:One"]}, []))
+        self.assertEqual(store_epic.collections(names), ({"Cozy": ["epic:One"]}, []))
         os.remove(os.path.join(self.folder, "Epic", "cache", "prod", "account", "abc123", "collections-cache.json"))
-        self.assertEqual(stores.epic_collections(names)[0], {"Cozy": ["epic:One"]})
+        self.assertEqual(store_epic.collections(names)[0], {"Cozy": ["epic:One"]})
         os.remove(os.path.join(self.folder, "Epic", "cache", "prod", "account", "abc123", "collection-items-c1.json"))
-        found, notes = stores.epic_collections(names)
+        found, notes = store_epic.collections(names)
         self.assertEqual(found, {})
         self.assertIn("Cozy", notes[0])
 
@@ -201,7 +204,7 @@ class Epic(Case):
         os.mkdir(root)
         self.replace(system, "epic_folder", lambda: root)
         with self.assertRaisesRegex(stores.StoreError, "sign in"):
-            stores.read_epic()
+            store_epic.read()
 
 
 class Gog(Case):
@@ -215,7 +218,7 @@ class Gog(Case):
             (1, {"title": {"title": "Invented Realm"}, "meta": {"genres": ["Role-playing (RPG)"], "developers": ["Nobody"], "releaseDate": 1000000000,
                                                                 "criticsScore": 80.4}, "dlcs": {"dlcs": ["gog_2", "gog_9"]}}, {"minutes": 30}),
             (2, {"title": {"title": "Extra"}}, {"dlc": 1}), (3, {}, {"hidden": True}), ("steam_10", {}, {}), (4, {}, {})])
-        games = {g["id"]: g for g in stores.read_gog()}
+        games = {g["id"]: g for g in store_gog.read()}
         self.assertEqual(set(games), {"gog:1", "gog:4"})
         one = games["gog:1"]
         self.assertEqual((one["title"], one["genres"], one["developer"], one["year"], one["critics"], one["minutes"]),
@@ -226,35 +229,35 @@ class Gog(Case):
     def test_only_the_account_signed_in_now_counts(self):
         games = [(1, {}, {}), (2, {}, {"user": "88"})]
         self.setup_gog(games)
-        self.assertEqual([g["id"] for g in stores.read_gog()], ["gog:1"])
+        self.assertEqual([g["id"] for g in store_gog.read()], ["gog:1"])
         self.replace(system, "gog_account", lambda: ("", ""))  # unknown: better too much than nothing
-        self.assertEqual(len(stores.read_gog()), 2)
+        self.assertEqual(len(store_gog.read()), 2)
 
     def test_installed_needs_the_folder_to_be_there(self):
         folder = os.path.dirname(self.write("Realm", "x"))
         self.setup_gog([(1, {}, {}), (2, {}, {})], installed=[(1, folder, "2024-01-01 00:00:00"), (2, os.path.join(self.folder, "gone"), None)])
-        games = {g["id"]: g for g in stores.read_gog()}
+        games = {g["id"]: g for g in store_gog.read()}
         self.assertEqual((games["gog:1"]["installed"], games["gog:1"]["installedAt"]), (True, 1704067200))
         self.assertEqual((games["gog:2"]["installed"], games["gog:2"]["path"]), (False, None))
 
     def test_tags(self):
         self.setup_gog([(1, {}, {})], tags=[(1, "Someday")])
-        self.assertEqual(stores.galaxy_tags(), {"Someday": ["gog:1"]})
+        self.assertEqual(store_gog.collections({})[0], {"Someday": ["gog:1"]})
 
     def test_a_changed_database_is_reported(self):
         self.write("Galaxy", "storage", "galaxy-2.0.db", text=b"SQLite? no")
         self.replace(system, "gog_folder", lambda: os.path.join(self.folder, "Galaxy"))
         self.replace(system, "gog_account", lambda: ("", ""))
         with self.assertRaisesRegex(stores.StoreError, "couldn't be read"):
-            stores.read_gog()
+            store_gog.read()
 
 
 class Launching(Case):
     def test_links(self):
         steam, epic, gog = (stores.make_game(s, "5", "x", _link=link) for s, link in (("steam", "5"), ("epic", "ns:item:App"), ("gog", "5")))
-        self.assertEqual(stores.launcher_url(steam, "uninstall"), "steam://uninstall/5")
-        self.assertEqual(stores.launcher_url(epic, "install"), "com.epicgames.launcher://apps/ns:item:App?action=install")
-        self.assertEqual(stores.launcher_url(gog, "install"), "goggalaxy://openGameView/gog_5")
+        self.assertEqual(store_steam.link(steam, "uninstall"), "steam://uninstall/5")
+        self.assertEqual(store_epic.link(epic, "install"), "com.epicgames.launcher://apps/ns:item:App?action=install")
+        self.assertEqual(store_gog.link(gog, "install"), "goggalaxy://openGameView/gog_5")
 
     def test_an_unplugged_drive_does_not_look_like_an_uninstall(self):
         self.replace(system, "drive_ready", lambda path: False)

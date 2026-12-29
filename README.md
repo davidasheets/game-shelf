@@ -1,6 +1,6 @@
 # Game-Shelf
 
-See all your Steam, GOG and Epic games in one place, and install, play or remove them through their own launchers.
+See all your Steam, GOG, Epic and Battle.net games in one place, and install, play or remove them through their own launchers.
 
 - **Find games** by store, genre, developer, time played, review score, size and more, and save the views you like.
 - **Organize them** with favorites and your own categories, starting from your Steam collections and GOG tags.
@@ -35,6 +35,6 @@ Don't share your `Game-Shelf-data` folder: it holds your library and store accou
 
 Prices come from [CheapShark](https://www.cheapshark.com), giveaways from Epic, Steam and [GamerPower](https://www.gamerpower.com), and save locations from [PCGamingWiki](https://www.pcgamingwiki.com) through the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest).
 
-Game-Shelf isn't made or endorsed by Valve, GOG, Epic Games, Amazon, Microsoft, PCGamingWiki, CheapShark or GamerPower. Their names and all cover art belong to their owners.
+Game-Shelf isn't made or endorsed by Valve, GOG, Epic Games, Blizzard, Amazon, Microsoft, PCGamingWiki, CheapShark or GamerPower. Their names and all cover art belong to their owners.
 
 Free under the [MIT license](https://github.com/davidasheets/game-shelf/blob/main/LICENSE.txt). The licenses of the parts inside the exe are under "About and licenses" in the settings menu.

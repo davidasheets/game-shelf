@@ -1,4 +1,4 @@
-"""Game-Shelf: one local page for your Steam, Epic and GOG games.
+"""Game-Shelf: one local page for your Steam, GOG, Epic and Battle.net games.
 
 Run it with "Start Game-Shelf.bat", or: py app.py [--no-browser]
 It listens on this PC only and stops by itself a few minutes after the page is closed.
@@ -25,10 +25,12 @@ import logs
 import reviews
 import saves
 import sizes as install_sizes
+import store_epic
+import store_steam
 import stores
 import system
 
-VERSION = "1.0.0"  # shown under About and by the exe's properties. A release's tag has to be the same, with a "v" before it
+VERSION = "1.1.0"  # shown under About and by the exe's properties. A release's tag has to be the same, with a "v" before it
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The standalone Game-Shelf.exe sets these two; otherwise the defaults apply.
 DATA = os.environ.get("GAME_SHELF_DATA") or os.path.join(HERE, "data")
@@ -46,7 +48,8 @@ PORT = int(os.environ.get("GAME_SHELF_PORT") or 47821)
 URL = f"http://127.0.0.1:{PORT}/"
 IDLE_LIMIT = 5 * 60
 MOST_BODY = 2_000_000
-LABELS = {"steam": "Steam", "gog": "GOG Galaxy", "epic": "Epic Games"}
+LABELS = stores.LABELS  # {store: its launcher's name}
+STORES_FOR_PAGE = json.dumps({name: store.PAGE for name, store in stores.ALL.items()}).replace("<", "\\u003c")
 COVER_KEY = secrets.token_urlsafe(24)  # goes in cover addresses, so other sites can't test which games are here. See cover_key
 TOKEN = secrets.token_urlsafe(24)  # only our own page knows it, so other sites can't send commands
 KEY_FILE = os.path.join(system.private_folder() or DATA, "Game-Shelf", "key.txt")
@@ -90,7 +93,7 @@ def add_missing(name, found, known):
         now, before = have.get(game_id), games.get(game_id)
         if now and now["title"]:
             continue
-        gone = now["gone"] if now else True
+        gone = now["gone"] if now else not stores.still_owned(name, number) or bool(before and before["gone"])
         if before and before["title"]:
             game = {**before, "gone": gone}
         else:  # never seen here, so its name is looked up in the PCGamingWiki list
@@ -169,18 +172,18 @@ def read_stores():
             errors.pop(name, None)
             found = add_missing(name, found, known)
             for g in found:  # keep what was known of games that are gone, or while Steam's license file can't be read
-                if g["id"] in games and (g["gone"] or name == "steam" and stores.sharing["problem"]):
+                if g["id"] in games and (g["gone"] or name == "steam" and store_steam.sharing["problem"]):
                     g["sharedBy"] = g["sharedBy"] or games[g["id"]].get("sharedBy")
             for key in [k for k, g in games.items() if g["store"] == name]:
                 del games[key]
             games.update((g["id"], g) for g in found)
-    if not stores.sharing["problem"] and any(g["store"] == "steam" for g in games.values()) and "steam" not in errors:
+    if not store_steam.sharing["problem"] and any(g["store"] == "steam" for g in games.values()) and "steam" not in errors:
         finish_sharing_check()
     with lock:
         if games != before:
             save_json(LIBRARY, games)
         names = dict(epic_names)
-        if stores.epic_collection_names(epic_names) and epic_names != names:
+        if store_epic.collection_names(epic_names) and epic_names != names:
             save_category_info()  # the list may be gone by the time the user imports
 
 
@@ -343,7 +346,10 @@ def start_removing(game):
     removing[game["id"]] = None
 
     def measure():
-        removing[game["id"]] = folder_size(game["path"])
+        size = folder_size(game["path"])
+        with lock:
+            if game["id"] in removing:
+                removing[game["id"]] = size
 
     if game["path"]:
         threading.Thread(target=measure, daemon=True).start()
@@ -359,7 +365,7 @@ def removal(asked):
 
 
 def installs(asked):
-    """Which of these games are installed by now, and how far along the others are ([bytes so far, of], or None)."""
+    """Which of these games are installed by now, and how far along the others are ([bytes so far, of], [part so far, 1] or None)."""
     done, progress = [], {}
     for g in asked:
         state = {"done": True} if g["installed"] else stores.install_state(g)
@@ -368,7 +374,7 @@ def installs(asked):
             if state:
                 done.append(g["id"])
             continue
-        amount = [state["got"], state["total"]] if state.get("total") else None
+        amount = [state["got"], state["total"]] if state.get("total") else [state["part"], 1] if "part" in state else None
         if state.get("path"):
             seen = arriving.setdefault(g["id"], {"total": None, "size": 0, "next": 0})
             if time.monotonic() >= seen["next"]:  # a big folder takes a while to add up, so don't do it constantly
@@ -431,11 +437,7 @@ def wait_for_sizes():
 
 # Where categories can be imported from.
 # Each returns ({category: [game ids]}, [messages for the user]).
-SOURCES = {
-    "Steam": lambda: (stores.steam_collections(), []),
-    "GOG Galaxy": lambda: (stores.galaxy_tags(), []),
-    "Epic": lambda: stores.epic_collections(epic_names),
-}
+SOURCES = {store.CATEGORIES: lambda store=store: store.collections(epic_names) for store in stores.ALL.values() if hasattr(store, "CATEGORIES")}
 
 
 def load_or_empty(path):
@@ -694,7 +696,7 @@ def snapshot():
                 "categorySources": category_sources(),
                 "views": dict(views), "lastView": dict(last_view), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites),
                 "lookingUpReviews": reviews.state["running"], "lookingUpSizes": install_sizes.state["running"], "switched": sorted(switched),
-                "sharingProblem": stores.sharing["problem"], "warnSharing": bool(stores.sharing["problem"]) and not sharing_checked,
+                "sharingProblem": store_steam.sharing["problem"], "warnSharing": bool(store_steam.sharing["problem"]) and not sharing_checked,
                 "missing": sorted(s for s in LABELS if not stores.find_root(s))}
 
 
@@ -778,7 +780,7 @@ class Handler(BaseHTTPRequestHandler):
             last_seen = time.monotonic()
             nonce = secrets.token_urlsafe(16)  # marks our own script; the browser runs no other
             with open(os.path.join(HERE, "page.html"), encoding="utf-8") as f:
-                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1)
+                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1)
             return self.reply(
                 200, page.encode(), "text/html; charset=utf-8", X_Frame_Options="DENY",
                 Content_Security_Policy=f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; "
@@ -958,11 +960,14 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         stores.play(game)
                 else:
-                    address = stores.launcher_url(game, body["action"])
-                    stores.check_launcher(game["store"], address)
                     if body["action"] == "uninstall":
                         start_removing(game)
-                    system.open_address(address)
+                    try:
+                        stores.open_game(game, body["action"])
+                    except Exception:
+                        with lock:
+                            removing.pop(game["id"], None)
+                        raise
                 return self.reply(200, {})
             else:
                 return self.reply(404, {"error": "Not found."})

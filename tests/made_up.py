@@ -1,10 +1,12 @@
-"""Writes the files Steam, Epic and GOG keep on a PC, for a few games that don't exist."""
+"""Writes the files the stores keep on a PC, for a few games that don't exist."""
 import json
 import os
 import sqlite3
 import struct
+import time
 
-import stores
+import store_steam
+import system
 
 ME, FRIEND = 1001, 2002  # Steam account numbers
 
@@ -74,7 +76,7 @@ def license_cache(owners):
     for package, account in owners:
         entry = varint(1 << 3) + varint(package) + varint(12 << 3) + varint(account)
         out += varint(2 << 3 | 2) + varint(len(entry)) + entry
-    return stores.unscramble(out + bytes(4), ME)  # scrambling it twice gives the original
+    return store_steam.unscramble(out + bytes(4), ME)  # scrambling it twice gives the original
 
 
 def steam(case, apps, packages, installed=(), played=None, owners=None, family=None):
@@ -147,3 +149,62 @@ def gog(case, games, installed=(), tags=(), user="77"):
     db.commit()
     db.close()
     return os.path.join(case.folder, "Galaxy")
+
+
+# ---------------------------------------------------------------- Battle.net
+
+def message(*fields):
+    """A protobuf message. fields: (number, value), where a value is a whole number, text or another message."""
+    out = b""
+    for number, value in fields:
+        if isinstance(value, int):
+            out += varint(number << 3) + varint(value)
+        else:
+            value = value.encode() if isinstance(value, str) else value
+            out += varint(number << 3 | 2) + varint(len(value)) + value
+    return out
+
+
+def battlenet_part(number, title, license=None, free=False, program=None, picture=True, uids=None, kind="retail", rules=None, **more):
+    """One game's part of the catalog."""
+    grant = {"add_product": {"product_id": {"id": number, "type": kind}}}
+    if rules is None:
+        rules = [{"actions": [grant], "match": {"license_id": license}}] if license else []
+        if free:
+            rules.append({"actions": [grant, {"add_tag": {"name": "play_for_free"}}], "match": {"game_account": {"program_id": number}}})
+    base = {"name": "x#NAME", "genre": "default#GENRE_ACTION_RPG", "program_id": program or number, "default_product_type": kind,
+            "misc_flags": ["play_for_free"] if free else [], **({"key_art": "x#ART"} if picture else {})}
+    return {"fragment_id": more.get("part", number), "products": [{"id": number, "base": base, "variants": more.get("variants", {})}],
+            "strings": {"default": {"x#NAME": "Not this"}, "enUS": {"x#NAME": title}}, "files": {"default": {"x#ART": {"hash": "art" + number}}},
+            "installs": {u: {} for u in uids or [number.lower(), number.lower() + "_ptr"]}, "program_configuration": {number: {"run_each_rule": rules}}}
+
+
+def battlenet_log(licenses=(), programs=()):
+    """What Battle.net logs when someone signs in."""
+    lines = ["Login triggered.", f"Received AccountLevelInfo. accountLevelInfo=|licenses:|{''.join(f'id={i}|' for i in licenses)}:licenses|",
+             "Logged into Battle.net successfully."]
+    return "\n".join(lines + [f"GameAccount added to family: family={p.split()[0]} account=GameAccount({p.split()[0]}:retail region=US{p[len(p.split()[0]):]})" for p in programs]) + "\n"
+
+
+def battlenet(case, games, licenses=(), programs=(), installed=None, played=None, signed_in=True):
+    """games: {number: arguments for battlenet_part}. installed: {uid: {"path", "done", "size"}}. Sets up system to find it all."""
+    root = os.path.dirname(case.write("Battle.net", "Battle.net.exe"))
+    case.write("Battle.net", "Battle.net Launcher.exe")
+    for number, details in games.items():
+        case.write("bn", "Cache", "aa", "bb", "part" + number, text=json.dumps(battlenet_part(number, **details)))
+        case.write("bn", "Cache", "aa", "cc", "art" + number, text=b"\xff\xd8picture")
+    if signed_in:
+        old = case.write("bn", "Logs", "battle.net-1.log", text=battlenet_log(licenses, programs))
+        os.utime(old, (time.time() - 100,) * 2)
+    case.write("bn", "Logs", "battle.net-2.log", text="Command line arguments\n")  # every command makes one like this
+    entries = [(1, message((1, "agent"), (2, "agent"), (3, message((1, case.folder.replace("\\", "/")))), (4, message((1, message((1, 1)))))))]
+    for uid, more in (installed or {}).items():
+        path = more.get("path") or os.path.join(case.folder, "Games", uid)
+        os.makedirs(path, exist_ok=True)
+        state = [(1, message((1, 1), (2, 1), (3, 1), (7, "1.0")))] if more.get("done", True) else []
+        entries.append((1, message((1, uid), (2, uid), (3, message((1, path.replace("\\", "/")), (6, "enUS"))), (4, message(*state, (4, message((4, more.get("size", 700)))))))))
+    case.write("bn", "Agent", "product.db", text=message(*entries))
+    settings = case.write("bn", "Battle.net.config", text=json.dumps({"Games": {u: {"LastPlayed": str(t)} for u, t in (played or {}).items()}}))
+    case.replace(system, "battlenet_folder", lambda: root)
+    case.replace(system, "battlenet_places", lambda: {"agent": os.path.join(case.folder, "bn", "Agent"), "cache": os.path.join(case.folder, "bn"), "settings": settings})
+    return root

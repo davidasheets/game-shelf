@@ -262,7 +262,7 @@ class SaveList(Case):
 class RealStores(AppCase):
     def test_no_store_on_this_pc_is_ever_read(self):
         self.replace(stores, "chosen_folders", {})
-        self.assertEqual([bool(stores.find_root(s)) for s in app.LABELS], [False] * 3)
+        self.assertEqual([bool(stores.find_root(s)) for s in app.LABELS], [False] * len(stores.ALL))
         self.assertEqual(system.gog_account(), ("", ""))
         before = set(app.games)
         app.read_stores()

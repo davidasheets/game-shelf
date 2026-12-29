@@ -16,8 +16,8 @@ from . import made_up
 from .test_app import AppCase
 
 SOURCES = dict(app.SOURCES)  # the real ones, which AppCase replaces
-STORES = ("steam", "epic", "gog")
-IDS = {"steam": "steam:10", "epic": "epic:One", "gog": "gog:1"}
+STORES = ("steam", "epic", "gog", "battlenet")
+IDS = {"steam": "steam:10", "epic": "epic:One", "gog": "gog:1", "battlenet": "battlenet:Pear"}
 
 
 class Missing(AppCase):
@@ -40,7 +40,8 @@ class Missing(AppCase):
             if store in present:
                 root = {"steam": lambda: made_up.steam(self, {10: {"common": {"name": "Apple", "type": "game"}}}, {1: ([10], {})}, installed=[(10, {})]),
                         "epic": lambda: made_up.epic(self, [("One", "Banana", {"categories": [{"path": "games"}]}, {})], collections={"c": ("Cozy", ["One"])}),
-                        "gog": lambda: made_up.gog(self, [(1, {"title": {"title": "Cherry"}}, {})], tags=[(1, "Someday")])}[store]()
+                        "gog": lambda: made_up.gog(self, [(1, {"title": {"title": "Cherry"}}, {})], tags=[(1, "Someday")]),
+                        "battlenet": lambda: made_up.battlenet(self, {"Pear": {"title": "Pear", "license": 5}}, licenses=[5], installed={"pear": {}})}[store]()
             elif how == "never installed" and store != "gog":  # GOG always uses the same folder
                 root = None
             else:
@@ -66,7 +67,7 @@ class Missing(AppCase):
     def test_every_mix_of_stores(self):
         self.serve()
         for how in ("never installed", "folder gone", "empty folder left"):
-            for present in itertools.chain.from_iterable(itertools.combinations(STORES, n) for n in range(4)):
+            for present in itertools.chain.from_iterable(itertools.combinations(STORES, n) for n in range(len(STORES) + 1)):
                 with self.subTest(how=how, present=present):
                     for kept in (app.games, app.errors, app.categories, app.imported):
                         kept.clear()
@@ -125,20 +126,20 @@ class Missing(AppCase):
     def test_the_list_of_a_missing_store_can_be_cleared_but_not_of_one_that_is_here(self):
         self.have(*STORES)
         app.read_stores()
-        self.have("epic", "gog")
+        self.have("epic", "gog", "battlenet")
         app.read_stores()
         with self.assertRaises(app.BadRequest):
-            app.forget({"ids": ["steam:10", "gog:1"]})
+            app.forget({"ids": ["steam:10", "gog:1", "battlenet:Pear"]})
         app.forget({"ids": ["steam:10"]})
         app.read_stores()
-        self.assertEqual(set(app.games), {"epic:One", "gog:1"})
+        self.assertEqual(set(app.games), {"epic:One", "gog:1", "battlenet:Pear"})
 
     def test_opening_a_game_without_its_launcher_is_explained(self):
         """Without this, Windows shows its own message about finding an app for the link."""
         self.serve()
         self.replace(system, "can_open", lambda address: False)
         self.replace(system, "start_gog", lambda number, folder: False)
-        for store, name in (("steam", "Steam"), ("epic", "The Epic Games Launcher"), ("gog", "GOG Galaxy")):
+        for store, name in (("steam", "Steam"), ("epic", "The Epic Games Launcher"), ("gog", "GOG Galaxy"), ("battlenet", "Battle.net")):
             app.games[IDS[store]] = stores.make_game(store, IDS[store].partition(":")[2], "x", installed=True, path=self.folder)
             for action in ("install", "uninstall", "view", "play"):
                 with self.subTest(store=store, action=action):

@@ -75,7 +75,7 @@ def parse_manifest(text):
         if when and not fits:
             return
         where = sorted({w["store"] for w in fits if "store" in w}) if fits and all("store" in w for w in fits) else []
-        if not where or set(where) & {"steam", "gog", "epic"}:
+        if not where or set(where) & set(stores.ALL):
             game["files"][path] = [kinds, where]
 
     kinds = []
@@ -221,12 +221,9 @@ def load_saved():
 # ---- finding a game's folders
 
 def places(game):
-    root = user = None
-    if game["store"] == "steam":
-        root = stores.steam_root()
-        user = root and stores.steam_user_dir(root)  # ...\userdata\<user>\config
+    root, user = stores.save_places(game["store"])
     return {"<base>": game["path"], "<root>": root, "<home>": os.path.expanduser("~"), "<storeUserId>": "*",
-            "<steamUser>": user and os.path.dirname(user), **system.save_places()}
+            "<steamUser>": user, **system.save_places()}
 
 
 def page_for(game, by_store_id=True, by_name=True):

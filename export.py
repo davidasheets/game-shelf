@@ -5,6 +5,7 @@ import os
 import time
 
 import custom
+import stores
 
 
 class ExportError(Exception):
@@ -26,7 +27,7 @@ def install_size(g):
     return gigabytes(g["installSize"]) if not g["sizeFrom"] else ""  # one taken from another store's copy is only a guess
 
 
-STORES = {"steam": "Steam", "gog": "GOG", "epic": "Epic", "custom": "Added by you"}
+STORES = {**{name: store.PAGE["name"] for name, store in stores.ALL.items()}, "custom": "Added by you"}
 COLUMNS = {  # {heading: what goes under it}
     "Title": lambda g: g["title"],
     "Store": lambda g: STORES[g["store"]],

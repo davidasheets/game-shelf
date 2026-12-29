@@ -259,6 +259,32 @@ test("The notice goes away when a size can't be found",()=>measuringWith(1,[null
   same(measuringSaid(),true,"Before");await finish();same(measuringSaid(),false,"After");
 }));
 
+test("Every store is offered where it applies",()=>{
+  same(Object.values(SHOPS),["Steam","GOG","Epic","Battle.net"],"Stores");
+  same([...$("prefer").options].map(o=>o.value),Object.keys(SHOPS),"Preferred copy");
+  for(const s of ["wstore","gstore"])same([...$(s).options].map(o=>o.value),["steam","gog","epic"],"Shops "+s);
+  same([TIMES,TIMES.every(k=>k in KINDS&&SECTIONS.Time.includes(k))],[["steamTime","gogTime","epicTime"],true],"Times per store");
+  for(const s of Object.values(ABOUT))if(!s.folderHelp)throw Error(s.name+" doesn't say where its folder is");
+});
+test("A store that doesn't record time played doesn't say a game wasn't played",()=>{
+  const g=(store,lastPlayed,minutes=0)=>({minutes,all:[{store,lastPlayed}]});
+  same([g("battlenet",5),g("battlenet",null),g("steam",5),g("battlenet",5,30)].map(playedGroup),["Played, time not known","Not played","Not played","Under 2 hours"],"Groups");
+});
+test("Battle.net asks before it uninstalls, and says at once that it's starting",async()=>{
+  const real=api,sent=[],full=byId.get("steam:1"),copy=full.all[0],was=copy.store;
+  let answer;
+  copy.store="battlenet";
+  try{
+    api=(path,body)=>path==="launch"?(sent.push(body.action),new Promise(done=>answer=done)):real(path,body);
+    openGame("steam:1");
+    $("detail").querySelector('[data-act="uninstall"]').click();await new Promise(r=>setTimeout(r));
+    same([sent,$("ask").open],[[],true],"Asked first");
+    $("ask").close();await new Promise(r=>setTimeout(r));
+    $("detail").querySelector('[data-act="play"]').click();await new Promise(r=>setTimeout(r));
+    same([sent,$("toast").textContent],[["play"],"Starting Full through Battle.net. This can take a moment."],"While it waits");
+    answer({});
+  }finally{api=real;copy.store=was;$("detail").close()}
+});
 test("Refreshing never brings in the real stores on this PC",async()=>{
   lastRefresh=0;await reload();same(titles(),ALL,"Games");same($("toast").textContent,"","Error");
 });

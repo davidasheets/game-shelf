@@ -211,9 +211,9 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 <nav aria-label="Filters"><div id="top"><details class="menu" id="gear"><summary title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10.3 3h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8-2.6-.5v-3.4l2.6-.5.8-1.8-1.5-2.2 2.4-2.4 2.2 1.5 1.8-.8z" transform="translate(12 12) scale(.88) translate(-12 -13.1)"/></svg></summary><div>
   <button class="row" id="manage">Manage categories</button>
   <button class="row" id="accounts">Stores and accounts</button>
-  <button class="row" id="addOwn" title="Add a game that isn't from Steam, GOG or Epic">Add a custom game</button><hr>
+  <button class="row" id="addOwn" title="Add a game that isn't from any of your stores">Add a custom game</button><hr>
   <button class="row" id="saveInfo" title="Download the list of save folders again">Refresh PCGamingWiki save information</button>
-  <button class="row" id="reviewInfo" title="Look up Steam's player reviews for games you don't own on Steam">Get Steam reviews for GOG and Epic games</button>
+  <button class="row" id="reviewInfo" title="Look up Steam's player reviews for games you don't own on Steam">Get Steam reviews for other stores' games</button>
   <button class="row" id="sizeInfo" title="Look up how much room GOG games need before you install them">Get install sizes for GOG games</button><hr>
   <button class="row" id="dataFolder" title="Your categories, favorites, views, loaders and custom games. Copy this folder to back them up.">Open data folder</button>
   <button class="row" id="export" title="Save a list of all your games for a spreadsheet, whatever filters are on">Export all games to CSV</button>
@@ -287,7 +287,10 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 const TOKEN="%TOKEN%", $=id=>document.getElementById(id);
 const cover=g=>`/cover/${encodeURIComponent(g.id+(g.custom?".v"+g.custom.cover:""))}?%COVER_KEY%`;
 // __proto__:null, here and below, so that words every object knows, such as "constructor", don't count as entries.
-const SHOPS={__proto__:null,steam:"Steam",gog:"GOG",epic:"Epic"},STORES={__proto__:null,...SHOPS,custom:"Custom"}; // custom: added by the user
+const ABOUT={__proto__:null,...%STORES%};  // from each store's own file: see PAGE in stores.py
+const namesOf=want=>({__proto__:null,...Object.fromEntries(Object.entries(ABOUT).filter(([,s])=>want(s)).map(([k,s])=>[k,s.name]))});
+const SHOPS=namesOf(()=>true),SELLERS=namesOf(s=>s.sells),TIMED=Object.keys(namesOf(s=>s.time)),STORES={__proto__:null,...SHOPS,custom:"Custom"}; // custom: added by the user
+const listOf=names=>new Intl.ListFormat("en-GB",{type:"conjunction"}).format(names);
 const UNFILED="\u001funfiled";  // no category can have this name, and unlike a null character it survives being put in HTML
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt()+";");
 const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
@@ -321,7 +324,7 @@ const FIELDS={__proto__:null,
   installedAt:{name:"Install date",width:"114px",min:114,num:1,first:-1,sort:g=>g.installedAt,show:g=>day(g.installedAt),over:v=>"Installed "+v},
   updatedAt:{name:"Last updated",width:"118px",min:118,num:1,first:-1,sort:g=>g.updatedAt,show:g=>day(g.updatedAt),over:v=>"Updated "+v},
   added:{name:"Bought date",width:"114px",min:114,num:1,first:-1,sort:g=>g.added,show:g=>day(g.added),over:v=>"Bought "+v},
-  steamTime:{name:"Steam time",timeOf:"steam"},gogTime:{name:"GOG time",timeOf:"gog"},epicTime:{name:"Epic time",timeOf:"epic"},
+  ...Object.fromEntries(TIMED.map(s=>[s+"Time",{name:STORES[s]+" time",timeOf:s}])),
   size:{name:"Size on disk",width:"114px",min:114,num:1,first:-1,sort:g=>g.installed?g.size:null,show:g=>g.installed?bytes(g.size):"",over:v=>v+" on disk"},
   installSize:{name:"Install size",width:"114px",min:114,num:1,first:-1,sort:g=>g.installSize,show:g=>g.installSize?(g.sizeFrom?"~":"")+bytes(g.installSize):"",over:v=>v+" to install"},
 };
@@ -352,9 +355,7 @@ const KINDS={__proto__:null,
   developer:{name:"Developer",of:g=>[g.developer],label:v=>v||"Unknown"},
   publisher:{name:"Publisher",of:g=>[g.publisher],label:v=>v||"Unknown"},
   minutes:{name:"Time played",unit:"hours",num:g=>played(g.minutes),full:1},
-  steamTime:{name:"Steam time",unit:"hours",num:g=>played(g.times.steam)},
-  gogTime:{name:"GOG time",unit:"hours",num:g=>played(g.times.gog)},
-  epicTime:{name:"Epic time",unit:"hours",num:g=>played(g.times.epic)},
+  ...Object.fromEntries(TIMED.map(s=>[s+"Time",{name:STORES[s]+" time",unit:"hours",num:g=>played(g.times[s])}])),
   year:{name:"Released",unit:"",num:g=>g.year||null},
   reviews:{name:"Steam reviews",unit:"%",num:g=>g.reviews||null},
   critics:{name:"Critic score",unit:"",num:g=>g.critics||null},
@@ -366,7 +367,7 @@ const KINDS={__proto__:null,
   updatedAt:{name:"Last updated",date:g=>g.updatedAt,none:"Not installed or unknown"},
 };
 // The groups in "Add filter", the sort menus and View options; the Group menu has the same ones. The boxes on the left follow the same order.
-const SECTIONS={Location:["store","status","own"],Date:["added","installedAt","updatedAt","lastPlayed","year"],Time:["minutes","steamTime","gogTime","epicTime"],
+const SECTIONS={Location:["store","status","own"],Date:["added","installedAt","updatedAt","lastPlayed","year"],Time:["minutes",...TIMES],
   Categories:["cats","fav","genres","reviews","critics"],Creators:["developer","publisher"],Size:["installSize","size"]};
 const ORDER=Object.values(SECTIONS).flat();
 const fieldGroups=Object.entries(SECTIONS).map(([name,all])=>[name,all.map(k=>k==="status"?"installed":k).filter(k=>k in FIELDS)]);
@@ -514,11 +515,11 @@ async function warnSharing(){
 // ---- the wishlist: its own page, with prices from CheapShark when a button is pressed (or daily, if that's turned on)
 let wish={games:[],daily:false,due:false},page="games",gamesTop=0,wopen="",wfound=null,wbusy="",wsort="hit",wproblem="",wsaves=Promise.resolve();
 try{if([...$("wsort").options].some(o=>o.value===localStorage.shelfWishSort))wsort=localStorage.shelfWishSort}catch{}
-let wstore=S.prefer;
-const wishStoreChosen=()=>{try{return localStorage.shelfWishStore in SHOPS}catch{return false}};
+let wstore=S.prefer in SELLERS?S.prefer:"steam";
+const wishStoreChosen=()=>{try{return localStorage.shelfWishStore in SELLERS}catch{return false}};
 if(wishStoreChosen())wstore=localStorage.shelfWishStore;
 const setWishStore=store=>{$("wstore").value=$("gstore").value=wstore=store};
-for(const s of ["wstore","gstore"]){$(s).innerHTML=Object.entries(SHOPS).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");$(s).value=wstore}
+for(const s of ["wstore","gstore"]){$(s).innerHTML=Object.entries(SELLERS).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");$(s).value=wstore}
 // The game's page in the default store. CheapShark's link goes to the exact page, and its rules ask for it where there is one.
 // Otherwise it's Steam's page by number, or a search for the title.
 function wishPage(w){
@@ -829,6 +830,7 @@ function age(g,at){
   const today=new Date().setHours(0,0,0,0)/1000,days=(today-at)/86400;
   return SINCE[days<=0?0:days<=7?1:days<=30?2:days<=365?3:4];
 }
+const playedGroup=g=>!g.minutes&&g.all.some(c=>c.lastPlayed&&c.store in SHOPS&&!TIMED.includes(c.store))?"Played, time not known":playGroup(g.minutes);
 const playGroup=m=>PLAY[!m?0:m<120?1:m<600?2:m<3000?3:4];
 const ROOM=["Size not known","Under 1 GB","1 to 10 GB","10 to 50 GB","50 to 100 GB","Over 100 GB"];
 const roomGroup=n=>ROOM[!n?0:n<1e9?1:n<1e10?2:n<5e10?3:n<1e11?4:5];
@@ -849,7 +851,7 @@ function sortGroup(g,field){
     case"year":return String(g.year||"Unknown year");
     case"reviews":return reviewGroup(g);
     case"critics":return criticGroup(g.critics);
-    case"minutes":return playGroup(g.minutes);
+    case"minutes":return playedGroup(g);
     case"installSize":return roomGroup(g.installSize);
     case"lastPlayed":case"added":return dateGroup(g[field]);
     case"installedAt":case"updatedAt":return g.installed?dateGroup(g[field]):"Not installed";
@@ -870,7 +872,7 @@ function groupsFor(g){
     case"reviews":return[reviewGroup(g)];
     case"critics":return[criticGroup(g.critics)];
     case"installSize":return[roomGroup(g.installSize)];
-    case"played":return[playGroup(g.minutes)];
+    case"played":return[playedGroup(g)];
     case"year":return[g.year||"Unknown year"];
     default:return[g[S.group]||"Unknown "+S.group];
   }
@@ -947,7 +949,7 @@ function render(keep){
   $("jump").innerHTML=heads.length>1&&heads.length<=50?heads.map((h,i)=>`<button data-i="${i}">${esc(h)}</button>`).join(""):"";
   $("list").className=S.view+(tiny()?" small":"");for(const b of $("views").children)b.setAttribute("aria-pressed",b.dataset.view===S.view);
   const box=$("scroll"),top=keep?box.scrollTop:0;
-  $("list").innerHTML=shown.length?"":`<p style="grid-column:1/-1">${entries.length?"No games match these filters.":"No games found yet. Install Steam, GOG Galaxy or the Epic Games launcher, sign in, then press Refresh."}</p>`;
+  $("list").innerHTML=shown.length?"":`<p style="grid-column:1/-1">${entries.length?"No games match these filters.":`No games found yet. Install the launcher of one of your stores (${listOf(Object.values(SHOPS))}), sign in, then press Refresh.`}</p>`;
   drawn=0;draw(150);
   if(top&&box.scrollHeight<top+box.clientHeight)draw(items.length);
   box.scrollTop=top;
@@ -1288,7 +1290,7 @@ $("detail").addEventListener("click",attempt(async e=>{
     return;
   }
   const g=entry.all.find(c=>c.id===hit.dataset.copy);
-  if(act==="uninstall"&&g.store==="epic"&&!await ask({title:`Uninstall ${g.title}?`,text:"This hands the request to the Epic launcher, which removes the game from your drive.",ok:"Uninstall"}))return;
+  if(act==="uninstall"&&ABOUT[g.store]?.confirmUninstall&&!await ask({title:`Uninstall ${g.title}?`,text:ABOUT[g.store].confirmUninstall,ok:"Uninstall"}))return;
   if(act==="forget"){if(await forget([g.id],g.title)){const next=entries.find(x=>x.all.some(c=>entry.all.includes(c)||entry.all.some(o=>o.id===c.id)));next?openGame(next.id):$("detail").close()}return}
   if(act==="edit")return editOwn(g);
   if(act==="unlist"){
@@ -1297,14 +1299,16 @@ $("detail").addEventListener("click",attempt(async e=>{
   }
   if(act==="loader"){await setLoader(g);if($("detail").open)openGame(entry.id);return}
   if(act==="play"){hit.disabled=true;setTimeout(()=>hit.disabled=false,6000)} // a second click would start it twice
+  const opening=(ABOUT[g.store]?.opening?.[act]||`Opening ${STORES[g.store]}. Finish there, then come back.`).replace("{title}",()=>g.title),starting=`Starting ${g.title} through ${STORES[g.store]}. This can take a moment.`;
+  if(ABOUT[g.store]?.slowStart&&!(act==="play"&&g.loader)&&["play","install","view"].includes(act))toast(act==="play"?starting:opening); // the answer waits for the launcher
   await api("launch",{id:g.id,action:act,path:hit.dataset.path});
   if(act==="install"){settled.delete(g.id);if(!coming.has(g.id))coming.set(g.id,{game:g,until:Date.now()+2*PATIENCE,part:null,begun:false});showLeaving()}
   if(act==="uninstall"){leaving.set(g.id,{game:g,until:Date.now()+PATIENCE,part:0});showLeaving()}
   if(act==="play"&&g.loader)return toast(`Starting ${fileName(g.loader.path)} for ${g.title}. This can take a moment.`);
   if(act==="play"&&g.custom)return toast(`Starting ${g.title}. This can take a moment.`);
-  if(act==="play")return toast(`Starting ${g.title} through ${STORES[g.store]}. This can take a moment.`);
+  if(act==="play")return toast(starting);
   if(act==="folder"||act==="saves")return toast("Opened the folder in File Explorer.");
-  toast(g.store==="gog"?`Opening ${g.title} in GOG Galaxy.${act==="uninstall"?" Uninstall is in its settings menu, under Manage installation.":act==="install"?" Use the Install button there.":""}`:`Opening ${STORES[g.store]}. Finish there, then come back.`);
+  toast(opening);
 }));
 $("detail").addEventListener("change",attempt(async e=>{
   if(e.target.type==="checkbox")await changeCat({op:e.target.checked?"add":"remove",name:e.target.value,ids:idsOf([$("detail").dataset.id])});
@@ -1513,8 +1517,7 @@ $("shops").addEventListener("click",attempt(async e=>{
   if(open){await api("store",{store:open,action:"open"});return}
   if(clear){const ids=lib.games.filter(g=>g.store===clear&&(g.gone||lib.missing.includes(clear))).map(g=>g.id);if(await forget(ids,`${ids.length.toLocaleString()} ${STORES[clear]} ${ids.length===1?"game":"games"}`))await drawShops();return}
   const pickFolder=async store=>{
-    const what={steam:"Paste the path of the folder Steam is in, such as D:\\Steam.",gog:"Paste the path of GOG Galaxy's data folder. It's normally C:\\ProgramData\\GOG.com\\Galaxy, even when Galaxy itself is on another drive.",epic:"Paste the path of the Epic launcher's data folder. It's normally com.epicgames.eglv2 inside your AppData\\Local folder, even when the launcher is on another drive."}[store];
-    return ask({title:`Where is ${STORES[store]}?`,text:what,ok:"Use this folder",value:"",long:true});
+    return ask({title:`Where is ${STORES[store]}?`,text:ABOUT[store].folderHelp,ok:"Use this folder",value:"",long:true});
   };
   const store=folder||auto;
   if(!store&&!("again" in b.dataset))return;
@@ -1532,9 +1535,9 @@ $("about").onclick=attempt(async()=>{
   const {version,licenses}=await api("licenses",{}),d=$("licenses");
   d.innerHTML=`<h2 id="abtitle">About Game-Shelf</h2>
    <p class="meta" id="version">Version ${esc(version)}</p>
-   <p>Shows your Steam, GOG and Epic games in one place. It's free under the MIT license: anyone may use, change and share it if they keep the license text with it.</p>
+   <p>Shows your ${listOf(Object.values(SHOPS))} games in one place. It's free under the MIT license: anyone may use, change and share it if they keep the license text with it.</p>
    <p>The standalone version includes Python. It's unchanged except that parts Game-Shelf doesn't need, such as tests and developer tools, are left out, and its library is precompiled into one file.</p>
-   <p>Save locations come from PCGamingWiki through the Ludusavi manifest. Reviews and some covers come from the stores. Game-Shelf isn't made or endorsed by Valve, GOG, Epic Games, Microsoft or PCGamingWiki, and their names and all cover art belong to their owners.</p>
+   <p>Save locations come from PCGamingWiki through the Ludusavi manifest. Reviews and some covers come from the stores. Game-Shelf isn't made or endorsed by Valve, GOG, Epic Games, Blizzard, Microsoft or PCGamingWiki, and their names and all cover art belong to their owners.</p>
    <div class="pick" role="group" aria-label="Licenses">${licenses.map((l,i)=>`<button class="btn" data-license="${i}">${esc(l.name)}</button>`).join("")}</div><pre></pre>
    <div class="acts"><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
   const show=i=>{
@@ -1585,7 +1588,7 @@ async function followReviews(){
   finally{following=false;b.disabled=false;$("reviewBusy").textContent=""}
 }
 $("reviewInfo").onclick=attempt(async()=>{
-  if(!await ask({title:"Get reviews from Steam?",text:"For games you own only on GOG or Epic, this sends Steam their Steam numbers, or their titles where no number is known. No account details are sent. It takes a minute or two.",ok:"Get reviews"}))return;
+  if(!await ask({title:"Get reviews from Steam?",text:"For games you don't own on Steam, this sends Steam their Steam numbers, or their titles where no number is known. No account details are sent. It takes a minute or two.",ok:"Get reviews"}))return;
   await api("reviews-update",{});followReviews();
 });
 let sizingUp=false;
@@ -1628,7 +1631,7 @@ function showLeaving(){
   const inLine=(x,name)=>{
     const store=STORES[x.game.store],pc=Math.min(99,Math.floor((x.part||0)*100)),what=name?" "+x.game.title:"";
     if(!x.begun)return esc(`Waiting for ${store} to install ${name?x.game.title:"it"}…`);
-    return esc(x.part===null?`Installing${what}…`:`Installing${what}… ${pc}%${name?"":` (${amount(x)})`}`)+`<progress max="100"${x.part===null?"":` value="${pc}"`} aria-label="Install progress"></progress>`;
+    return esc(x.part===null?`Installing${what}…`:`Installing${what}… ${pc}%${name||x.total===1?"":` (${amount(x)})`}`)+`<progress max="100"${x.part===null?"":` value="${pc}"`} aria-label="Install progress"></progress>`;
   };
   for(const row of $("detail").querySelectorAll("[data-leaving]")){
     const x=leaving.get(row.dataset.leaving),y=coming.get(row.dataset.leaving);
