@@ -47,6 +47,7 @@ for name in ("open_address", "start_program", "start_gog", "open_folder", "brows
 for name in ("steam_folder", "epic_folder", "gog_folder"):  # the stores on this PC are never found, only those a test makes up
     setattr(system, name, lambda name=name: os.path.join(DATA, "no-" + name))
 system.gog_account = lambda: ("", "")
+system.can_open = lambda address: True  # whether or not this PC has the launchers
 
 
 class Case(unittest.TestCase):
