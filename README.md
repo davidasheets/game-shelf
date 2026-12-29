@@ -2,6 +2,9 @@
 
 See all your Steam, GOG, Epic and Battle.net games in one place, and install, play or remove them through their own launchers.
 
+<img width="1349" height="911" alt="Game-Shelf showing a game library" src="https://github.com/user-attachments/assets/d9136d45-a6de-4652-a95c-cad727f07633" />
+
+
 - **Find games** by store, genre, developer, time played, review score, size and more, and save the views you like.
 - **Organize them** with favorites and your own categories, starting from your Steam collections and GOG tags.
 - **Add other games** that aren't from these stores.
