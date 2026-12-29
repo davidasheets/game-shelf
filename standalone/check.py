@@ -133,7 +133,12 @@ def start(folder, name):
         return f.read(100)
 
 
-def check_server(home, data):
+def exe_version(exe):
+    script = "(Get-Item -LiteralPath $env:CHECK_EXE).VersionInfo.ProductVersion"
+    return subprocess.run(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "CHECK_EXE": exe}, capture_output=True, text=True).stdout.strip()
+
+
+def check_server(exe, home, data):
     """Look closer at the unpacked server, with a key known here."""
     program, port = os.path.join(home, "program"), "47839"
     url = f"http://127.0.0.1:{port}/"
@@ -154,6 +159,9 @@ def check_server(home, data):
         check("the list of games can be read", status == 200 and isinstance(json.loads(text)["games"], list), text[:200])
         status, text = ask(url + "api/licenses", {}, **{"X-Token": token[1]})
         texts = json.loads(text).get("licenses", [])
+        number = json.loads(text).get("version")
+        check("About shows a version", re.fullmatch(r"\d+\.\d+\.\d+", number or ""), str(number))
+        check("the exe's properties say the same", exe_version(exe) == number, exe_version(exe))
         check("all four licenses are in it", status == 200 and len(texts) == 4 and all(len(x["text"]) > 500 for x in texts), text[:200])
         status, text = ask(url + "api/custom", {"action": "save", "title": "Check"}, **{"X-Token": token[1]})
         check("a game can be added and is saved", status == 200 and os.path.exists(os.path.join(data, "custom-games.json")), text[:200])
@@ -180,7 +188,7 @@ def main():
         exe = shutil.copy(built, folder)
         home = os.path.join(folder, "Game-Shelf-data")
         check_window(exe, home)
-        check_server(home, os.path.join(folder, "data"))
+        check_server(exe, home, os.path.join(folder, "data"))
     finally:
         wait(10, lambda: shutil.rmtree(folder, ignore_errors=True) or not os.path.exists(folder))
     print("Game-Shelf.exe works.")

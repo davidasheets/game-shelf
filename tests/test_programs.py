@@ -5,6 +5,7 @@ import os
 import sys
 import unittest
 
+import app
 import custom
 import loaders
 
@@ -41,6 +42,9 @@ def build_script():
 
 
 class Build(unittest.TestCase):
+    def test_the_exe_gets_the_version_that_about_shows(self):
+        self.assertEqual(build_script().app_version(), app.VERSION)
+
     def test_every_module_the_program_uses_is_packed(self):
         packed, todo, needed = set(build_script().FILES), ["app.py"], set()
         while todo:

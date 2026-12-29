@@ -28,6 +28,7 @@ import sizes as install_sizes
 import stores
 import system
 
+VERSION = "1.0.0"  # shown under About and by the exe's properties. A release's tag has to be the same, with a "v" before it
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The standalone Game-Shelf.exe sets these two; otherwise the defaults apply.
 DATA = os.environ.get("GAME_SHELF_DATA") or os.path.join(HERE, "data")
@@ -852,7 +853,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, {})
                 change_store(body)
             elif self.path == "/api/licenses":
-                return self.reply(200, {"licenses": license_texts()})
+                return self.reply(200, {"version": VERSION, "licenses": license_texts()})
             elif self.path == "/api/data-folder":
                 os.makedirs(DATA, exist_ok=True)
                 system.open_folder(DATA)

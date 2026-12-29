@@ -160,6 +160,12 @@ def write(name, data):
     return path
 
 
+def app_version():
+    """VERSION in app.py, such as 1.0.0."""
+    with open(os.path.join(APP, "app.py"), encoding="utf-8") as f:
+        return re.search(r'^VERSION = "(\d+\.\d+\.\d+)"', f.read(), re.M)[1]
+
+
 def main():
     fetch_parts()
     os.makedirs(OUT, exist_ok=True)
@@ -167,12 +173,15 @@ def main():
     with zipfile.ZipFile(io.BytesIO(packed)) as z:  # what's inside decides the version, not when it was packed
         inside = "".join(f"{i.filename} {i.CRC} {i.file_size}\n" for i in sorted(z.infolist(), key=lambda i: i.filename))
     version = hashlib.sha256(inside.encode()).hexdigest()[:16]
+    number = app_version()
+    about = (f'[assembly: System.Reflection.AssemblyVersion("{number}.0")]\n[assembly: System.Reflection.AssemblyFileVersion("{number}.0")]\n'
+             f'[assembly: System.Reflection.AssemblyInformationalVersion("{number}")]\n')
     command = [CSC, "/nologo", "/target:winexe", "/optimize", "/platform:x64", f"/out:{EXE}",
                f"/win32icon:{write('app.ico', icon())}", f"/win32manifest:{os.path.join(HERE, 'app.manifest')}",
                "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.IO.Compression.dll",
                f"/r:{os.path.join(PARTS, CORE)}", f"/r:{os.path.join(PARTS, FORMS)}",
                f"/resource:{write('payload.zip', packed)},payload.zip", f"/resource:{write('version.txt', version.encode())},version.txt",
-               os.path.join(HERE, "Main.cs")]
+               write("version.cs", about.encode()), os.path.join(HERE, "Main.cs")]
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode:
         sys.exit(done.stdout + done.stderr)

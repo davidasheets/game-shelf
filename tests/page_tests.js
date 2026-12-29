@@ -263,6 +263,13 @@ test("Refreshing never brings in the real stores on this PC",async()=>{
   lastRefresh=0;await reload();same(titles(),ALL,"Games");same($("toast").textContent,"","Error");
 });
 
+test("About shows the version",async()=>{
+  await $("about").onclick();
+  const shown=$("version")?.textContent;$("licenses").close();
+  same(shown,"Version "+(await api("licenses",{})).version,"Version");
+  if(!/^Version \d+\.\d+\.\d+$/.test(shown))throw Error(`Not a version: ${shown}`);
+});
+
 // ---- every choice there is
 test("Every choice in every filter list can be ticked, stays itself and matches its number",()=>{
   for(const k of Object.keys(KINDS).filter(k=>KINDS[k].of)){

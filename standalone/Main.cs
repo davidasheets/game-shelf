@@ -21,7 +21,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Game-Shelf")]
 [assembly: AssemblyProduct("Game-Shelf")]
-[assembly: AssemblyVersion("1.0.0.0")]
+// Its version comes from app.py, through build.py.
 // Windows' own files come from Windows' own folder, never from beside the exe.
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 

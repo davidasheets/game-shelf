@@ -1529,8 +1529,9 @@ $("errors").addEventListener("click",attempt(async e=>{
   if(e.target.dataset.seen)take(await api("store",{store:e.target.dataset.seen,action:"seen"}));
 }));
 $("about").onclick=attempt(async()=>{
-  const {licenses}=await api("licenses",{}),d=$("licenses");
+  const {version,licenses}=await api("licenses",{}),d=$("licenses");
   d.innerHTML=`<h2 id="abtitle">About Game-Shelf</h2>
+   <p class="meta" id="version">Version ${esc(version)}</p>
    <p>Shows your Steam, GOG and Epic games in one place. It's free under the MIT license: anyone may use, change and share it if they keep the license text with it.</p>
    <p>The standalone version includes Python. It's unchanged except that parts Game-Shelf doesn't need, such as tests and developer tools, are left out, and its library is precompiled into one file.</p>
    <p>Save locations come from PCGamingWiki through the Ludusavi manifest. Reviews and some covers come from the stores. Game-Shelf isn't made or endorsed by Valve, GOG, Epic Games, Microsoft or PCGamingWiki, and their names and all cover art belong to their owners.</p>

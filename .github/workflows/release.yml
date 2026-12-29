@@ -24,6 +24,12 @@ jobs:
           python-version: "3.15.3"  # this Python is packed into the exe
           architecture: x64
 
+      - name: Compare the tag with the version in app.py
+        if: github.event_name == 'push'
+        run: |
+          $version = python -B -c "import app; print(app.VERSION)"
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, but app.py says $version. Change VERSION in app.py, or use the tag v$version." }
+
       - name: Unit tests
         run: python -B -m unittest
 

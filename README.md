@@ -79,12 +79,12 @@ For developers: all of this is in `datafiles.py`. To change a format, raise the 
 
 ## Releasing a version on GitHub
 
-Push a tag that starts with "v":
+Set `VERSION` in `app.py`, which About and the exe's properties show, and commit and push that. Then push a tag with the same number after a "v":
 
     git tag v1.0.0
     git push origin v1.0.0
 
-GitHub then runs the unit tests, builds `Game-Shelf.exe` on its own Windows machine, starts it to check that it works (`standalone\check.py`), and puts it in a draft release with its SHA-256 fingerprint. If anything fails, there's no release. Nobody else sees the draft until you publish it. The steps are in `.github/workflows/release.yml`; "Run workflow" under Actions tries the build and the check without making a release.
+GitHub then checks that the tag and `VERSION` agree, runs the unit tests, builds `Game-Shelf.exe` on its own Windows machine, starts it to check that it works (`standalone\check.py`), and puts it in a draft release with its SHA-256 fingerprint. If anything fails, there's no release. Nobody else sees the draft until you publish it. The steps are in `.github/workflows/release.yml`; "Run workflow" under Actions tries the build and the check without making a release.
 
 ## Not affiliated
 
