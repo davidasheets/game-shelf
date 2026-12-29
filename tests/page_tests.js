@@ -655,6 +655,7 @@ test("A view with a category that is gone leaves it out and says so",()=>{
     const fresh=JSON.stringify(await api("library"));
     for(const [name,run] of pageTests){
       try{
+        lastRefresh=Infinity;  // or the page refreshes by itself on a slow PC, and the games here, which no store has, are gone
         S=clean();query="";viewName="";picked.clear();leave();folded={};finding={};whole={};adding=false;$("q").value="";$("toast").textContent="";
         take(JSON.parse(fresh));
         await run();results[name]="";
