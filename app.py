@@ -33,6 +33,7 @@ import store_epic
 import store_steam
 import stores
 import system
+import updates
 
 VERSION = "1.2.0"  # shown under About and by the exe's properties. A release's tag has to be the same, with a "v" before it
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1022,6 +1023,8 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/favorite":
                 change_favorite(body)
                 return self.reply(200, {})
+            elif self.path == "/api/updates":
+                return self.reply(200, self.update(body))
             elif self.path == "/api/settings":
                 return self.reply(200, change_setting(body))
             elif self.path == "/api/details":
@@ -1113,7 +1116,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.reply(404, {"error": "Not found."})
             self.reply(200, snapshot())
-        except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, details.DetailsError, settings.SettingsError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
+        except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, details.DetailsError, settings.SettingsError, updates.UpdateError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
             self.reply(400, {"error": str(e)})
         except ConnectionError:
             raise
@@ -1122,7 +1125,27 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"error": f"Something went wrong ({e})."})
 
 
+    def update(self, body):
+        action = body.get("action")
+        if action == "check":
+            return updates.check(VERSION, self.server.in_window)
+        if action == "progress":
+            return {k: updates.state[k] for k in ("done", "total")}
+        if action == "cancel":
+            updates.state["stop"] = True
+            return {}
+        if action != "install" or not self.server.in_window:
+            raise BadRequest("Unknown action.")
+        if online.state["now"]:
+            raise BadRequest("Game-Shelf is still getting online information. Update when that has finished.")
+        updates.download(VERSION, body.get("version"))
+        updates.restart = True
+        threading.Timer(.5, self.server.shutdown).start()  # after this answer has gone out
+        return {}
+
+
 class Server(ThreadingHTTPServer):
+    in_window = False
     daemon_threads = True
     allow_reuse_address = False  # on Windows, reuse would let two copies share the port
 
@@ -1190,6 +1213,7 @@ if __name__ == "__main__":
     show = "--no-browser" not in sys.argv and not in_window
     try:
         server = Server(("127.0.0.1", PORT), Handler)
+        server.in_window = in_window
     except OSError:
         if not already_running():
             sys.exit(f"Port {PORT} is used by another program. Change PORT in app.py.")
@@ -1209,3 +1233,6 @@ if __name__ == "__main__":
     if show:
         webbrowser.open(f"{URL}?key={KEY}")
     server.serve_forever()
+    if updates.restart:
+        sys.stdout.flush()
+        os._exit(updates.RESTART)  # not sys.exit: the thread that waits for the window can make that crash, and the window needs this code

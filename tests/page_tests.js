@@ -172,8 +172,8 @@ test("Every choice in Settings can be made and is kept",async()=>{
 test("A setting without a choice works as the first one offered",()=>{
   for(const none of[{},undefined]){
     lib.settings=none;
-    same(Object.keys(SETTINGS).map(setting),["5","5","back"],"Used");
-    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back"],"Shown");$("prefs").close();
+    same(Object.keys(SETTINGS).map(setting),["5","5","back","start"],"Used");
+    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back","start"],"Shown");$("prefs").close();
   }
 });
 test("Saved views in a strange form can still be shown",()=>{
@@ -220,6 +220,64 @@ test("My games are read again as was chosen",async()=>{
     $("settings").click();touched=0;same(inUse(),true,"A window is open");$("prefs").close();
     $("gear").open=true;same(inUse(),true,"A menu is open");$("gear").open=false;
   }finally{api=real;touched=0}
+});
+
+// ---- a new version of Game-Shelf
+const NEWER={current:"1.2.0",version:"1.3.0",newer:true,canInstall:true,page:"https://github.com/davidasheets/game-shelf/releases/tag/v1.3.0"};
+const patient=async ready=>{for(let i=0;i<200&&!ready();i++)await new Promise(r=>setTimeout(r,20))};
+const inUpdate=what=>$("update").querySelector(what);
+test("A new version is offered once, and can be skipped",async()=>{
+  const real=api;let found=NEWER;
+  api=async(what,body)=>what==="updates"?found:real(what,body);
+  try{
+    await lookForUpdate();same([$("update").open,$("uptitle").textContent],[true,"Game-Shelf 1.3.0 is available"],"Offered");
+    inUpdate("[data-later]").click();same($("update").open,false,"Later");
+    await lookForUpdate();inUpdate("[data-skip]").click();await patient(()=>!$("update").open);
+    same((await real("library")).settings.skippedVersion,"1.3.0","Kept");
+    await lookForUpdate();same($("update").open,false,"Not asked again");
+    await lookForUpdate(true);same($("update").open,true,"Unless it's looked for");$("update").close();
+    found={...NEWER,version:"1.3.1"};await lookForUpdate();same($("update").open,true,"A later one is offered");$("update").close();
+    found={...NEWER,canInstall:false};await lookForUpdate(true);same([!!inUpdate("[data-now]"),inUpdate("a.btn").href],[false,NEWER.page],"In a browser there's only a link");$("update").close();
+    found={...NEWER,newer:false};await lookForUpdate();same($("toast").textContent,"","Nothing is said by itself");
+    await lookForUpdate(true);same($("toast").textContent,"You have the latest version, 1.2.0.","But it is when looked for");
+  }finally{api=real}
+});
+test("The notes of a release are shown, and nothing in them can run",()=>{
+  for(const [text,wanted] of[
+    ["Hi there\r\nyou\r\n\r\n## New\r\n- **One** `x`\r\n* Two\r\n\r\nBye","<p>Hi there you</p><h3>New</h3><ul><li><b>One</b> <code>x</code></li><li>Two</li></ul><p>Bye</p>"],
+    ["[Site](https://a.b/c?d=1&e=2) https://a.b/x",'<p><a href="https://a.b/c?d=1&#38;e=2" target="_blank" rel="noopener">Site</a> <a href="https://a.b/x" target="_blank" rel="noopener">https://a.b/x</a></p>'],
+    ["<"+"!-- no -->![p](https://a.b/p.png)<img src=x onerror=alert(1)>",""],["",""],
+  ])same(releaseNotes(text),wanted,text);
+  for(const bad of["<scr"+"ipt>x</scr"+"ipt>","<b onclick=x>y</b>","[a](javascript:alert(1))",'[a](https://a.b/"onmouseover="x)','https://a.b/"onmouseover="x',"`<i>`","**<svg onload=x>**","## <iframe src=x>","<<img src=x>img src=x onerror=x>"]){
+    const box=document.createElement("template");box.innerHTML=releaseNotes(bad);
+    for(const e of box.content.querySelectorAll("*")){
+      same(["P","A","B","CODE","H3","UL","LI"].includes(e.tagName),true,`${bad}: ${e.tagName}`);
+      same(e.getAttributeNames().filter(n=>!["href","target","rel"].includes(n)),[],bad);
+      if(e.href)same(new URL(e.href).protocol,"https:",bad);
+    }
+  }
+  offerUpdate({...NEWER,notes:"## New\n- One"});same(inUpdate(".news").textContent,"NewOne","Shown");$("update").close();
+  offerUpdate(NEWER);same(inUpdate(".news"),null,"Without notes there's only the link");$("update").close();
+});
+test("An update shows how far it is, and can fail or be canceled",async()=>{
+  const real=api,sent=[];let end;
+  api=async(what,body)=>{
+    if(what!=="updates")return real(what,body);
+    sent.push(body.action);
+    if(body.action==="progress")return {done:5,total:10};
+    if(body.action==="install")return new Promise((ok,no)=>{end={ok,no}});
+    if(body.action==="cancel")end.no(Error("The update was canceled."));
+    return {};
+  };
+  const says=()=>inUpdate("[role=status]").textContent;
+  try{
+    offerUpdate(NEWER);inUpdate("[data-now]").click();await patient(()=>says()==="Downloading… 50%");
+    same([inUpdate("[data-now]").hidden,inUpdate("[data-later]").textContent],[true,"Cancel"],"While downloading");
+    inUpdate("[data-later]").click();await patient(()=>says()==="The update was canceled.");
+    same([$("update").open,inUpdate("[data-now]").hidden,inUpdate("[data-later]").textContent],[true,false,"Later"],"It can be tried again");
+    inUpdate("[data-now]").click();await patient(()=>end);end.ok({});await patient(()=>says()==="Restarting…");
+    same(inUpdate("[data-later]").hidden,true,"Too late to cancel");
+  }finally{api=real;$("update").close()}
 });
 
 // ---- your status, score and hidden games

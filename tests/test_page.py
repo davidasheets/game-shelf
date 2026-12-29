@@ -15,6 +15,7 @@ import gameinfo
 import giveaways
 import online
 import stores
+import updates
 
 from . import HOME
 from .test_app import AppCase
@@ -69,6 +70,7 @@ def run_page():
         def offline(source):
             raise OSError("No internet in tests")
         case.replace(giveaways, "fetch", offline)
+        case.replace(updates, "check", lambda current, in_window: {"current": current, "version": current, "newer": False, "canInstall": in_window, "page": ""})
         with open(os.path.join(HOME, "page.html"), encoding="utf-8") as f, open(SCRIPT, encoding="utf-8") as tests:
             before, end, after = f.read().rpartition("</script>")
             case.write("page.html", text=before + "\n" + tests.read() + "\n" + end + after)

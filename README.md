@@ -19,11 +19,11 @@ See all your Steam, GOG, Epic and Battle.net games in one place, and install, pl
 
 It needs 64-bit Windows 10 or 11, and shows the games of whichever launchers are on your PC. The exe isn't signed, so Windows may warn you the first time you open it.
 
-**To update**, close Game-Shelf and replace the exe. **To back up or move it**, take the `Game-Shelf-data` folder beside the exe along: it holds your categories, statuses, scores, views, wishlist and settings.
+**To update**, choose "Update and restart" when Game-Shelf tells you there's a new version. Versions up to 1.2.0 can't do that yet: close Game-Shelf and replace the exe yourself. **To back up or move it**, take the `Game-Shelf-data` folder beside the exe along: it holds your categories, statuses, scores, views, wishlist and settings.
 
 ## Your privacy
 
-Game-Shelf runs on your PC and has no account of its own. It reads the files your launchers keep, never changes them, and never asks for a password. Your whole library is never sent anywhere. Some features do look things up online, such as prices, reviews and covers; [the notes](https://github.com/davidasheets/game-shelf/blob/main/DEV-NOTES.md) say what each one sends.
+Game-Shelf runs on your PC and has no account of its own. It reads the files your launchers keep, never changes them, and never asks for a password. Your whole library is never sent anywhere. Some features do look things up online, such as prices, reviews and covers, and it asks GitHub for new versions when it starts, which you can turn off in Settings; [the notes](https://github.com/davidasheets/game-shelf/blob/main/DEV-NOTES.md) say what each one sends.
 
 Don't share your `Game-Shelf-data` folder: it holds your library and store account numbers.
 

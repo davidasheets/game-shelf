@@ -91,6 +91,84 @@ def drawing(folder, option=""):
     return done.stdout.strip() not in ("", "0")
 
 
+class Running:
+    """A process that something else started."""
+    def __init__(self, pid):
+        self.pid = pid
+
+
+def processes(where):
+    """Ids of the processes for which this PowerShell condition is true."""
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", f"Get-CimInstance Win32_Process | Where-Object {{ {where} }} | ForEach-Object ProcessId"],
+                          capture_output=True, text=True)
+    return [int(n) for n in done.stdout.split()]
+
+
+def end_with(pid, code):
+    """End a process with this exit code."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(1, False, pid)
+    kernel.TerminateProcess(handle, code)
+    kernel.CloseHandle(handle)
+
+
+def check_update(exe, home):
+    """Put another version in place of this one, the way the server asks for it: by ending with the code 5."""
+    folder, path = os.path.join(home, "update"), exe.replace("'", "''")
+    with open(exe, "rb") as f:
+        before = f.read()
+    after = before + b"another version"  # Windows ignores what's added at the end
+
+    def running():
+        found = processes(f"$_.ExecutablePath -eq '{path}'")
+        return Running(found[0]) if len(found) == 1 else None
+
+    def opened(but):
+        app = running()
+        return app if app and app.pid != but and "Game-Shelf" in windows(app) else None
+
+    def replace(app, new):
+        server = wait(30, lambda: processes(f"$_.ParentProcessId -eq {app.pid} -and $_.Name -eq 'pythonw.exe'"))
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "Game-Shelf.exe"), "wb") as f:
+            f.write(new)
+        end_with(server[0], 5)
+
+    def cleared():  # which it does once its page is open
+        return wait(40, lambda: not os.path.exists(folder))
+
+    first = subprocess.Popen([exe], cwd=os.path.dirname(exe))
+    app = first
+    try:
+        wait(40, lambda: "Game-Shelf" in windows(first) and drawing(home))
+        time.sleep(2)
+        replace(first, b"This isn't a program.")
+        told = wait(40, lambda: next((w for title, w in windows(first).items() if title == "Game-Shelf"), None) if not drawing(home) else None)
+        check("an update that doesn't work is undone, and says so", told)
+        with open(exe, "rb") as f:
+            check("the version from before is back", f.read() == before)
+        user32.PostMessageW(told, 0x0010, 0, 0)
+        app = wait(40, lambda: opened(first.pid))
+        check("and it opens again", app)
+        check("it shows the page", wait(40, lambda: drawing(home)) and cleared())
+        time.sleep(2)
+        old = app.pid
+        replace(app, after)
+        app = wait(60, lambda: opened(old))
+        check("an update opens the new version", app)
+        with open(exe, "rb") as f:
+            check("the new version is in place of the old one", f.read() == after)
+        check("nothing is left of the update", cleared())
+        user32.PostMessageW(windows(app)["Game-Shelf"], 0x0010, 0, 0)
+        check("the new version closes", wait(20, lambda: not running()))
+    finally:
+        for pid in processes(f"$_.ExecutablePath -eq '{path}'"):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+
+
 def check_window(exe, home):
     process = subprocess.Popen([exe], cwd=os.path.dirname(exe))
     try:
@@ -188,6 +266,8 @@ def main():
         exe = shutil.copy(built, folder)
         home = os.path.join(folder, "Game-Shelf-data")
         check_window(exe, home)
+        if has_webview():
+            check_update(exe, home)
         check_server(exe, home, os.path.join(folder, "data"))
     finally:
         wait(10, lambda: shutil.rmtree(folder, ignore_errors=True) or not os.path.exists(folder))

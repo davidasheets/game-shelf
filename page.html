@@ -220,6 +220,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 .manage small{display:block;padding:6px 10px;color:var(--dim);overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:8px;max-width:90vw;z-index:9}
 #toast:not([hidden]):has(button){display:flex;gap:12px;align-items:center;padding-right:8px}#toast button{background:none;border:0;color:inherit;font-size:18px;line-height:1;width:28px;height:28px;flex:none;border-radius:6px;cursor:pointer}#toast button:hover{background:color-mix(in srgb,var(--bg) 20%,transparent)}#toast button:focus-visible{outline-color:var(--bg)}
+#update .news{max-height:min(340px,40vh);overflow:auto;margin:12px 0;padding:4px 14px 10px;background:var(--bg);border-radius:8px;overflow-wrap:anywhere}#update .news h3{font-size:14px;margin:12px 0 6px}#update .news p{margin:8px 0}#update .news ul{margin:6px 0;padding-left:20px}#update .news li{margin:5px 0}#update a:not(.btn){color:var(--accent)}
 #prefs label{display:block;margin-top:16px;font-weight:600}#prefs select{display:block;font-weight:400;margin-top:6px;max-width:100%}#prefs small{display:block;margin-top:5px;font-weight:400;color:var(--dim)}
 #bulk:not([hidden])~#toast{bottom:calc(var(--bulk,60px) + 32px)}
 @container(max-width:760px){.show>b{min-width:54px}}
@@ -236,6 +237,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <button class="row" id="settings">Settings</button>
   <button class="row" id="dataFolder" title="Your categories, favorites, statuses, scores, hidden games, views, loaders and custom games. Copy this folder to back them up.">Open data folder</button>
   <button class="row" id="export" title="Save a list of all your games for a spreadsheet, whatever filters are on">Export all games to CSV</button>
+  <button class="row" id="updates">Check for updates</button>
   <button class="row" id="about">About and licenses</button>
  </div></details><h1>Game-Shelf</h1></div>
  <p class="busy" id="onlineBusy" role="status"></p><div class="busy" id="leaveBusy"></div>
@@ -300,6 +302,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 <dialog id="licenses" aria-labelledby="abtitle"></dialog>
 <dialog id="lookups" aria-labelledby="lutitle"></dialog>
 <dialog id="prefs" aria-labelledby="pftitle" style="width:min(520px,94vw)"></dialog>
+<dialog id="update" aria-labelledby="uptitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="shops" aria-labelledby="stitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="loader" aria-labelledby="ltitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="own" aria-labelledby="otitle" style="width:min(640px,94vw)"></dialog>
@@ -1754,6 +1757,60 @@ $("errors").addEventListener("click",attempt(async e=>{
   if("shops" in e.target.dataset)return openShops();
   if(e.target.dataset.seen)take(await api("store",{store:e.target.dataset.seen,action:"seen"}));
 }));
+// ---- a new version of Game-Shelf
+async function lookForUpdate(asked){
+  const found=await api("updates",{action:"check"});
+  if(!found.newer)return asked&&toast(`You have the latest version, ${found.current}.`);
+  if(!asked){
+    if(lib.settings?.skippedVersion===found.version)return;
+    while(document.querySelector("dialog[open]"))await new Promise(r=>setTimeout(r,1000)); // not on top of something else
+  }
+  offerUpdate(found);
+}
+// The notes of a release, from GitHub's Markdown: headings, lists, bold, code and links. Anything else stays text, and pictures are left out.
+function releaseNotes(text){
+  const inLine=t=>esc(t).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>")
+    .replace(/\[([^\]]+)\]\((https:\/\/[^\s()]+)\)|(https:\/\/[^\s<>()]+)/g,(all,name,to,bare)=>`<a href="${to||bare}" target="_blank" rel="noopener">${name||bare}</a>`);
+  let out="",list=false,words=[];
+  const close=()=>{if(words.length)out+=`<p>${words.map(inLine).join(" ")}</p>`;words=[]},endList=()=>{if(list)out+="</ul>";list=false};
+  for(const raw of text.replace(/<\!--[^]*?-->|<img\b[^>]*>|!\[[^\]]*\]\([^)]*\)/g,"").split(/\r?\n/)){
+    const line=raw.trim(),head=line.match(/^#{1,6}\s+(.+)/),item=line.match(/^[-*+]\s+(.+)/);
+    if(head){close();endList();out+=`<h3>${inLine(head[1])}</h3>`}
+    else if(item){close();if(!list)out+="<ul>";list=true;out+=`<li>${inLine(item[1])}</li>`}
+    else if(!line){close();endList()}
+    else{endList();words.push(line)}
+  }
+  close();endList();
+  return out;
+}
+function offerUpdate({version,current,canInstall,page,notes=""}){
+  const d=$("update"),news=releaseNotes(notes);let busy=false;
+  d.innerHTML=`<h2 id="uptitle">Game-Shelf ${esc(version)} is available</h2>
+   <p>You have ${esc(current)}. <a href="${esc(page)}" target="_blank" rel="noopener">${news?"See it on GitHub":"See what's new"}</a></p>
+   ${news?`<div class="news" tabindex="0" role="region" aria-label="What's new">${news}</div>`:""}
+   <p class="meta">${canInstall?"Game-Shelf downloads the new version, closes, and opens again. Your games, categories and settings stay as they are.":"Download it from its page on GitHub."}</p>
+   <progress hidden aria-label="Download" style="width:100%;accent-color:var(--accent)"></progress><p role="status"></p>
+   <div class="acts">${canInstall?`<button class="btn main" data-now>Update and restart</button>`:`<a class="btn main" href="${esc(page)}" target="_blank" rel="noopener">Open the download page</a>`}
+    <button class="btn" data-later>Later</button><button class="btn" data-skip style="margin-left:auto">Skip this version</button></div>`;
+  const says=d.querySelector("[role=status]"),bar=d.querySelector("progress"),now=d.querySelector("[data-now]"),later=d.querySelector("[data-later]"),skip=d.querySelector("[data-skip]");
+  const working=on=>{busy=on;now.hidden=skip.hidden=on;bar.hidden=!on;bar.removeAttribute("value");later.textContent=on?"Cancel":"Later";later.disabled=false};
+  d.oncancel=e=>{if(busy)e.preventDefault()};
+  later.onclick=()=>{if(!busy)return d.close();later.disabled=true;api("updates",{action:"cancel"}).catch(()=>{})};
+  skip.onclick=async()=>{
+    try{lib.settings=(await api("settings",{name:"skippedVersion",value:version})).settings;d.close()}catch(e){says.textContent=e.message}
+  };
+  if(now)now.onclick=async()=>{
+    working(true);says.textContent="Downloading…";
+    const look=setInterval(async()=>{
+      try{const {done,total}=await api("updates",{action:"progress"});if(busy&&total){bar.max=total;bar.value=done;says.textContent=`Downloading… ${Math.floor(100*done/total)}%`}}catch{}
+    },400);
+    try{await api("updates",{action:"install",version});busy=true;later.hidden=true;bar.hidden=true;clearInterval(look);says.textContent="Restarting…"}
+    catch(e){working(false);says.textContent=e.message}
+    finally{clearInterval(look)}
+  };
+  d.showModal();
+}
+$("updates").onclick=attempt(()=>lookForUpdate(true));
 $("about").onclick=attempt(async()=>{
   const {version,licenses}=await api("licenses",{}),d=$("licenses");
   d.innerHTML=`<h2 id="abtitle">About Game-Shelf</h2>
@@ -1978,6 +2035,6 @@ document.addEventListener("keydown",e=>{
   else return;
   e.preventDefault();box.scrollTop=to;
 });
-attempt(async()=>take(await api("library")))();
+attempt(async()=>{take(await api("library"));if(setting("updates")==="start")lookForUpdate().catch(()=>{})})(); // offline: it asks again next time
 </script>
 </html>

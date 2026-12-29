@@ -1,5 +1,7 @@
 """What the user can choose in the Settings window. Kept in data/settings.json, which only has what differs from the usual."""
 
+import updates
+
 # {name: its texts, and its choices as [how it's saved, what it's called]}. The first choice is the usual one.
 # The page gets all of this. The saved names must never change.
 SETTINGS = {
@@ -16,7 +18,12 @@ SETTINGS = {
         "about": "Reads the stores' lists on this PC again, for games you bought, installed or removed, and your playtime. The Refresh button always works.",
         "choices": [["back", "When I come back to Game-Shelf"], ["300", "Every 5 minutes, and when I come back"],
                     ["900", "Every 15 minutes, and when I come back"], ["refresh", "Only when I press Refresh"]]},
+    "updates": {
+        "name": "Look for a new version of Game-Shelf",
+        "about": "Asks GitHub for the latest version, and sends nothing about you or your games. You're always asked before anything is downloaded.",
+        "choices": [["start", "When Game-Shelf starts"], ["asked", "Only with Check for updates in this menu"]]},
 }
+SKIPPED = "skippedVersion"  # kept with them: the new version the user doesn't want to be asked about, such as 1.3.0
 
 
 class SettingsError(Exception):
@@ -24,6 +31,8 @@ class SettingsError(Exception):
 
 
 def offered(name, value):
+    if name == SKIPPED:
+        return updates.numbers(value) is not None
     return isinstance(name, str) and name in SETTINGS and value in [v for v, _ in SETTINGS[name]["choices"]]
 
 

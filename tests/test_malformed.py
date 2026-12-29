@@ -41,7 +41,7 @@ GOOD = {
     "loaders.json": {"gog:1": {"path": "C:\\x.exe", "args": ""}},
     "my-details.json": {"gog:1": {"score": 5}},
     "save-locations.json": {"checked": 1.5, "etag": "x", "games": {"Moon": {"ids": ["gog:1"], "also": [], "files": {}}}},
-    "settings.json": {"messages": "10"},
+    "settings.json": {"messages": "10", "skippedVersion": "1.3.0"},
     "steam-reviews.json": {"checked": 1, "games": {"gog:1": {"app": 4, "name": "Moon", "percent": 80, "level": 8, "count": 9}}, "none": ["steam:2"]},
     "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True},
     "turned-off.json": {"options": ["store"]},

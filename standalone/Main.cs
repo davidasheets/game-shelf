@@ -36,9 +36,13 @@ static class Program
 
     [DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(uint where);
 
+    static readonly string Update = Path.Combine(Home, "update");
+    public static bool Replacing;  // a new version is ready, so it takes over when this one closes
+
     [STAThread]
-    static void Main()
+    static void Main(string[] options)
     {
+        if (options.Length == 2 && options[0] == "--after") WaitFor(options[1]);
         SetDefaultDllDirectories(0x800);  // the same rule for what Windows' own files load in turn: only from System32
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -64,6 +68,80 @@ static class Program
             return File.Exists(file) ? Assembly.LoadFrom(file) : null;
         };
         Application.Run(new Window());
+        if (Replacing) Replace();
+    }
+
+    // Opened by the version before this one, which has to be gone first.
+    static void WaitFor(string process)
+    {
+        try { Process.GetProcessById(int.Parse(process)).WaitForExit(20000); }
+        catch (Exception e) { if (!(e is ArgumentException || e is FormatException || e is OverflowException || e is InvalidOperationException)) throw; }
+    }
+
+    // Windows lets a running program be moved, but not overwritten. The old one is kept until the new one has opened its window.
+    static void Replace()
+    {
+        string exe = Application.ExecutablePath, fresh = Path.Combine(Update, "Game-Shelf.exe"), old = Path.Combine(Update, "previous.exe");
+        bool moved = false;
+        try
+        {
+            if (!File.Exists(fresh)) throw new IOException("The new version isn't there any more.");
+            if (File.Exists(old)) File.Delete(old);
+            Patiently(() => File.Move(exe, old));
+            moved = true;
+            Patiently(() => File.Move(fresh, exe));
+            Open(exe);
+        }
+        catch (Exception e)
+        {
+            if (!Expected(e)) throw;
+            try
+            {
+                if (moved)
+                {
+                    if (File.Exists(exe)) Patiently(() => File.Delete(exe));
+                    Patiently(() => File.Move(old, exe));
+                }
+                Tell("Game-Shelf couldn't be updated, so you still have the version from before.\n\n" + e.Message);
+                Open(exe);
+            }
+            catch (Exception worse)
+            {
+                if (!Expected(worse)) throw;
+                Tell("Game-Shelf couldn't be updated.\n\n" + worse.Message + "\n\nIf Game-Shelf.exe is gone, the version from before is here:\n" + old);
+            }
+        }
+    }
+
+    static bool Expected(Exception e) { return e is IOException || e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception; }
+
+    static void Open(string exe)
+    {
+        var info = new ProcessStartInfo(exe, "--after " + Process.GetCurrentProcess().Id);
+        info.UseShellExecute = false;
+        info.WorkingDirectory = Path.GetDirectoryName(exe);
+        Process.Start(info);
+    }
+
+    // A virus scanner may have a new file in use for a moment.
+    static void Patiently(Action act)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { act(); return; }
+            catch (Exception e)
+            {
+                if (i == 20 || !(e is IOException || e is UnauthorizedAccessException)) throw;
+                Thread.Sleep(250);
+            }
+        }
+    }
+
+    // This version works, so what's left of an update can go.
+    public static void ClearUpdate()
+    {
+        try { if (Directory.Exists(Update)) Directory.Delete(Update, true); }
+        catch (Exception e) { if (!Expected(e)) throw; }
     }
 
     public static void Tell(string text) { MessageBox.Show(text, Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -107,6 +185,8 @@ static class Program
 class Server
 {
     public const int FirstPort = 47823;
+    const int Restart = 5;  // the code app.py ends with when a new version is ready
+    public event Action Replaced;
     public string Url;
     public readonly string Key = NewKey();  // without it the server doesn't give out its page
     Process process;
@@ -160,7 +240,12 @@ class Server
                 request.Timeout = 2000;
                 using (var reply = request.GetResponse())
                 using (var reader = new StreamReader(reply.GetResponseStream()))
-                    if (reader.ReadToEnd().Contains("game-shelf")) return;
+                    if (reader.ReadToEnd().Contains("game-shelf"))
+                    {
+                        process.Exited += (s, e) => { if (process.ExitCode == Restart && Replaced != null) Replaced(); };
+                        process.EnableRaisingEvents = true;
+                        return;
+                    }
             }
             catch (WebException) { }
             Thread.Sleep(100);
@@ -236,12 +321,17 @@ class Window : Form
                 Close();
                 return;
             }
+            server.Replaced += () =>
+            {
+                try { BeginInvoke((Action)(() => { Program.Replacing = true; Close(); })); } catch (InvalidOperationException) { }
+            };
             await Task.Run((Action)server.Start);
             if (closing) { server.Stop(); return; }
             page = await Web.Open(this, server.Url, server.Key);
             if (closing) return;
             note.Hide();
             page.Focus();
+            Program.ClearUpdate();
         }
         catch (UnauthorizedAccessException)
         {
