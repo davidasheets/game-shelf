@@ -222,9 +222,198 @@ test("My games are read again as was chosen",async()=>{
   }finally{api=real;touched=0}
 });
 
+// ---- the stores' own wishlists
+const patient=async ready=>{for(let i=0;i<200&&!ready();i++)await new Promise(r=>setTimeout(r,20))};
+test("Store wishlists are brought in, with a warning about games already owned",async()=>{
+  const real=askWish,before=wish,sort=wsort,sent=[],seen=()=>[...$("wlist").querySelectorAll(".wname b")].map(b=>b.textContent);
+  const w=(id,title,steam,from)=>({id,ids:[],title,steam,thumb:"",want:null,told:false,added:1,checked:0,usual:null,low:null,deals:[],from});
+  const games=[w("steam:9","Another","9",["steam"]),w("gog:8","Full","",["gog","steam"]),w("steam:4","Lent","4",["steam"])];
+  askWish=async body=>{
+    sent.push(body.action+(body.store||""));
+    if(body.action==="stores")return {accounts:{steam:{known:true,name:"<Me>"},gog:{known:true,name:""}}};
+    if(body.store==="gog")throw Error("GOG didn't show your wishlist.");
+    return {games,daily:false,due:false,new:["a","b","c"],already:0,leftOut:1,gone:0,full:0};
+  };
+  try{
+    wish={games:[],daily:false,due:false};wsort="title";showPage("wish");
+    $("wbring").click();await patient(()=>$("winto").open);const d=$("winto"),said=s=>d.querySelector(`[data-said="${s}"]`).textContent;
+    same(d.textContent.includes("Account: <Me>"),true,"Whose");
+    d.querySelector("[data-go]").click();await patient(()=>!d.querySelector("[data-go]").disabled);
+    same([sent,said("steam"),said("gog")],[["stores","bringsteam","bringgog"],"Added 3 games. 1 left out, because you took them off here.","GOG didn't show your wishlist."],"Said");
+    same(d.querySelector("[data-own]").textContent,"You already own one of them: Full (owned on Steam, on your GOG and Steam wishlists).","A shared game isn't owned");d.close();
+    same($("wnote").textContent,"You already own a game on your wishlist: Full (owned on Steam, on your GOG and Steam wishlists).×","On the page");
+    same(seen(),["Another","Full","Lent"],"By title");
+    same($("wlist").querySelectorAll(".wgame")[1].textContent.includes("On your GOG and Steam wishlists"),true,"Where it's from");
+    same(ownedLines([[games[0],"Epic"],[{...games[1],from:[]},"GOG"]]),["Another (owned on Epic, on your Steam wishlist)","Full (owned on GOG)"],"One added by hand is on no store's wishlist");
+    const says=more=>{wish={...wish,games:[{...games[0],...more}]};drawWish();return $("wlist").querySelector(".wprice").textContent};
+    same([says({}),says({checked:5}),says({checked:5,ids:["1"]}),says({gogAt:5}),says({gogAt:5,checked:4,deals:[{store:"GOG",price:3,usual:6,link:"https://www.gog.com/game/x"}]})],["No price yet","Not found at CheapShark","No shop has it now","GOG has no price for it","$3.00"],"Without a price");
+    const deal=link=>[{store:"GOG",price:3,usual:6,link}],shark="https://www.cheapshark.com/redirect?dealID=x",gog="https://www.gog.com/game/x";
+    const source=more=>{says(more);const s=$("wlist").querySelector("[data-checked]");return s&&[$("wlist").querySelector(".wgame .cfrom").textContent,s.dataset.checked]};
+    same([{},{checked:5},{gogAt:7},{gogAt:7,checked:5},{gogAt:7,deals:deal(gog)},{gogAt:7,checked:9,ids:["1"],deals:deal(gog)},{gogAt:7,checked:9,ids:["1"],deals:deal(shark)},{gogAt:7,checked:9,ids:["1"]}].map(source),
+      [null,["CheapShark","5"],...Array(4).fill(["GOG","7"]),...Array(2).fill(["CheapShark","9"])],"Where the price is from");
+    wish={...wish,games};
+    wsort="own";drawWish();same(seen(),["Full","Another","Lent"],"Owned first");
+    wish={...wish,games:[...games,w("gog:7","Bare","",["gog"])]};wsort="title";drawWish();$("wnote").querySelector("[data-wown]").click();
+    same([wsort,seen()],["own",["Bare","Full","Another","Lent"]],"Shown first");
+    const bodies=[],before2=askWish;askWish=async body=>{bodies.push(body);return {}};
+    $("wnote").querySelector("[data-wownx]").click();
+    same([$("wnote").textContent,bodies],["",[{action:"own-seen",ids:["gog:8","gog:7"]}]],"Closed");
+    same($("wlist").textContent.includes("You own this on Steam"),true,"Still said beside the game");
+    wish={...wish,games:wish.games.map(g=>g.title==="Full"?{...g,ownSeen:false}:g)};drawWish();
+    same($("wnote").textContent.startsWith("You already own a game on your wishlist: Full ("),true,"Added again");
+    askWish=async()=>{throw Error("Not saved.")};$("wnote").querySelector("[data-wownx]").click();await patient(()=>$("wnote").textContent);
+    same($("toast").textContent.startsWith("Not saved."),true,"Shown again if it couldn't be saved");askWish=before2;
+  }finally{askWish=real;wish=before;wsort=sort;$("wsort").value=sort;localStorage.removeItem("shelfWishSort");$("winto").close();showPage("games")}
+});
+
+test("Only the games being checked say so",async()=>{
+  const real=askWish,before=wish,sort=wsort;let now=[],finish;
+  const w=(id,title)=>({id,ids:[id],title,steam:"",thumb:"",want:null,told:false,added:1,checked:0,usual:null,low:null,deals:[],from:[]});
+  const games=[w("1","One"),w("2","Two"),w("3","Three")],says=()=>["1","2","3"].map(id=>$("wlist").querySelector(`[data-wcheck="${id}"]`).textContent==="Checking…");
+  askWish=body=>body.action==="checking"?Promise.resolve({ids:now}):new Promise(done=>{finish=()=>done({games,daily:false,due:false,left:0})});
+  try{
+    wish={games,daily:false,due:false};wsort="title";showPage("wish");
+    const done=checkWish("all",{action:"check",all:true});
+    const turns=()=>getComputedStyle($("wall"),"::before").animationName;
+    same([says(),$("wall").textContent,["turn","pulse"].includes(turns())],[[false,false,false],"Checking…",true],"At first");
+    now=["2"];await patient(()=>says()[1]);same(says(),[false,true,false],"One");
+    now=["1","3"];await patient(()=>says()[0]);same(says(),[true,false,true],"Then the others");
+    drawWish();same(says(),[true,false,true],"After a redraw");
+    finish();await done;same([says(),$("wall").textContent,turns()],[[false,false,false],"Check all","none"],"Done");
+    const asks=askWish;askWish=async b=>{if(b.action==="list")return wish;throw Error("Timed out.")};
+    const failed=checkWish("all",{action:"check"});same(turns()!=="none",true,"Moving");await failed;
+    same([$("wall").textContent,$("wall").disabled,turns(),$("toast").firstChild.textContent],["Check all",false,"none","Timed out."],"Stops when it fails");askWish=asks;
+    const fresh=n=>[...games,...Array.from({length:n},(_,i)=>({...w("steam:"+i,"New "+i),steam:"1"+i,ids:[]}))];
+    for(const [n,wanted] of [[25,""],[26,"Checking 25 games to limit rate of requests to CheapShark"]]){
+      wish={games:fresh(n),daily:false,due:false,newAtOnce:25};$("toast").textContent="";
+      const all=$("wall").onclick();same($("toast").textContent,wanted,n+" new games");await patient(()=>wbusy==="all");await wsaves;await Promise.resolve();finish();await all;
+    }
+  }finally{finish?.();askWish=real;wish=before;wsort=sort;showPage("games")}
+});
+
+test("The wishlist's columns sort both ways, with games without a price last",()=>{
+  const before=wish,sort=wsort,down=wdown;
+  const w=(id,title,price,usual,checked)=>({id,ids:["1"],title,steam:"",thumb:"",want:null,told:false,added:+id,checked,usual,low:null,from:[],deals:price==null?[]:[{store:"Shop",price,usual,link:"https://www.cheapshark.com/redirect?dealID=x"}]});
+  const seen=()=>[...$("wlist").querySelectorAll(".wname b")].map(b=>b.textContent).join(""),press=k=>{$("wlist").querySelector(`[data-wby="${k}"]`).click();return seen()};
+  try{
+    wish={games:[w("1","B",10,20,50),w("2","A",5,50,30),w("3","D",null,null,0),w("4","C",8,8,40)],daily:false,due:false};wsort="hit";wdown=false;showPage("wish");
+    same(["title","usual","cheap","off","checked"].map(k=>[press(k),press(k)]),[["ABCD","DCBA"],["CBAD","ABCD"],["ACBD","BCAD"],["ABCD","CBAD"],["BCAD","ACBD"]],"Each way");
+    same([$("wsort").value,localStorage.shelfWishDown],["checked","0"],"Kept");
+    const all=wish.games,shops={A:"Steam",B:"GOG",C:"humble Store"};wish={...wish,games:all.map(g=>({...g,deals:g.deals.map(d=>({...d,store:shops[g.title]}))}))};
+    same([press("shop"),press("shop")],["BCAD","ACBD"],"By the shop that's cheapest");same($("wlist").querySelector(".wgame .cshop").textContent,"Steam","Shop");
+    const settings=lib.settings,at=(id,store,price)=>({...all.find(g=>g.title===id).deals[0],store,price});
+    wish={...wish,games:all.map(g=>g.title==="A"?{...g,deals:[at("A","Humble Store",5),at("A","GOG",9)]}:g.title==="B"?{...g,gogAt:9,ids:[],deals:[{...at("B","GOG",7),link:"https://www.gog.com/game/b"}]}:g)};
+    lib.settings={...settings,preferredStore:"gog"};
+    same([press("pref"),press("pref")],["BACD","ABCD"],"By the price at the preferred store");
+    const cell=c=>[...$("wlist").querySelectorAll(".wgame ."+c)].map(e=>e.textContent);
+    same([cell("cpref"),cell("cfrom")],[["$9.00","$7.00","–","–"],["CheapShark","GOG","CheapShark","–"]],"Prices there, and who gave them");
+    same([$("wlist").querySelector("[data-wby=pref]").textContent,$("wsort").selectedOptions[0].textContent],["Price at GOG ▼","Price at GOG"],"Named after the store");
+    same([press("from"),press("from")],["ACBD","BACD"],"By source");lib.settings=settings;
+    wish={...wish,games:all};sortWish("checked",false);
+    same([...$("wlist").querySelectorAll(".wcols button")].filter(b=>b.classList.contains("now")).map(b=>[b.textContent,b.getAttribute("aria-label")]),[["Last checked ▲","Last checked, sorted ascending"]],"Marked");
+    $("wsort").value="off";$("wsort").onchange({target:$("wsort")});same(seen(),"ABCD","From the menu, the biggest first");
+    same([...$("wlist").querySelector(".wgame").querySelectorAll(".cusual,.ccheap b,.coff")].map(e=>e.textContent),["$50.00","$5.00","90%"],"Cells");
+    const [b,a,d,c]=wish.games,by=k=>{sortWish(k);return seen()};
+    wish={...wish,games:[{...b,want:9,low:[10,1]},{...a,want:1,low:[0,1]},{...d,want:3},{...c,want:null,low:[4,1]}]};
+    same([by("near"),by("low")],["BACD","BCAD"],"Closest to the price set, and to the lowest ever");
+    wish={...wish,games:[{...d,title:"A none"},{...b,title:"Z priced"},{...a,title:"Y low",low:[4,1]}]};
+    same(["low","near"].map(k=>{sortWish(k);return [...$("wlist").querySelectorAll(".wname b")].map(e=>e.textContent)}),[["Y low","Z priced","A none"],["Y low","Z priced","A none"]],"Without any price at the very end");
+    wish={...wish,games:[]};drawWish();same(!!$("wlist").querySelector(".wcols"),false,"No headings without games");
+  }finally{wish=before;wsort=sort;wdown=down;localStorage.removeItem("shelfWishSort");localStorage.removeItem("shelfWishDown");showPage("games");$("wsort").value=sort}
+});
+
+test("Wishlist columns can be turned off, which makes room for the rest",async()=>{
+  const was=[wish,wskip],list=$("wlist"),menu=$("wmenu"),box=k=>menu.querySelector(`[value="${k}"]`);
+  const shown=()=>[...list.querySelectorAll(".wcols button")].filter(b=>b.offsetParent).map(b=>b.dataset.wby),cells=()=>[...list.querySelectorAll(".wgame .wcell")].filter(c=>c.offsetParent).length;
+  try{
+    wskip=new Set();localStorage.removeItem("shelfWishSkip");
+    wish={games:[{id:"1",ids:["1"],title:"A",steam:"",thumb:"",want:null,told:false,added:1,checked:5,usual:9,low:null,from:[],deals:[]}],daily:false,due:false};showPage("wish");
+    menu.open=true;await patient(()=>box("title"));
+    same([[...menu.querySelectorAll("input")].map(b=>b.checked),box("title").disabled,box("pref").parentElement.textContent.trim()],[Array(8).fill(true),true,"Price at Steam"],"All at first");
+    same([shown().length,cells()],[8,7],"All shown");
+    const wide=$("wish"),sideways=()=>wide.scrollWidth>wide.clientWidth;
+    const lined=()=>[...list.querySelectorAll(".wcols button")].slice(1).filter(b=>b.offsetParent).every(b=>{
+      const c=list.querySelector(".wgame .c"+b.dataset.wby).getBoundingClientRect(),h=b.getBoundingClientRect();return Math.abs(c.left-h.left)<1&&Math.abs(c.width-h.width)<1});
+    for(const px of [1500,1100,900,500]){wide.style.width=px+"px";fitWish();same([lined(),sideways()],[true,px<1100],"Headings above their columns at "+px)}
+    const from=wide.getBoundingClientRect().left;
+    for(const to of [0,60,9999]){wide.scrollLeft=to;same([wide.scrollLeft>=Math.min(to,61),lined(),...[".wtop","#wfind"].map(q=>Math.round(wide.querySelector(q).getBoundingClientRect().left-from)),Math.round(list.querySelector(".wacts").getBoundingClientRect().left-from)],[true,true,20,20,20],"Only the columns move, at "+to)}
+    wide.scrollLeft=0;wide.style.width="900px";fitWish();
+    for(const k of ["usual","from","checked"])box(k).click();
+    same([shown(),cells(),localStorage.shelfWishSkip],[["title","cheap","off","shop","pref"],4,"usual,from,checked"],"Without three");
+    same(sideways(),false,"The rest fits now");wide.style.width="740px";fitWish();same(list.classList.contains("nopic"),true,"Without pictures");
+    box("from").click();same([shown().includes("from"),localStorage.shelfWishSkip],[true,"usual,checked"],"Back again");
+    same([...readSkip()],["usual","checked"],"The next time it opens");
+    localStorage.shelfWishSkip="title,off,gone,toString,";same([...readSkip()],["off"],"Only columns that can be turned off");
+    localStorage.removeItem("shelfWishSkip");same(readSkip().size,0,"Nothing kept");
+  }finally{menu.open=false;$("wish").style.width="";[wish,wskip]=was;localStorage.removeItem("shelfWishSkip");fitWish();showPage("games")}
+});
+test("One preferred store, marked under Stores and accounts, counts everywhere",async()=>{
+  const realApi=window.fetch,was=[lib.settings,S.combine,wish],sent=[];
+  const w={id:"1",ids:["1"],title:"A",steam:"5",thumb:"",want:null,told:false,added:1,checked:5,usual:9,low:null,from:[],deals:[{store:"Epic Games Store",price:4,usual:9,link:"https://www.cheapshark.com/redirect?dealID=e"}]};
+  window.fetch=async(url,o)=>{
+    if(url!=="/api/settings")return realApi(url,o);
+    const b=JSON.parse(o.body);sent.push([b.name,b.value]);return new Response(JSON.stringify({settings:{...lib.settings,[b.name]:b.value}}));
+  };
+  const marks=()=>[...$("shops").querySelectorAll("section h3")].map(h=>h.textContent).filter(t=>t.endsWith(" Preferred"));
+  try{
+    lib.settings={};wish={games:[w],daily:false,due:false};showPage("wish");
+    await openShops();same([marks(),$("shops").querySelectorAll("[data-prefer]").length],[["Steam Preferred"],3],"Steam at first");
+    $("shops").querySelector('[data-prefer="epic"]').click();await patient(()=>marks()[0]==="Epic Preferred");
+    same([sent,marks(),preferred(),shopStore()],[[["preferredStore","epic"]],["Epic Preferred"],"epic","epic"],"Marked");
+    same([$("wlist").querySelector('[data-key="shop1"]').textContent,$("wlist").querySelector(".wgame .cpref").textContent],["Open on Epic","$4.00"],"On the wishlist");
+    $("shops").querySelector('[data-prefer="battlenet"]').click();await patient(()=>marks()[0]==="Battle.net Preferred");
+    same([shopStore(),$("shops").textContent.includes("Steam is used")],["steam",true],"Battle.net sells nothing else");
+    sent.length=0;const start=[lib.lastView,S,viewName,keptView];lib.settings={};lib.lastView={name:"",settings:{...S,prefer:"gog"}};startView();await patient(()=>preferred()==="gog");
+    same(sent,[["preferredStore","gog"]],"Taken over from an earlier version");
+    sent.length=0;lib.settings={preferredStore:"epic"};startView();await new Promise(r=>setTimeout(r,50));
+    same([sent,preferred()],[[],"epic"],"A store marked here isn't replaced by the old one");[lib.lastView,S,viewName,keptView]=start;
+    const gift={id:"x",store:"steam",title:"Zz Gift",steam:"7",link:"https://store.steampowered.com/app/7"},host=()=>new URL(givePage(gift).url).hostname;
+    same(["steam","gog","epic","battlenet"].map(s=>{lib.settings={preferredStore:s};return host()}),
+      ["store.steampowered.com","www.gog.com","store.epicgames.com","store.steampowered.com"],"On the giveaways");
+    lib.settings={preferredStore:"gog"};await openShops();window.fetch=async(url,o)=>url==="/api/settings"?new Response(JSON.stringify({error:"Not saved."}),{status:500}):realApi(url,o);
+    $("toast").textContent="";$("shops").querySelector('[data-prefer="epic"]').click();await patient(()=>document.body.textContent.includes("Not saved."));
+    same([marks(),preferred()],[["GOG Preferred"],"gog"],"Kept when it can't be saved");
+  }finally{window.fetch=realApi;$("shops").close();[lib.settings,S.combine,wish]=was;buildEntries();showPage("games");render(true)}
+});
+
+test("New giveaways stand out until the page is opened",async()=>{
+  const real=window.fetch,was=[give,gfresh],slim=isSlim(),g=(id,store="epic",more={})=>({id,store,title:"Gift "+id,link:"https://store.epicgames.com/x",image:"",worth:"",steam:"",starts:null,ends:null,endDay:"",...more});
+  const state=(games,seen=[])=>({games,hidden:[],seen,daily:false,due:false,checked:1,problems:[]});let next;
+  window.fetch=async(url,o)=>url==="/api/giveaways"?new Response(JSON.stringify(JSON.parse(o.body).action==="seen"?state(next.games,next.games.map(g=>g.id)):next)):real(url,o);
+  const count=()=>$("gcount").textContent,dot=()=>getComputedStyle($("fold"),"::after").content!=="none";
+  try{
+    showPage("games");give=state([g("a")],["a"]);showFold(false);drawGive();$("toast").textContent="";
+    same([count(),dot(),$("fold").title],["1",false,"Hide the left panel (Ctrl+B)"],"Nothing new");
+    next=state([g("a"),g("b"),g("c","steam"),g("d","other"),g("e","epic",{starts:Date.now()/1000+9e4})],["a"]);await checkGive("check");
+    same([count(),$("toast").firstChild.textContent],["2 new 3","2 new giveaways to claim: Gift b and Gift c."],"Only those that can be claimed in the main shops now");
+    showFold(true);same([dot(),$("fold").title],[true,"Show the left panel. 2 new giveaways (Ctrl+B)"],"Folded");
+    $("toast").textContent="";await checkGive("check");same($("toast").textContent,"","Said once");
+    showPage("give");await patient(()=>give.seen.length===5);same([count(),dot()],["3",false],"Opened");
+    showPage("games");drawGive();same([count(),dot(),$("fold").title],["3",false,"Show the left panel (Ctrl+B)"],"And afterwards");
+    next=state([...next.games,...["f","g","h","i"].map(id=>g(id))],next.games.map(g=>g.id));await checkGive("check");
+    same($("toast").firstChild.textContent,"4 new giveaways to claim: Gift f, Gift g, Gift h and 1 more.","Many");
+  }finally{window.fetch=real;[give,gfresh]=was;showPage("games");showFold(slim);drawGive()}
+});
+
+test("Giveaways that can't be claimed, or that you see arrive, aren't announced",async()=>{
+  const real=window.fetch,was=[give,gfresh],mine=lib.games.find(x=>x.store==="steam"&&!x.gone&&!x.sharedBy),now=Date.now()/1000;
+  const g=(id,more={})=>({id,store:"epic",title:"Gift "+id,link:"https://store.epicgames.com/x",image:"",worth:"",steam:"",starts:null,ends:null,endDay:"",...more});
+  const state=(games,hidden=[],seen=[])=>({games,hidden,seen,daily:false,due:false,checked:1,problems:[]});let next;
+  window.fetch=async(url,o)=>url==="/api/giveaways"?new Response(JSON.stringify(JSON.parse(o.body).action==="seen"?{...next,seen:next.games.map(g=>g.id)}:next)):real(url,o);
+  try{
+    showPage("games");give=state([]);$("toast").textContent="";
+    next=state([g("hidden"),g("over",{ends:now-60}),g("owned",{store:"steam",title:mine.title,steam:mine.id.slice(6)})],["hidden"]);await checkGive("daily-check");
+    same([$("gcount").textContent,$("toast").textContent,document.body.classList.contains("news")],["","",false],"Hidden, ended and owned");
+    next=state([...next.games,g("one",{ends:now+9e4})],["hidden"]);await checkGive("daily-check");
+    same([$("gcount").textContent,$("toast").firstChild.textContent],["1 new 1","New giveaway to claim: Gift one."],"Just one, from the daily check");
+    showPage("give");await patient(()=>give.seen.length===4);$("toast").textContent="";
+    next=state([...next.games,g("two")],["hidden"],give.seen);await checkGive("check");await patient(()=>give.seen.length===5);
+    same([$("toast").textContent,$("gcount").textContent,[...$("glist").querySelectorAll(".wname")].filter(n=>n.textContent.includes("New")).map(n=>n.querySelector("b").textContent)],["","2",["Gift two"]],"With the page open");
+  }finally{window.fetch=real;[give,gfresh]=was;showPage("games");drawGive()}
+});
+
 // ---- a new version of Game-Shelf
 const NEWER={current:"1.2.0",version:"1.3.0",newer:true,canInstall:true,page:"https://github.com/davidasheets/game-shelf/releases/tag/v1.3.0"};
-const patient=async ready=>{for(let i=0;i<200&&!ready();i++)await new Promise(r=>setTimeout(r,20))};
 const inUpdate=what=>$("update").querySelector(what);
 test("A new version is offered once, and can be skipped",async()=>{
   const real=api;let found=NEWER;
@@ -521,6 +710,7 @@ test("The Group menu uses the same groups, in the same order",()=>{
 
 // ---- measuring the games after opening
 const measuringWith=async(version,sizes,run)=>{  // the server's answers, given when the test says so
+  await patient(()=>!measuring);  // the page's own, which takes longer on a busy PC
   const real=window.fetch;let answer,asked=[];
   const reply=data=>new Response(JSON.stringify(data)),data=await api("library");
   const full=data.games.find(g=>g.title==="Full");full.size=sizes[0];data.sizing=true;data.sizesVersion=1;
@@ -549,8 +739,7 @@ test("The notice goes away when a size can't be found",()=>measuringWith(1,[null
 
 test("Every store is offered where it applies",()=>{
   same(Object.values(SHOPS),["Steam","GOG","Epic","Battle.net"],"Stores");
-  same([...$("prefer").options].map(o=>o.value),Object.keys(SHOPS),"Preferred copy");
-  for(const s of ["wstore","gstore"])same([...$(s).options].map(o=>o.value),["steam","gog","epic"],"Shops "+s);
+  same(Object.keys(SELLERS),["steam","gog","epic"],"Shops that sell other games");
   same([TIMES,TIMES.every(k=>k in KINDS&&SECTIONS.Time.includes(k))],[["steamTime","gogTime","epicTime"],true],"Times per store");
   for(const s of Object.values(ABOUT))if(!s.folderHelp)throw Error(s.name+" doesn't say where its folder is");
 });
@@ -597,7 +786,7 @@ test("Every choice in every filter list can be ticked, stays itself and matches 
   }
 });
 test("Every choice in every menu is accepted, and still chosen afterwards",()=>{
-  for(const id of ["group","sort","sort2","time","prefer"])for(const {value} of [...$(id).options]){
+  for(const id of ["group","sort","sort2","time"])for(const {value} of [...$(id).options]){
     pickIn($(id),value);same($(id).value,value,id);same(clean(JSON.parse(JSON.stringify(S))),S,`Settings after ${id} ${value}`);
   }
   for(const value of [...$("wsort").options].map(o=>o.value)){pickIn($("wsort"),value);same($("wsort").value,value,"wsort")}
@@ -770,15 +959,15 @@ test("A year taken from Steam doesn't tell two copies apart",()=>{
   same([clash(old,{...late,store:"steam"}),clash(old,{...late,store:"epic"})].map(Boolean),[true,false]);
 });
 test("Copies share Steam's reviews, but critic scores and sizes only when shown once",()=>{
-  const was=[lib.games,S.combine,S.prefer],full=lib.games.find(g=>g.title==="Full");
+  const was=[lib.games,S.combine,lib.settings],full=lib.games.find(g=>g.title==="Full");
   const twin={...full,id:"epic:99",store:"epic",installed:false,path:null,size:null,installSize:null,reviews:null,reviewLevel:null,critics:null};
   const seen=on=>{S.combine=on;buildEntries();return entries.filter(g=>g.title==="Full").map(g=>[g.store,g.reviews,g.critics,g.installSize])};
   try{
     lib.games=[...lib.games,twin];
     same(seen(false).sort(),[["epic",90,null,null],["steam",90,88,5e9]],"Apart");same(seen(true),[["steam",90,88,5e9]],"Once");
-    lib.games=[{...full,installed:false,path:null,size:null},{...twin,installed:true,size:7e9}];S.prefer="epic";
+    lib.games=[{...full,installed:false,path:null,size:null},{...twin,installed:true,size:7e9}];lib.settings={...lib.settings,preferredStore:"epic"};
     same(seen(true),[["epic",90,88,7e9]],"Once, with Epic's copy first");
-  }finally{[lib.games,S.combine,S.prefer]=was;buildEntries()}
+  }finally{[lib.games,S.combine,lib.settings]=was;buildEntries()}
 });
 test("Size is what's on disk once a game is installed, and marked as an estimate before that",()=>{
   const was=lib.games,full=was.find(g=>g.title==="Full"),f=FIELDS.installSize;
@@ -820,9 +1009,9 @@ test("An import says how many games were hidden and scores were brought in",asyn
   }finally{api=real;$("cats").close()}
 });
 test("Settings and views with values that don't exist are made valid",()=>{
-  const S2=clean({group:"nope",sort:"constructor",sort2:"title",dir:7,view:"x",time:null,prefer:"toString",columns:["store","nope"],q:5,filters:[null,{k:"nope"},{k:"toString"},
+  const S2=clean({group:"nope",sort:"constructor",sort2:"title",dir:7,view:"x",time:null,prefer:"gog",columns:["store","nope"],q:5,filters:[null,{k:"nope"},{k:"toString"},
     {k:"store",on:["steam","constructor",3]},{k:"status",on:["toString"]},{k:"store",on:["gog"]},{k:"year",lo:"abc",hi:-1},{k:"added",when:"toString"},{k:"cats",mode:"maybe",on:"text"}]});
-  same([S2.group,S2.sort,S2.sort2,S2.dir,S2.view,S2.time,S2.prefer,S2.columns,S2.q],["","title","",1,"covers","total","steam",["store"],""],"Settings");
+  same([S2.group,S2.sort,S2.sort2,S2.dir,S2.view,S2.time,"prefer" in S2,S2.columns,S2.q],["","title","",1,"covers","total",false,["store"],""],"Settings");
   same(S2.filters,[{k:"store",mode:"any",on:["steam"]},{k:"status",mode:"any",on:[]},{k:"year",lo:"",hi:"",blank:false},{k:"added",when:"any"},{k:"cats",mode:"any",on:[]}],"Filters");
 });
 test("A view with a category that is gone leaves it out and says so",()=>{

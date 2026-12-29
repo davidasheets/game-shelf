@@ -1,0 +1,67 @@
+"""For games on GOG's wishlist: GOG's own prices, and Steam's number for the same game.
+
+GOG gives its prices to anyone and is sent only the games' numbers. Steam's numbers come from the PCGamingWiki list on this PC (saves.py).
+"""
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import logs
+import reviews
+import saves
+import web
+
+PRICES = "https://api.gog.com/products/prices?countryCode=US&currency=USD&ids="
+AT_ONCE = 50
+
+
+class GogError(Exception):
+    """What went wrong, in words for the user."""
+
+
+def amount(text):
+    """'1499 USD' as 14.99."""
+    found = re.fullmatch(r"(\d{1,7}) USD", text) if isinstance(text, str) else None
+    return int(found[1]) / 100 if found else None
+
+
+def prices(numbers):
+    """{GOG's number: (price, usual price)}, without the games GOG has no price for."""
+    found = {}
+    for at in range(0, len(numbers), AT_ONCE):
+        url = PRICES + urllib.parse.quote(",".join(numbers[at:at + AT_ONCE]))
+        try:
+            with web.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-shelf"}), timeout=20) as reply:
+                items = json.loads(reply.read(5_000_000))["_embedded"]["items"]
+            for inside in (i["_embedded"] for i in items):
+                for p in inside["prices"]:
+                    now = amount(p.get("finalPrice"))
+                    if now is not None and p["currency"]["code"] == "USD":
+                        found[str(inside["product"]["id"])] = now, amount(p.get("basePrice"))
+        except urllib.error.HTTPError as e:
+            raise GogError(f"GOG's prices couldn't be read (error {e.code}). Try again later.") from e
+        except OSError as e:
+            raise GogError("Couldn't reach GOG for its prices. Check your internet connection and try again.") from e
+        except (ValueError, LookupError, TypeError, AttributeError) as e:
+            logs.problem()
+            raise GogError("GOG's prices weren't understood. The way it gives them may have changed.") from e
+    return found
+
+
+def steam_numbers(games):
+    """{GOG's number: Steam's} for [(GOG's number, title)], where the list is sure.
+
+    The list puts add-ons and special editions under the game they belong to, which has another price, so the names must be the same.
+    """
+    listed, found = reviews.numbers(), {}
+    for number, title in games:
+        for by_id in (True, False):
+            page = saves.page_for({"store": "gog", "_link": number, "title": title}, by_store_id=by_id)
+            if page and saves.title_key(page) == saves.title_key(title) != "":
+                own = [i[6:] for i in saves.table["games"][page].get("ids", []) if i.startswith("steam:")] or [str(n) for n in listed.get(page, [])]
+                if len(set(own)) == 1:
+                    found[number] = own[0]
+                break
+    return found

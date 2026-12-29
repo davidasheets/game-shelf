@@ -114,6 +114,11 @@ class Updates(AppCase):
     def test_a_version_can_be_skipped(self):
         self.assertEqual(app.change_setting({"name": "skippedVersion", "value": "1.3.0"}), {"settings": {"skippedVersion": "1.3.0"}})
         self.assertEqual(app.load_settings(), {"skippedVersion": "1.3.0"})
+        app.change_setting({"name": "preferredStore", "value": "gog"})
+        self.assertEqual(app.load_settings(), {"skippedVersion": "1.3.0", "preferredStore": "gog"})
+        for wrong in ("custom", "", None, 5, ["gog"]):
+            with self.assertRaises(app.settings.SettingsError):
+                app.change_setting({"name": "preferredStore", "value": wrong})
         for wrong in ("", "1.3", "v1.3.0", "1.3.0\n", 5, None, ["1.3.0"]):
             with self.assertRaises(settings.SettingsError):
                 app.change_setting({"name": "skippedVersion", "value": wrong})

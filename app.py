@@ -34,6 +34,7 @@ import store_steam
 import stores
 import system
 import updates
+import wishlists
 
 VERSION = "1.2.0"  # shown under About and by the exe's properties. A release's tag has to be the same, with a "v" before it
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1062,7 +1063,7 @@ class Handler(BaseHTTPRequestHandler):
                 game_id = change_custom(body)
                 return self.reply(200, {**snapshot(), "id": game_id})
             elif self.path == "/api/wishlist":
-                return self.reply(200, deals.handle(body))
+                return self.reply(200, (wishlists if body.get("action") in ("stores", "bring") else deals).handle(body))
             elif self.path == "/api/giveaways":
                 return self.reply(200, giveaways.handle(body))
             elif self.path == "/api/saves":
@@ -1116,7 +1117,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.reply(404, {"error": "Not found."})
             self.reply(200, snapshot())
-        except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, details.DetailsError, settings.SettingsError, updates.UpdateError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
+        except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, details.DetailsError, settings.SettingsError, updates.UpdateError, wishlists.WishlistError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
             self.reply(400, {"error": str(e)})
         except ConnectionError:
             raise

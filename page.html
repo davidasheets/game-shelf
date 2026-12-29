@@ -27,6 +27,8 @@ nav{background:var(--panel);border-right:1px solid var(--line);padding:16px 12px
 #strip{display:none}#strip:has(~#side[hidden]) #stripFilters{display:none}
 .slim{--wide:56px!important}.slim nav{padding:12px 0;overflow:hidden auto;scrollbar-width:none}.slim #split,.slim #top h1,.slim nav>:not(#top,#strip){display:none}
 .slim #top{flex-direction:column;margin:0}.slim #fold{margin:0;order:-1}.slim #fold svg{transform:scaleX(-1)}
+.gnew{background:var(--accent);color:var(--on-accent);border-radius:9px;padding:1px 7px;font-size:12px;font-weight:600;white-space:nowrap}
+.slim.news #fold{position:relative}.slim.news #fold::after{content:"";position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--panel)}
 .slim #strip{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:12px}
 #strip>*{width:44px;padding:5px 2px;border-radius:6px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line))}
 #strip small{display:block;font-size:11px;color:var(--dim)}#strip progress{display:block;width:34px;height:6px;margin:3px auto 0;accent-color:var(--accent)}
@@ -87,7 +89,7 @@ nav h2{font-size:13px;font-weight:600;color:var(--dim);margin:18px 8px 4px}
 .kinds{border:1px solid var(--accent);border-radius:8px;padding:10px 10px 0;box-shadow:0 -4px 16px #0005;margin-bottom:8px;max-height:min(60vh,460px);overflow:auto}.kinds>div{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}.kinds h3{flex-basis:100%;margin:0;font-size:12.5px;font-weight:600;color:var(--dim)}.kinds .btn{padding:3px 8px;min-height:28px}
 /* Under each other, or side by side when there are at least 400px. */
 #pages{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}#pages .btn{flex:1 1 calc((400px - 100%)*999);display:flex;justify-content:space-between;gap:8px;text-align:left}#pages .btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-#wish,#give{overflow:auto;flex:1;min-height:0;padding:16px 20px 40px}#wish>*,#give>*{max-width:980px}#wish p a,#give p a{color:var(--accent)}
+#wish,#give{overflow:auto;flex:1;min-height:0;padding:16px 20px 40px}#wwide{max-width:1400px}#give>*{max-width:980px}#wish p a,#give p a{color:var(--accent)}
 #give h3{margin:22px 0 8px;font-size:15px}#give h3 small{color:var(--dim);font-weight:400}#give .wgame{padding:9px 0}#give .wacts{flex:0 0 auto;padding:0}#give .wgame.off{opacity:.65}#give details summary{cursor:pointer;margin-top:22px;font-weight:600}
 .wtop{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:12px}.wtop h2{margin:0;flex:1;font-size:18px}
 #wfind{display:flex;gap:8px;margin-bottom:8px}#wfind input{flex:1;min-width:0}
@@ -95,8 +97,16 @@ nav h2{font-size:13px;font-weight:600;color:var(--dim);margin:18px 8px 4px}
 .wline{display:flex;gap:12px;align-items:center;padding:5px 0}.wline>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.wline small,.wgame small{color:var(--dim);font-size:.92em}
 .wgame{border-top:1px solid var(--line);padding:12px 0}.wrow{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
 .wpic{width:120px;height:45px;border-radius:4px;background:var(--line);overflow:hidden;flex:none}.wpic img{width:100%;height:100%;object-fit:cover;display:block}
+.wcols{display:flex;gap:10px;align-items:center;position:sticky;top:-16px;z-index:3;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line)}.wcols+.wgame{border-top:0}
+#wlist .wrow{gap:10px}#wlist .wacts{padding-left:110px}#wlist .wpic{width:100px;height:38px}.cname,#wlist .wname{flex:1 1 120px;min-width:0}.wcols .cname{margin-left:110px}.cusual{flex:0 0 var(--w-usual)}.ccheap{flex:0 0 var(--w-cheap)}.coff{flex:0 0 var(--w-off)}.cshop{flex:0 0 var(--w-shop);overflow-wrap:anywhere}.cpref{flex:0 0 var(--w-pref)}.cfrom{flex:0 0 var(--w-from)}.cchecked{flex:0 0 var(--w-checked)}
+.no-usual .cusual,.no-cheap .ccheap,.no-off .coff,.no-shop .cshop,.no-pref .cpref,.no-from .cfrom,.no-checked .cchecked{display:none}
+#wlist .wwant{flex:none;margin-left:auto}#wlist .wwant small{display:inline;margin:0 0 0 6px}#wlist .wacts{flex-wrap:wrap}#wlist .wacts .drop{margin-left:6px}.wcell small{display:block}
+/* fitWish leaves the pictures out when the columns don't fit. If that isn't enough, the page scrolls sideways like the game list, and only
+   the columns move: everything else stays within --room, the width that can be seen. */
+#wlist.nopic .wpic{display:none}#wlist.nopic .wcols .cname{margin-left:0}#wlist.nopic .wacts{padding-left:0}
+#wwide>:not(#wlist),#wlist .wacts{position:sticky;left:0;max-width:min(100%,var(--room,100%))}#wwide>.wtop{z-index:5}
 .wname{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}.wname b{font-size:15px;font-weight:600}.wname small{display:block}
-.wprice{flex:0 0 125px}.wprice b{font-size:19px;font-weight:600}.wprice small{display:block}
+.wprice b{font-size:19px;font-weight:600}.wprice small{display:block}
 .wwant{flex:0 0 110px}.wwant input{width:84px;min-height:30px;padding:3px 8px;background:var(--panel);border:1px solid var(--line);border-radius:6px}.wwant small{display:block;margin-top:3px}
 .hit{color:var(--accent)!important;font-weight:600}.wacts{display:flex;gap:6px;align-items:center;flex:1 0 100%;padding-left:138px}.wacts .drop{margin-left:auto}.wname .link{margin-left:-6px;font-size:1em}
 main{display:flex;flex-direction:column;min-width:0;min-height:0;container-type:inline-size}
@@ -114,7 +124,9 @@ header{display:grid;gap:10px;padding:12px 20px;border-bottom:1px solid var(--lin
 .icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .icon:disabled svg{animation:turn 1s linear infinite}
 @keyframes turn{to{transform:rotate(1turn)}}
-@media(prefers-reduced-motion:reduce){.icon:disabled svg{animation:none;opacity:.4}}
+.btn[aria-busy=true]::before{content:"";display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-3px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:turn .9s linear infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.icon:disabled svg{animation:none;opacity:.4}.btn[aria-busy=true]::before{border-color:var(--accent);animation:pulse 2s ease-in-out infinite}}
 .search{flex:1 1 220px;position:relative;display:flex}
 .search input{flex:1;min-width:0;padding-right:36px}
 .search input::-webkit-search-cancel-button{display:none}
@@ -172,9 +184,9 @@ header select{color:var(--text);max-width:170px}
 #heads:empty{display:none}
 #heads.rows{display:grid;grid-template-columns:var(--cols);gap:12px;padding:8px 8px 8px 38px;border-bottom:1px solid var(--line)}
 #heads.rows,#list.rows{min-width:var(--min)}
-#heads button{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:3px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
-#heads button:hover{border-color:var(--accent)}
-#heads button.now{border-color:var(--accent);color:var(--accent);font-weight:600}
+#heads button,.wcols button{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:3px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+#heads button:hover,.wcols button:hover{border-color:var(--accent)}
+#heads button.now,.wcols button.now{border-color:var(--accent);color:var(--accent);font-weight:600}
 .over{position:absolute;inset:auto 0 0;padding:26px 8px 7px;background:linear-gradient(#0000,#000c 26px);color:#fff;font-size:12px;line-height:1.35}
 /* Very small covers have no room for text, so the name shows when you point at one. */
 #list.small{gap:8px}
@@ -287,21 +299,20 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
      <h2>Games in several stores</h2>
      <label title="Show a game you own in several stores once"><input type="checkbox" id="combine"> Show once</label>
      <label id="sharedBox"><input type="checkbox" id="shared"> Family-share games</label>
-     <label class="wide" id="preferBox">Install from <select id="prefer"></select></label>
     </div></details>
    </div>
   </div>
  </header>
  <div id="scroll"><div id="errors" role="status"></div><div id="info"></div><div id="jump"></div><div id="heads" role="group" aria-label="Sort by column"></div><div id="list"></div></div>
- <section id="wish" aria-label="Wishlist" hidden>
-  <div class="wtop"><h2>Wishlist</h2><label title="Where the store button on each game goes">Default store <select id="wstore"></select></label><label>Sort <select id="wsort"><option value="hit">Price reached first</option><option value="off">Biggest discount</option><option value="cheap">Cheapest</option><option value="title">Title</option><option value="added">Newest on the list</option></select></label><button class="btn" id="wall">Check all</button></div>
+ <section id="wish" aria-label="Wishlist" hidden><div id="wwide">
+  <div class="wtop"><h2>Wishlist</h2><label>Sort <select id="wsort"><option value="hit">Price reached first</option><option value="near">Closest to my price</option><option value="low">Closest to its lowest ever</option><option value="added">Newest on the list</option><option value="own">Already owned first</option><option value="title">Name</option><option value="usual">Original price</option><option value="cheap">Discount price</option><option value="off">Discount %</option><option value="shop">Lowest store</option><option value="pref">Price at Steam</option><option value="from">Price from</option><option value="checked">Last checked</option></select></label><details class="menu" id="wmenu"><summary class="btn">Columns <span aria-hidden="true">▾</span></summary><div role="group" aria-label="Columns to show"></div></details><button class="btn" id="wbring" title="Add the games on your Steam and GOG wishlists">Bring in from stores</button><button class="btn" id="wall">Check all</button></div>
   <form id="wfind"><input type="search" id="wtext" maxlength="80" placeholder="Add a game: type its title and press Enter" aria-label="Title of a game to add"><button class="btn">Search</button></form>
   <div id="wfound" role="status"></div><div id="wnote" role="status"></div><div id="wlist"></div>
   <p class="wline" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label><input type="checkbox" id="wdaily"> Check prices once a day while Game-Shelf is open</label></p>
-  <p class="meta" style="margin:0">Prices come from <a href="https://www.cheapshark.com/" target="_blank" rel="noopener">CheapShark</a>, in US dollars. It sees the titles you search for and the games you check, never your library. The daily check is off unless you turn it on, because it sends the games on your wishlist each day.</p>
- </section>
+  <p class="meta" style="margin:0">Prices come from <a href="https://www.cheapshark.com/" target="_blank" rel="noopener">CheapShark</a>, in US dollars. It sees the titles you search for and the games you check, never your library. Games from your GOG wishlist show GOG's own price until CheapShark has been asked about them. The daily check is off unless you turn it on, because it sends the games on your wishlist each day.</p>
+ </div></section>
  <section id="give" aria-label="Giveaways" hidden>
-  <div class="wtop"><h2>Giveaways</h2><small id="gwhen" class="meta"></small><label title="Where the store button on each game goes. The wishlist uses the same one.">Default store <select id="gstore"></select></label><button class="btn" id="gcheck">Check now</button></div>
+  <div class="wtop"><h2>Giveaways</h2><small id="gwhen" class="meta"></small><button class="btn" id="gcheck">Check now</button></div>
   <div id="gnote" role="status"></div><div id="glist"></div>
   <p class="wline" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label><input type="checkbox" id="gdaily"> Look for new giveaways each day while Game-Shelf is open</label></p>
   <p class="meta" style="margin:0">From Epic's and Steam's own lists, and <a href="https://www.gamerpower.com/" target="_blank" rel="noopener">GamerPower</a> for GOG and other shops. Nothing about you or your games is sent to them. Claiming happens on the shop's own site, signed in to your account there.</p>
@@ -314,6 +325,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 <dialog id="licenses" aria-labelledby="abtitle"></dialog>
 <dialog id="lookups" aria-labelledby="lutitle"></dialog>
 <dialog id="prefs" aria-labelledby="pftitle" style="width:min(520px,94vw)"></dialog>
+<dialog id="winto" aria-labelledby="wititle" style="width:min(560px,94vw)"></dialog>
 <dialog id="update" aria-labelledby="uptitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="shops" aria-labelledby="stitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="loader" aria-labelledby="ltitle" style="width:min(560px,94vw)"></dialog>
@@ -480,7 +492,7 @@ function clean(raw){
   return {q:text("q"),filters:cleanBoxes(r),
     group:pick("group",GROUPS,""),sort,dir:pick("dir",[1,-1],FIELDS[sort].first),sort2,dir2:pick("dir2",[1,-1],sort2?FIELDS[sort2].first:1),
     view:pick("view",["covers","rows"],"covers"),columns:list("columns",["store","installed","genres","minutes","installSize"]),overlay:list("overlay",[]),
-    time,combine:r.combine===true,shared:r.shared!==false,prefer:pick("prefer",Object.keys(SHOPS),"steam")};
+    time,combine:r.combine===true,shared:r.shared!==false};
 }
 // ---- what's turned off in Manage filters. Each name in ORDER stands for a filter and for the sort, group and column of the same thing.
 let OFF=new Set();
@@ -549,12 +561,14 @@ function keepView(){
 function startView(){
   const last=lib.lastView;
   starting=false;
+  // Up to version 1.2.0 the store to install from was part of the view, and the wishlist had one of its own.
+  const before=last?.settings?.prefer;
+  if(!lib.settings?.preferredStore&&Object.keys(SHOPS).includes(before)&&before!==preferred())setPreferred(before).catch(()=>{});
   if(!last?.settings)return;
   keptView=JSON.stringify(last);  // so anything made valid below is saved again
   S=clean(last.settings);viewName=last.name in lib.views?last.name:"";
   if(!viewName||S.q!==clean(lib.views[viewName]).q)S.q="";
   $("q").value=S.q;query=S.q.trim().toLowerCase();
-  if(!wishStoreChosen())setWishStore(S.prefer);
 }
 function take(data){
   lib=data;favs=new Set(lib.favorites);lib.views??={};lib.hidden??=[];lib.categorySources??={};lib.details??={};lib.switched??=[];lib.missing??=[];catsOf=new Map();
@@ -603,23 +617,32 @@ async function warnSharing(){
 }
 
 // ---- the wishlist: its own page, with prices from CheapShark when a button is pressed (or daily, if that's turned on)
-let wish={games:[],daily:false,due:false},page="games",gamesTop=0,wopen="",wfound=null,wbusy="",wsort="hit",wproblem="",wsaves=Promise.resolve();
-try{if([...$("wsort").options].some(o=>o.value===localStorage.shelfWishSort))wsort=localStorage.shelfWishSort}catch{}
-let wstore=S.prefer in SELLERS?S.prefer:"steam";
-const wishStoreChosen=()=>{try{return localStorage.shelfWishStore in SELLERS}catch{return false}};
-if(wishStoreChosen())wstore=localStorage.shelfWishStore;
-const setWishStore=store=>{$("wstore").value=$("gstore").value=wstore=store};
-for(const s of ["wstore","gstore"]){$(s).innerHTML=Object.entries(SELLERS).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");$(s).value=wstore}
-// The game's page in the default store. CheapShark's link goes to the exact page, and its rules ask for it where there is one.
+let wish={games:[],daily:false,due:false},page="games",gamesTop=0,wopen="",wfound=null,wbusy="",wasked=new Set(),wsort="hit",wdown=false,wproblem="",wsaves=Promise.resolve();
+try{if([...$("wsort").options].some(o=>o.value===localStorage.shelfWishSort))wsort=localStorage.shelfWishSort;wdown=localStorage.shelfWishDown==="1"}catch{}
+// The one store the user prefers, marked under Stores and accounts: to install from when a game is owned in several, and for the store
+// buttons and prices of the wishlist and the giveaways. Those need a shop that sells other games too, so for Battle.net they use Steam.
+const preferred=()=>Object.keys(SHOPS).includes(lib.settings?.preferredStore)?lib.settings.preferredStore:"steam";
+const shopStore=()=>preferred() in SELLERS?preferred():"steam";
+async function setPreferred(store){
+  lib.settings=(await api("settings",{name:"preferredStore",value:store})).settings;
+  picked.clear();buildEntries();render(true);drawWish();drawGive();
+}
+// CheapShark's names for them
+const shopPrice=w=>w.deals.find(d=>d.store==={steam:"Steam",gog:"GOG",epic:"Epic Games Store"}[shopStore()]);
+// The game's page in the preferred store. CheapShark's link goes to the exact page, and its rules ask for it where there is one.
 // Otherwise it's Steam's page by number, or a search for the title.
 function wishPage(w){
-  const d=w.deals.find(d=>d.store==={steam:"Steam",gog:"GOG",epic:"Epic Games Store"}[wstore]);
+  const wstore=shopStore(),d=shopPrice(w);
   if(d)return {url:d.link,how:`${usd(d.price)} at the last check`};
   if(wstore==="steam"&&!w.steam)return {url:"https://store.steampowered.com/search/?term="+encodeURIComponent(w.title),how:"Searches for the title"};
   return {url:dlcPage(wstore,{id:w.steam,name:w.title}),how:wstore==="steam"?"The game's page":"Searches for the title"};
 }
 const usd=n=>n===0?"Free":"$"+n.toFixed(2);
 const wbest=w=>w.deals[0],wreached=w=>w.want!=null&&!!w.deals.length&&wbest(w).price<=w.want;
+// Who gave the price shown, or said there is none, and when.
+const gogsPrice=w=>!!w.gogAt&&(w.deals.length?!wbest(w).link.startsWith("https://www.cheapshark.com/"):!w.ids.length);
+const sourceOf=w=>gogsPrice(w)?"GOG":"CheapShark";
+const priceAt=w=>gogsPrice(w)?w.gogAt:w.checked;
 const woff=w=>w.deals.length&&wbest(w).usual>wbest(w).price?Math.round((1-wbest(w).price/wbest(w).usual)*100):0;
 const ago=t=>{const m=Math.max(0,(Date.now()/1000-t)/60),n=(v,u)=>`${v} ${u}${v===1?"":"s"} ago`;return m<1?"just now":m<60?n(Math.floor(m),"minute"):m<1440?n(Math.floor(m/60),"hour"):n(Math.floor(m/1440),"day")};
 const checkedAt=t=>`${new Date(t*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})} (${ago(t)})`;
@@ -639,44 +662,149 @@ function showPage(to){
   else $("scroll").scrollTop=gamesTop;
 }
 const wstatus=w=>wreached(w)?'<small class="hit">At your price</small>':w.want==null?"<small>No price set</small>":w.deals.length?`<small>${usd(wbest(w).price-w.want)} above</small>`:"<small>Check to compare</small>";
+// The warning about games that needn't be bought any more.
+const unseenOwned=()=>ownedWishes().filter(([w])=>!w.ownSeen); // without those the warning was closed for
+const ownedWishes=()=>wish.games.map(w=>[w,ownedIn(w.title,w.steam)]).filter(([,own])=>own);
+const onLists=w=>w.from?.length?`on your ${listOf(w.from.map(s=>STORES[s]))} wishlist${w.from.length>1?"s":""}`:"";
+const ownedLines=(all,most=5)=>all.slice(0,most).map(([w,own])=>`${w.title} (owned on ${own}${onLists(w)&&", "+onLists(w)})`).concat(all.length>most?[`${(all.length-most).toLocaleString()} more`]:[]);
+function ownedNote(){
+  const all=lib?unseenOwned():[];
+  return all.length?`<p class="warn"><span>You already own ${all.length===1?"a game":all.length.toLocaleString()+" games"} on your wishlist: ${esc(listOf(ownedLines(all,3)))}.</span>${all.length>1&&wsort!=="own"?'<button class="btn" data-wown>Show them first</button>':""}<button class="drop" data-wownx title="Close. It comes back only for other games, or if you add these again." aria-label="Close this warning">×</button></p>`:"";
+}
 function drawWishTop(){
   const hits=wish.games.filter(wreached);
   $("wcount").textContent=(hits.length?"● ":"")+(wish.games.length||"");
   $("pages").children[1].title=hits.length?"A game is at your price":"";
-  $("wnote").innerHTML=(wproblem?`<p class="warn"><span>${esc(wproblem)}</span></p>`:"")+(hits.length?`<p class="warn"><span>${hits.length===1?`${esc(hits[0].title)} is`:`${hits.length} games are`} at or below your price.</span></p>`:"");
+  $("wnote").innerHTML=(wproblem?`<p class="warn"><span>${esc(wproblem)}</span></p>`:"")+(hits.length?`<p class="warn"><span>${hits.length===1?`${esc(hits[0].title)} is`:`${hits.length} games are`} at or below your price.</span></p>`:"")+ownedNote();
 }
 function drawFound(){
   $("wfound").innerHTML=wfound===null?"":wbusy==="search"?'<p class="wbox">Searching…</p>':`<div class="wbox">${wfound.map(g=>{
     const own=ownedIn(g.title,g.steam),on=wish.games.some(w=>w.ids.some(i=>g.ids.includes(i)));
     return `<div class="wline"><span>${esc(g.title)}${own?` <small>You own this on ${esc(own)}</small>`:""}</span><small>${g.cheapest==null?"":"from "+usd(g.cheapest)}</small>${on?"<small>On your list</small>":`<button class="btn" data-wadd="${g.id}">${own?"Add anyway":"Add"}</button>`}</div>`}).join("")||"<p>CheapShark has no game with that title.</p>"}<div class="wline"><span></span><button class="link" data-wclose>Close</button></div></div>`;
 }
+// The columns: [name, what it's sorted by, whether the highest comes first at the first press, width]. Games without a value come after the
+// others, and those without a price at the very end.
+const WCOLS={title:["Name"],usual:["Original price",w=>w.deals.length?wbest(w).usual:null,false,125],cheap:["Discount price",w=>w.deals.length?wbest(w).price:null,false,129],
+  off:["Discount %",w=>w.deals.length?woff(w):null,true,114],shop:["Lowest store",w=>w.deals.length?wbest(w).store:null,false,116],pref:["Price at",w=>shopPrice(w)?.price??null,false,128],
+  from:["Price from",w=>w.deals.length?sourceOf(w):null,false,106],checked:["Last checked",w=>priceAt(w)||null,true,120]};
+for(const [k,c] of Object.entries(WCOLS))if(c[3])$("wlist").style.setProperty("--w-"+k,c[3]+"px");
+// The columns the user turned off, never the name.
+const readSkip=()=>{try{return new Set((localStorage.shelfWishSkip||"").split(",").filter(k=>Object.hasOwn(WCOLS,k)&&WCOLS[k][3]))}catch{return new Set()}};
+let wskip=readSkip();
+function fitWish(){
+  const room=$("wish").clientWidth-40;  // without its padding
+  for(const k in WCOLS)$("wlist").classList.toggle("no-"+k,wskip.has(k));
+  if(room<=0)return;
+  const need=130+Object.entries(WCOLS).reduce((n,[k,c])=>n+(c[3]&&!wskip.has(k)?c[3]+10:0),0);  // the name takes at least 130, or 200 once it scrolls
+  $("wlist").classList.toggle("nopic",room<need+110);
+  $("wwide").style.minWidth=room<need?need+70+"px":"";$("wish").style.setProperty("--room",room+"px");
+}
+new ResizeObserver(fitWish).observe($("wish"));
+function drawColumns(){
+  $("wmenu").querySelector("div").innerHTML=Object.keys(WCOLS).map(k=>`<label><input type="checkbox" value="${k}"${wskip.has(k)?"":" checked"}${k==="title"?" disabled":""}> ${colName(k)}</label>`).join("");
+}
+$("wmenu").addEventListener("toggle",()=>{if($("wmenu").open)drawColumns()});
+$("wmenu").onchange=e=>{
+  wskip[e.target.checked?"delete":"add"](e.target.value);
+  try{localStorage.shelfWishSkip=[...wskip].join(",")}catch{}
+  fitWish();
+};
+// More to sort by, from the menu only: how far the price is above the one set, and above the lowest ever.
+const WMORE={near:w=>w.deals.length&&w.want!=null?wbest(w).price-w.want:null,low:w=>w.deals.length&&w.low?w.low[0]?wbest(w).price/w.low[0]:wbest(w).price?Infinity:1:null};
+function wishOrder(){
+  const name=(a,b)=>collator.compare(a.title,b.title),turn=wdown?-1:1,of=WCOLS[wsort]?.[1]||WMORE[wsort];
+  if(wsort==="title")return (a,b)=>turn*name(a,b);
+  if(of)return (a,b)=>{const x=of(a)??null,y=of(b)??null;return (x===null)-(y===null)||(x===null?!a.deals.length-!b.deals.length:turn*(typeof x==="string"?collator.compare(x,y):x-y))||name(a,b)};
+  const by={added:(a,b)=>b.added-a.added,own:(a,b)=>!!ownedIn(b.title,b.steam)-!!ownedIn(a.title,a.steam)}[wsort]||((a,b)=>wreached(b)-wreached(a));
+  return (a,b)=>by(a,b)||name(a,b);
+}
+const colName=k=>WCOLS[k][0]+(k==="pref"?" "+STORES[shopStore()]:"");
+const wishHead=()=>`<div class="wcols" role="group" aria-label="Sort by">${Object.entries(WCOLS).map(([k,[,,most]])=>{
+  const name=colName(k);
+  const now=wsort===k,way=wdown?-1:1,next=now?-way:most?-1:1;
+  return `<button class="c${k==="title"?"name":k}${now?" now":""}" data-wby="${k}" data-key="by${k}" title="Sort by ${name[0].toLowerCase()+name.slice(1)}, ${wayName(next)}" aria-label="${name}${now?`, sorted ${wayName(way)}`:""}">${name}${now?" "+arrow(way):""}</button>`}).join("")}</div>`;
+function sortWish(by,down=!!WCOLS[by]?.[2]){
+  wsort=by;wdown=down;
+  try{localStorage.shelfWishSort=wsort;localStorage.shelfWishDown=wdown?"1":"0"}catch{}
+  drawWish();
+}
 function drawWish(){
   drawWishTop();
   if(page!=="wish")return;
   drawFound();
-  const cost=w=>w.deals.length?wbest(w).price:Infinity,by={hit:(a,b)=>wreached(b)-wreached(a),off:(a,b)=>woff(b)-woff(a),cheap:(a,b)=>cost(a)===cost(b)?0:cost(a)-cost(b),added:(a,b)=>b.added-a.added,title:()=>0}[wsort]||(()=>0);
+  const order=wishOrder();
   const at=document.activeElement,key=$("wlist").contains(at)?at.dataset.key:null,typed=key?.startsWith("want")?at.value:null;
-  $("wlist").innerHTML=[...wish.games].sort((a,b)=>by(a,b)||collator.compare(a.title,b.title)).map(w=>{
-    const b=wbest(w),shop=wishPage(w),own=ownedIn(w.title,w.steam),open=wopen===w.id&&w.deals.length>0,busy=wbusy==="all"||wbusy===w.id;
+  $("wlist").innerHTML=(wish.games.length?wishHead():"")+([...wish.games].sort(order).map(w=>{
+    const b=wbest(w),shop=wishPage(w),own=ownedIn(w.title,w.steam),open=wopen===w.id&&w.deals.length>0,busy=wbusy===w.id||wbusy==="all"&&wasked.has(w.id);
     return `<div class="wgame"><div class="wrow"><div class="wpic">${w.thumb?`<img alt="" loading="lazy" src="${esc(w.thumb)}">`:""}</div>
-     <div class="wname"><b>${esc(w.title)}</b><small>${w.low?`Lowest ever ${usd(w.low[0])}${w.low[1]?", "+new Date(w.low[1]*1000).toLocaleDateString(undefined,{month:"short",year:"numeric"}):""}`:w.checked?"":"Not checked yet"}</small>${w.checked?`<small>Price checked <span data-checked="${w.checked}">${esc(checkedAt(w.checked))}</span></small>`:""}${own?`<small class="hit">You own this on ${esc(own)}. <button class="link" data-wdrop="${w.id}" data-key="own${w.id}">Take it off the list</button></small>`:""}</div>
-     <div class="wprice">${b?`<b>${usd(b.price)}</b><small>${esc(b.store)}</small>${woff(w)?`<small>${woff(w)}% off ${usd(b.usual)}</small>`:""}`:`<small>${w.checked?"No shop has it now":"No price yet"}</small>`}</div>
-     <div class="wwant"><label>Tell me at $ <input type="number" min="0" step="any" data-want="${w.id}" data-key="want${w.id}" value="${w.want??""}" placeholder="None" aria-label="Tell me when ${esc(w.title)} costs this many dollars or less"></label><span data-wstatus="${w.id}">${wstatus(w)}</span></div>
-     <div class="wacts"><a class="btn" href="${esc(shop.url)}" target="_blank" rel="noopener noreferrer" data-key="shop${w.id}" title="${esc(shop.how)}" aria-label="Open ${esc(w.title)} on ${STORES[wstore]}">Open on ${STORES[wstore]}</a><button class="btn" data-wcheck="${w.id}" data-key="check${w.id}"${wbusy&&wbusy!=="search"?" disabled":""}>${busy?"Checking…":"Check deals"}</button>${b?`<button class="btn" data-wopen="${w.id}" data-key="open${w.id}" aria-expanded="${open}">${open?"Hide stores":"Stores"}</button>`:""}<button class="drop" data-wdrop="${w.id}" data-key="drop${w.id}" title="Remove from wishlist" aria-label="Remove ${esc(w.title)} from the wishlist">×</button></div></div>
-     ${open?`<div class="wbox" style="margin:10px 0 0">${w.deals.map(d=>`<div class="wline"><span>${esc(d.store)}</span><span>${usd(d.price)}</span><a class="btn" href="${esc(d.link)}" target="_blank" rel="noopener noreferrer" aria-label="Open the deal at ${esc(d.store)}">Open deal</a></div>`).join("")}<small>Check which launcher a key works with before you buy.</small></div>`:""}</div>`}).join("")||"<p>Your wishlist is empty. Search for a game above to add it.</p>";
-  $("wall").disabled=!wish.games.length||!!wbusy&&wbusy!=="search";$("wall").textContent=wbusy==="all"?"Checking…":"Check all";
-  $("wsort").value=wsort;$("wdaily").checked=wish.daily;
+     <div class="wname"><b>${esc(w.title)}</b><small>${w.low?`Lowest ever ${usd(w.low[0])}${w.low[1]?", "+new Date(w.low[1]*1000).toLocaleDateString(undefined,{month:"short",year:"numeric"}):""}`:priceAt(w)?"":"Not checked yet"}</small>${w.from?.length?`<small>${esc(onLists(w).replace("on","On"))}</small>`:""}${own?`<small class="hit">You own this on ${esc(own)}. <button class="link" data-wdrop="${w.id}" data-key="own${w.id}">Take it off the list</button></small>`:""}</div>
+     <div class="wcell cusual">${b?.usual!=null?usd(b.usual):"–"}</div>
+     <div class="wcell wprice ccheap">${b?`<b>${usd(b.price)}</b>`:`<small>${!priceAt(w)?"No price yet":w.ids.length?"No shop has it now":w.gogAt?"GOG has no price for it":"Not found at CheapShark"}</small>`}</div>
+     <div class="wcell coff">${woff(w)?woff(w)+"%":"–"}</div>
+     <div class="wcell cshop">${b?esc(b.store):"–"}</div>
+     <div class="wcell cpref">${shopPrice(w)?usd(shopPrice(w).price):"–"}</div>
+     <div class="wcell cfrom">${priceAt(w)?sourceOf(w):"–"}</div>
+     <div class="wcell cchecked">${priceAt(w)?`<small data-checked="${priceAt(w)}">${esc(checkedAt(priceAt(w)))}</small>`:"–"}</div>
+     <div class="wacts"><a class="btn" href="${esc(shop.url)}" target="_blank" rel="noopener noreferrer" data-key="shop${w.id}" title="${esc(shop.how)}" aria-label="Open ${esc(w.title)} on ${STORES[shopStore()]}">Open on ${STORES[shopStore()]}</a><button class="btn" data-wcheck="${w.id}" data-key="check${w.id}"${wbusy&&wbusy!=="search"?" disabled":""}>${busy?"Checking…":"Check deals"}</button>${b?`<button class="btn" data-wopen="${w.id}" data-key="open${w.id}" aria-expanded="${open}">${open?"Hide stores":"Stores"}</button>`:""}<div class="wwant"><label>Tell me at $ <input type="number" min="0" step="any" data-want="${w.id}" data-key="want${w.id}" value="${w.want??""}" placeholder="None" aria-label="Tell me when ${esc(w.title)} costs this many dollars or less"></label><span data-wstatus="${w.id}">${wstatus(w)}</span></div><button class="drop" data-wdrop="${w.id}" data-key="drop${w.id}" title="Remove from wishlist" aria-label="Remove ${esc(w.title)} from the wishlist">×</button></div></div>
+     ${open?`<div class="wbox" style="margin:10px 0 0">${w.deals.map(d=>`<div class="wline"><span>${esc(d.store)}</span><span>${usd(d.price)}</span><a class="btn" href="${esc(d.link)}" target="_blank" rel="noopener noreferrer" aria-label="Open the deal at ${esc(d.store)}">Open deal</a></div>`).join("")}<small>Check which launcher a key works with before you buy.</small></div>`:""}</div>`}).join("")||"<p>Your wishlist is empty. Search for a game above to add it, or bring in your wishlists from Steam and GOG.</p>");
+  $("wall").disabled=!wish.games.length||!!wbusy&&wbusy!=="search";$("wall").textContent=wbusy==="all"?"Checking…":"Check all";$("wall").setAttribute("aria-busy",wbusy==="all");
+  fitWish();$("wsort").querySelector("[value=pref]").textContent=colName("pref");$("wsort").value=wsort;$("wdaily").checked=wish.daily;
   if(key){const e=[...$("wlist").querySelectorAll("[data-key]")].find(e=>e.dataset.key===key);if(e){if(typed!==null)e.value=typed;e.focus({preventScroll:true})}}
 }
-const askWish=body=>api("wishlist",body);
+let askWish=body=>api("wishlist",body);
+// While all are checked, says "Checking…" only on the games CheapShark is being asked about just now. The list itself stays as it is.
+async function showAsked(){
+  const now=await askWish({action:"checking"}).catch(()=>null);
+  if(!now||wbusy!=="all")return;
+  wasked=new Set(now.ids);
+  for(const b of $("wlist").querySelectorAll("[data-wcheck]"))b.textContent=wasked.has(b.dataset.wcheck)?"Checking…":"Check deals";
+}
 async function checkWish(what,body){
   if(wbusy)return;
   wbusy=what;wproblem="";drawWish();
+  const watch=what==="all"?setInterval(showAsked,400):0;
   try{await wsaves;wish=await askWish(body)}
   catch(e){wproblem=e.message;if(body.action==="check")toast(e.message);wish=await askWish({action:"list"}).catch(()=>wish)}
-  finally{wbusy="";drawWish()}
+  finally{clearInterval(watch);wbusy="";wasked.clear();drawWish()}
+  if(wish.left)toast(`${wish.left.toLocaleString()} ${wish.left===1?"game hasn't":"games haven't"} been looked up at CheapShark yet. Press Check all again to go on.`);
   tellWish();
 }
+$("wnote").onclick=e=>{if("wown" in e.target.dataset){sortWish("own");$("wish").scrollTop=0}
+  if("wownx" in e.target.dataset){
+    const seen=unseenOwned().map(([w])=>w);
+    for(const w of seen)w.ownSeen=true;
+    drawWishTop();askWish({action:"own-seen",ids:seen.map(w=>w.id)}).catch(err=>{for(const w of seen)w.ownSeen=false;drawWishTop();toast(err.message)});
+  }
+};
+// ---- the wishlists kept in the stores
+$("wbring").onclick=attempt(async()=>{
+  const {accounts}=await askWish({action:"stores"}),d=$("winto"),known=Object.keys(accounts).filter(s=>accounts[s].known);let busy=false;
+  d.innerHTML=`<h2 id="wititle">Bring in your store wishlists</h2>
+   <p>Adds the games on your Steam and GOG wishlists to this one. Nothing changes in the stores.</p>
+   ${Object.entries(accounts).map(([s,a])=>`<section class="shop"><h3>${STORES[s]}</h3><p>${a.known?a.name?`Account: ${esc(a.name)}`:"Account found":`No account was found on this PC. Open ${STORES[s]} and sign in first.`}</p><p role="status" data-said="${s}"></p></section>`).join("")}
+   <section class="shop"><h3>Epic</h3><p>Epic only shows a wishlist after signing in, which Game-Shelf never does. Add those games by their title.</p></section>
+   <p class="meta">This sends your Steam account number to Steam and your GOG user name to GOG, and to nobody else. It works only while the store lets everyone see your wishlist. GOG's own prices come along. Other prices are looked up later, when you check them.</p>
+   <div data-own role="status"></div>
+   <div class="acts"><button class="btn main" data-go${known.length?"":" disabled"}>Bring in</button><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
+  const go=d.querySelector("[data-go]"),says=(s,t)=>{d.querySelector(`[data-said="${s}"]`).textContent=t};
+  d.onclick=e=>{if(e.target===d||e.target.closest("[data-close]"))d.close()};
+  go.onclick=async()=>{
+    if(busy)return;
+    busy=go.disabled=true;
+    for(const s of known){
+      says(s,"Reading your wishlist…");
+      try{
+        const got=await askWish({action:"bring",store:s}),n=(v,text)=>v?` ${v.toLocaleString()} ${text}`:"";
+        wish=got;drawWish();
+        says(s,`${got.new.length?`Added ${got.new.length.toLocaleString()} ${got.new.length===1?"game":"games"}.`:"Nothing new."}`+n(got.already,"already on the list.")+n(got.leftOut,"left out, because you took them off here.")+n(got.gone,"gone from the store's list, so taken off here too.")+n(got.full,"didn't fit: the list is full."));
+      }catch(e){says(s,e.message)}
+    }
+    const own=unseenOwned();
+    d.querySelector("[data-own]").innerHTML=own.length?`<p class="warn"><span>You already own ${own.length===1?"one of them":own.length.toLocaleString()+" of them"}: ${esc(listOf(ownedLines(own,8)))}.</span></p>`:"";
+    busy=go.disabled=false;go.textContent="Bring in again";
+  };
+  d.showModal();
+});
 // A popup the first time a price is reached. It comes back only after the price has been higher again.
 let telling=false;
 async function tellWish(){
@@ -706,9 +834,13 @@ $("wfound").addEventListener("click",attempt(async e=>{
   if(!id)return;
   wish=await askWish({action:"add",id});drawWish();toast(`Added “${wish.games.find(w=>w.id===id)?.title}”. Press Check deals to see its prices.`);
 }));
-$("wall").onclick=()=>checkWish("all",{action:"check",all:true});
-$("wstore").onchange=$("gstore").onchange=e=>{setWishStore(e.target.value);try{localStorage.shelfWishStore=wstore}catch{}drawWish();drawGive()};
-$("wsort").onchange=e=>{wsort=e.target.value;try{localStorage.shelfWishSort=wsort}catch{}drawWish()};
+$("wall").onclick=()=>{
+  const most=wish.newAtOnce;
+  if(!wbusy&&wish.games.filter(w=>w.steam&&!w.ids.length&&!w.checked).length>most)toast(`Checking ${most} games to limit rate of requests to CheapShark`);
+  return checkWish("all",{action:"check",all:true});
+};
+
+$("wsort").onchange=e=>sortWish(e.target.value);
 $("wdaily").onchange=attempt(async e=>{
   const on=e.target.checked;
   try{wish=await askWish({action:"daily",on})}catch(err){e.target.checked=!on;throw err}
@@ -718,8 +850,9 @@ $("wlist").addEventListener("click",attempt(async e=>{
   const d=e.target.closest("button")?.dataset;
   if(!d)return;
   if(d.wcheck){wopen=d.wcheck;return checkWish(d.wcheck,{action:"check",id:d.wcheck})}
+  if(d.wby)return d.wby===wsort?sortWish(wsort,!wdown):sortWish(d.wby);
   if(d.wopen){wopen=wopen===d.wopen?"":d.wopen;return drawWish()}
-  if(d.wdrop){const w=wish.games.find(w=>w.id===d.wdrop);wish=await askWish({action:"remove",id:d.wdrop});drawWish();toast(`Removed “${w?.title}” from your wishlist.`)}
+  if(d.wdrop){const w=wish.games.find(w=>w.id===d.wdrop);wish=await askWish({action:"remove",id:d.wdrop});drawWish();toast(`Removed “${w?.title}” from your wishlist.${w?.from?.length?` It's still ${onLists(w)}.`:""}`)}
 }));
 // Saves while typing, and redraws only the words next to the box so the typing isn't interrupted.
 const wtyping={};
@@ -751,7 +884,7 @@ const gotIt=g=>STORES[g.store]&&lib.games.some(x=>x.store===g.store&&!x.gone&&!x
 const mainShop=g=>GIVERS.some(([k])=>k===g.store);
 // The game's own page where that's known: the giveaway's link, or Steam's number from it or from the library. Otherwise a search.
 function givePage(g){
-  if(g.store===wstore&&/^https:\/\/store\.(epicgames|steampowered)\.com\/(en-US\/(p|bundles)|app)\//.test(g.link))return {url:g.link,how:"The game's page"};
+  if(g.store===shopStore()&&/^https:\/\/store\.(epicgames|steampowered)\.com\/(en-US\/(p|bundles)|app)\//.test(g.link))return {url:g.link,how:"The game's page"};
   const mine=lib.games.find(x=>x.store==="steam"&&x.key===sameKey(g.title));
   return wishPage({title:g.title,steam:g.steam||(mine?mine.id.slice(6):""),deals:[]});
 }
@@ -761,16 +894,19 @@ function giveEnds(g){
   if(g.ends){const h=(g.ends-Date.now()/1000)/3600;return `${h<48?`<span class="hit">${h<1?"Less than an hour":h<1.5?"1 hour":Math.round(h)+" hours"} left</span>, until `:"Until "}${day(g.ends*1000,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}`}
   return g.endDay?"Until "+day(g.endDay+"T12:00",{weekday:"short",month:"short",day:"numeric"}):"No end date given";
 }
+const toClaim=()=>{const hid=new Set(give.hidden);return give.games.filter(g=>(!g.ends||g.ends>Date.now()/1000)&&mainShop(g)&&!soon(g)&&!hid.has(g.id)&&!gotIt(g))};
+const newGive=()=>toClaim().filter(g=>!give.seen.includes(g.id)); // those that came since the page was last open
 function drawGive(){
-  const live=give.games.filter(g=>!g.ends||g.ends>Date.now()/1000),hid=new Set(give.hidden),claim=live.filter(g=>mainShop(g)&&!soon(g)&&!hid.has(g.id)&&!gotIt(g));
-  $("gcount").textContent=(page!=="give"&&claim.some(g=>!give.seen.includes(g.id))?"● ":"")+(claim.length||"");
+  const live=give.games.filter(g=>!g.ends||g.ends>Date.now()/1000),hid=new Set(give.hidden),claim=toClaim(),news=page==="give"?0:newGive().length;
+  $("gcount").innerHTML=(news?`<span class="gnew">${news} new</span> `:"")+(claim.length||"");
+  document.body.classList.toggle("news",news>0);foldSays();
   $("pages").children[2].title=claim.length?`${claim.length} to claim from Epic, Steam, GOG or Luna`:"";
   if(page!=="give")return;
   const row=g=>{
     const off=hid.has(g.id),got=gotIt(g),shop=givePage(g),own=got?"":ownedIn(g.title,g.steam);
     return `<div class="wgame${off||got?" off":""}"><div class="wrow"><div class="wpic">${g.image?`<img alt="" loading="lazy" src="${esc(g.image)}">`:""}</div>
      <div class="wname"><b>${esc(g.title)}</b>${gfresh.has(g.id)&&!got&&!off?' <small class="hit" style="display:inline">New</small>':""}<small>${giveEnds(g)}</small><small>${[mainShop(g)?"":esc(g.store),g.worth?"Usually "+esc(g.worth):""].filter(Boolean).join(" · ")}</small>${got?`<small class="hit">Already in your ${STORES[g.store]} library</small>`:own?`<small class="hit">You own this on ${esc(own)}</small>`:""}${claiming.has(g.id)&&!got?`<small>Claimed it? It shows here once the ${STORES[g.store]} launcher has noticed. <button class="link" data-gopen="${g.store}" data-key="open${esc(g.id)}">Open ${STORES[g.store]}</button> to speed that up.</small>`:""}</div>
-     <div class="wacts">${soon(g)||got?"":`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" data-claim="${esc(g.id)}" data-key="claim${esc(g.id)}" aria-label="Claim ${esc(g.title)}">Claim</a>`}${soon(g)?"":`<a class="btn" href="${esc(shop.url)}" target="_blank" rel="noopener noreferrer" data-key="shop${esc(g.id)}" title="${esc(shop.how)}" aria-label="Open ${esc(g.title)} on ${STORES[wstore]}">Open on ${STORES[wstore]}</a>`}${soon(g)?"":`<button class="btn" data-ghide="${esc(g.id)}" data-on="${off?"":1}" data-key="hide${esc(g.id)}" aria-label="${off?"Show":"Hide"} ${esc(g.title)}">${off?"Unhide":"Hide"}</button>`}</div></div></div>`};
+     <div class="wacts">${soon(g)||got?"":`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" data-claim="${esc(g.id)}" data-key="claim${esc(g.id)}" aria-label="Claim ${esc(g.title)}">Claim</a>`}${soon(g)?"":`<a class="btn" href="${esc(shop.url)}" target="_blank" rel="noopener noreferrer" data-key="shop${esc(g.id)}" title="${esc(shop.how)}" aria-label="Open ${esc(g.title)} on ${STORES[shopStore()]}">Open on ${STORES[shopStore()]}</a>`}${soon(g)?"":`<button class="btn" data-ghide="${esc(g.id)}" data-on="${off?"":1}" data-key="hide${esc(g.id)}" aria-label="${off?"Show":"Hide"} ${esc(g.title)}">${off?"Unhide":"Hide"}</button>`}</div></div></div>`};
   const end=g=>g.ends||(g.endDay?Date.parse(g.endDay)/1000+86400:Infinity),rank=g=>gotIt(g)?2:soon(g)?1:0,order=(a,b)=>rank(a)-rank(b)||(end(a)===end(b)?0:end(a)-end(b))||collator.compare(a.title,b.title);
   const seen=live.filter(g=>gshow||!hid.has(g.id)).sort(order),none=give.checked?"Nothing free here right now.":gbusy?"Looking…":"Not checked yet.";
   gother=$("gother")?.open??gother;
@@ -794,8 +930,13 @@ async function seenGive(){
 }
 async function checkGive(action){
   if(gbusy)return;
+  const before=new Set(give.games.map(g=>g.id));
   gbusy=true;drawGive();
-  try{give=await askGive({action})}catch(e){if(action==="check")toast(e.message)}finally{gbusy=false;drawGive()}
+  try{
+    give=await askGive({action});
+    const news=newGive().filter(g=>!before.has(g.id)).map(g=>g.title);
+    if(news.length&&page!=="give")toast(`${news.length===1?"New giveaway":`${news.length} new giveaways`} to claim: ${listOf(news.length>3?[...news.slice(0,3),`${news.length-3} more`]:news)}.`);
+  }catch(e){if(action==="check")toast(e.message)}finally{gbusy=false;drawGive()}
   if(page==="give"&&!$("give").hidden&&give.games.some(g=>!give.seen.includes(g.id)))seenGive();
 }
 $("gcheck").onclick=()=>checkGive("check");
@@ -893,7 +1034,7 @@ function noted(all){
 }
 const note=async(ids,change)=>take(await api("details",{ids:[...new Set(ids.flatMap(id=>(copies.get(id)||[{id}]).map(c=>c.id)))],...change}));
 function buildEntries(){
-  const order=[S.prefer,...Object.keys(STORES).filter(s=>s!==S.prefer)],sets=matchCopies();
+  const first=preferred(),order=[first,...Object.keys(STORES).filter(s=>s!==first)],sets=matchCopies();
   entries=(S.combine?sets.flatMap(set=>splitInstalled(set,order)):listed().map(g=>[g])).map(set=>{
     const all=[...set].sort((a,b)=>a.gone-b.gone||!!a.sharedBy-!!b.sharedBy||order.indexOf(a.store)-order.indexOf(b.store)),g=all[0],here=all.filter(c=>c.installed);
     const first=k=>all.map(c=>c[k]).find(Boolean)||null,most=k=>Math.max(...all.map(c=>c[k]||0))||null,every=f=>[...new Set(all.flatMap(f))];
@@ -1032,13 +1173,13 @@ function renderTools(){
   $("group").innerHTML=ALL_GROUPS;
   for(const o of [...$("group").options])if(OFF.has(optionOfGroup(o.value)))o.remove();
   for(const part of $("group").querySelectorAll("optgroup"))if(!part.children.length)part.remove();
-  for(const k of["group","sort","sort2","time","prefer"])$(k).value=S[k];
+  for(const k of["group","sort","sort2","time"])$(k).value=S[k];
   for(const [b,d,off] of[["dir",S.dir,false],["dir2",S.dir2,!S.sort2]]){$(b).textContent=arrow(d);$(b).disabled=off;$(b).title=`Sorted ${wayName(d)}. Click to reverse.`;$(b).setAttribute("aria-label",`${b==="dir"?"Sort":"Second sort"} ${wayName(d)}, click to reverse`)}
   const key=S.view==="rows"?"columns":"overlay";
   $("menuName").textContent=S.view==="rows"?"Columns":"Text on covers";
   for(const box of $("fields").querySelectorAll("input")){box.checked=S[key].includes(box.value);box.parentElement.hidden=OFF.has(optionOf(box.value))}
   for(const part of $("fields").children)part.hidden=!part.querySelector("label:not([hidden])")&&!(part.contains($("time"))&&TIMES.some(k=>!OFF.has(k)));
-  $("combine").checked=S.combine;$("shared").checked=S.shared;$("sharedBox").hidden=!lib.sharingProblem&&!lib.games.some(g=>g.sharedBy);$("sharedBox").title=lib.sharingProblem?"Steam's license file can't be read, so newly shared games may show as your own":"Games that are only in your library because someone in your Steam family shares them";$("preferBox").hidden=!S.combine;
+  $("combine").checked=S.combine;$("shared").checked=S.shared;$("sharedBox").hidden=!lib.sharingProblem&&!lib.games.some(g=>g.sharedBy);$("sharedBox").title=lib.sharingProblem?"Steam's license file can't be read, so newly shared games may show as your own":"Games that are only in your library because someone in your Steam family shares them";
 }
 function render(keep){
   keepView();
@@ -1529,7 +1670,7 @@ $("fields").onchange=e=>{
   e.target.checked?on.add(e.target.value):on.delete(e.target.value);
   S[key]=PICKABLE.filter(f=>on.has(f));render(true);
 };
-const MENUS=[$("menu"),$("gear")];
+const MENUS=[$("menu"),$("gear"),$("wmenu")];
 function fitMenu(){  // keep all of View options reachable in a small window
   const box=$("menu").querySelector("div");
   if($("menu").open)box.style.maxHeight=Math.max(140,innerHeight-$("menu").getBoundingClientRect().bottom-16)+"px";
@@ -1537,11 +1678,11 @@ function fitMenu(){  // keep all of View options reachable in a small window
 $("menu").addEventListener("toggle",fitMenu);addEventListener("resize",fitMenu);
 document.addEventListener("click",e=>{for(const m of MENUS)if(!m.contains(e.target)||e.target.closest("#gear button"))m.open=false});
 for(const m of MENUS)m.addEventListener("keydown",e=>{if(e.key==="Escape"){m.open=false;m.querySelector("summary").focus()}});
-$("prefer").innerHTML=Object.entries(SHOPS).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+
 $("time").onchange=e=>{S=allowed(clean({...S,time:e.target.value}));buildEntries();render(true)};
 $("shared").onchange=e=>{S.shared=e.target.checked;picked.clear();buildEntries();render()};
 $("combine").onchange=e=>{S.combine=e.target.checked;picked.clear();buildEntries();render()};
-$("prefer").onchange=e=>{S.prefer=e.target.value;picked.clear();buildEntries();render(true)};
+
 let typing;$("q").oninput=e=>{clearTimeout(typing);typing=setTimeout(()=>{S.q=e.target.value;query=S.q.trim().toLowerCase();render()},150)};
 $("clear").onclick=()=>{clearTimeout(typing);$("q").value=S.q=query="";render();$("q").focus()};
 $("views").onclick=e=>{const v=e.target.dataset.view;if(v&&v!==S.view){S.view=v;render()}};
@@ -1742,9 +1883,13 @@ addEventListener("resize",tellSide);showSide();
 const isSlim=()=>document.body.classList.contains("slim");
 function showFold(on){
   document.body.classList.toggle("slim",on);
-  $("fold").title=(on?"Show the left panel":"Hide the left panel")+" (Ctrl+B)";
-  $("fold").setAttribute("aria-label",on?"Show the left panel":"Hide the left panel");$("fold").setAttribute("aria-expanded",!on);
+  $("fold").setAttribute("aria-expanded",!on);foldSays();
   tellSide();
+}
+// While folded away, its button has a dot when there are new giveaways, and says so.
+function foldSays(){
+  const n=isSlim()&&document.body.classList.contains("news")?newGive().length:0,text=(isSlim()?"Show the left panel":"Hide the left panel")+(n?`. ${n} new ${n===1?"giveaway":"giveaways"}`:"");
+  $("fold").title=text+" (Ctrl+B)";$("fold").setAttribute("aria-label",text);
 }
 function setFold(on){
   const hold=holdPlace();
@@ -1761,21 +1906,24 @@ showFold((()=>{try{return localStorage.shelfFold==="1"}catch{return false}})());
 // ---- stores and accounts
 async function drawShops(note=""){
   const d=$("shops"),found=await api("stores",{});
-  d.innerHTML=`<h2 id="stitle">Stores and accounts</h2><p class="meta" style="margin:0 0 12px">Game-Shelf has no sign-in of its own. It reads what each launcher saves on this PC, so sign in or switch accounts there, let your library load, then press Refresh here.</p>`
+  d.innerHTML=`<h2 id="stitle">Stores and accounts</h2><p class="meta" style="margin:0 0 12px">Game-Shelf has no sign-in of its own. It reads what each launcher saves on this PC, so sign in or switch accounts there, let your library load, then press Refresh here.</p>
+   <p class="meta" style="margin:0 0 12px">Your preferred store is where Install goes when you own a game in several stores. The wishlist and the giveaways open games there too, and the wishlist shows its price.${preferred() in SELLERS?"":` ${STORES[preferred()]} only sells its own games, so for those two ${STORES[shopStore()]} is used.`}</p>`
    +Object.entries(SHOPS).map(([k,name])=>{
     const s=found[k],mine=lib.games.filter(g=>g.store===k),gone=mine.filter(g=>g.gone).length,drop=s.folder?gone:mine.length;
-    return `<section class="shop"><h3>${name}</h3>
+    const best=k===preferred();
+    return `<section class="shop"><h3>${name}${best?' <small class="hit">Preferred</small>':""}</h3>
      <p>${s.folder?`${s.account?esc(s.account):"No account found"} · ${(mine.length-gone).toLocaleString()} games${gone?`, ${gone.toLocaleString()} not available`:""}`:"Not found on this PC"+(mine.length?` · ${mine.length.toLocaleString()} ${mine.length===1?"game":"games"} from its last known list`:"")}</p>
      <p class="meta">${esc(s.folder||s.chosen||"")}${s.chosen?" (chosen by you)":""}</p>
-     <div class="acts" style="margin-top:8px"><button class="btn" data-open="${k}">Open ${name}</button><button class="btn" data-folder="${k}">Choose folder</button>${s.chosen?`<button class="btn" data-auto="${k}">Find it automatically</button>`:""}${drop?`<button class="btn" data-clear="${k}">Remove ${s.folder?drop.toLocaleString()+" not available":drop===1?"its game":`its ${drop.toLocaleString()} games`}</button>`:""}</div></section>`}).join("")
+     <div class="acts" style="margin-top:8px"><button class="btn" data-open="${k}">Open ${name}</button>${best?"":`<button class="btn" data-prefer="${k}" aria-label="Mark ${name} preferred">Mark preferred</button>`}<button class="btn" data-folder="${k}">Choose folder</button>${s.chosen?`<button class="btn" data-auto="${k}">Find it automatically</button>`:""}${drop?`<button class="btn" data-clear="${k}">Remove ${s.folder?drop.toLocaleString()+" not available":drop===1?"its game":`its ${drop.toLocaleString()} games`}</button>`:""}</div></section>`}).join("")
    +`<p class="wrong" role="status">${esc(note)}</p><div class="acts"><button class="btn main" data-again>Refresh</button><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
 }
 const openShops=attempt(async()=>{await drawShops();if(!$("shops").open)$("shops").showModal()});
 $("accounts").onclick=openShops;
 $("shops").addEventListener("click",attempt(async e=>{
-  const d=$("shops"),b=e.target,{open,folder,auto,clear}=b.dataset;
+  const d=$("shops"),b=e.target,{open,folder,auto,clear,prefer}=b.dataset;
   if(b===d||"close" in b.dataset)return d.close();
   if(open){await api("store",{store:open,action:"open"});return}
+  if(prefer){await setPreferred(prefer);await drawShops();return void d.querySelector(`[data-folder="${prefer}"]`).focus()}
   if(clear){const ids=lib.games.filter(g=>g.store===clear&&(g.gone||lib.missing.includes(clear))).map(g=>g.id);if(await forget(ids,`${ids.length.toLocaleString()} ${STORES[clear]} ${ids.length===1?"game":"games"}`))await drawShops();return}
   const pickFolder=async store=>{
     return ask({title:`Where is ${STORES[store]}?`,text:ABOUT[store].folderHelp,ok:"Use this folder",value:"",long:true});

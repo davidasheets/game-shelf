@@ -41,13 +41,13 @@ GOOD = {
     "loaders.json": {"gog:1": {"path": "C:\\x.exe", "args": ""}},
     "my-details.json": {"gog:1": {"score": 5}},
     "save-locations.json": {"checked": 1.5, "etag": "x", "games": {"Moon": {"ids": ["gog:1"], "also": [], "files": {}}}},
-    "settings.json": {"messages": "10", "skippedVersion": "1.3.0"},
+    "settings.json": {"messages": "10", "skippedVersion": "1.3.0", "preferredStore": "gog"},
     "steam-reviews.json": {"checked": 1, "games": {"gog:1": {"app": 4, "name": "Moon", "percent": 80, "level": 8, "count": 9}}, "none": ["steam:2"]},
     "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True},
     "turned-off.json": {"options": ["store"]},
     "views.json": {"All": {"q": ""}},
-    "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}]}],
-                      "settings": {"daily": False, "lastDay": "", "stores": {"1": "Steam"}, "storesAt": 1.5, "waitUntil": 0}},
+    "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "from": ["steam"], "gog": "3", "gogAt": 7, "low": [1.5, 1700000000], "ownSeen": True, "usual": 9, "page": "https://www.gog.com/game/star", "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}]}],
+                      "settings": {"daily": False, "lastDay": "", "stores": {"1": "Steam"}, "storesAt": 1.5, "waitUntil": 0, "dropped": ["gog:4"]}},
 }
 BROKEN = {"empty": b"", "cut off": b'{"version": 1, "data": {"a": ', "zeros": b"\0" * 99, "not UTF-8": b'{"a": "\xff\xfe"}', "too deep": b"[" * 200_000,
           "two in one": b"{}{}", "a comma too many": b'{"version": 1, "data": {},}', "a list": b"[]", "null": b"null", "a number": b"5", "a text": b'"x"'}

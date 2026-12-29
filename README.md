@@ -9,7 +9,7 @@ See all your Steam, GOG, Epic and Battle.net games in one place, and install, pl
 - **Organize them** with favorites and your own categories, starting from your Steam collections and GOG tags. Note how far you got and your own score, and hide games you don't want to see.
 - **Find something to play** by features such as co-op or controller support, by tags, or by age rating.
 - **Add other games** that aren't from these stores.
-- **Keep a wishlist** with the price you want to pay, and check it for deals.
+- **Keep a wishlist** with the price you want to pay, and check it for deals. Bring in your Steam and GOG wishlists, and see which games you already own elsewhere.
 - **See giveaways**: games you can claim for free right now.
 
 ## Get started

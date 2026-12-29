@@ -1,5 +1,6 @@
 """What the user can choose in the Settings window. Kept in data/settings.json, which only has what differs from the usual."""
 
+import stores
 import updates
 
 # {name: its texts, and its choices as [how it's saved, what it's called]}. The first choice is the usual one.
@@ -23,6 +24,7 @@ SETTINGS = {
         "about": "Asks GitHub for the latest version, and sends nothing about you or your games. You're always asked before anything is downloaded.",
         "choices": [["start", "When Game-Shelf starts"], ["asked", "Only with Check for updates in this menu"]]},
 }
+PREFERRED = "preferredStore"  # kept with them: the store marked under Stores and accounts, such as gog
 SKIPPED = "skippedVersion"  # kept with them: the new version the user doesn't want to be asked about, such as 1.3.0
 
 
@@ -33,6 +35,8 @@ class SettingsError(Exception):
 def offered(name, value):
     if name == SKIPPED:
         return updates.numbers(value) is not None
+    if name == PREFERRED:
+        return isinstance(value, str) and value in stores.LABELS
     return isinstance(name, str) and name in SETTINGS and value in [v for v, _ in SETTINGS[name]["choices"]]
 
 

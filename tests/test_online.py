@@ -27,7 +27,7 @@ class Wishlist(Case):
         super().setUp()
         self.replace(deals, "wishes", [])
         self.replace(deals, "offered", {})
-        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0})
+        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": []})
         self.replace(deals, "last_request", 0.0)
         self.answers, self.asked = {"7": {"deals": [offer("1", "5.00"), offer("2", "4.00")], "cheapestPriceEver": {"price": "2.50", "date": 100}}}, []
         self.replace(deals, "fetch", self.fetch)
@@ -84,7 +84,10 @@ class Wishlist(Case):
 
     def test_it_survives_a_restart(self):
         self.add()
+        deals.handle({"action": "want", "id": "7", "want": 3})
+        deals.handle({"action": "check", "id": "7"})
         before = [dict(w) for w in deals.wishes]
+        self.assertEqual((before[0]["low"], before[0]["want"]), ([2.5, 100], 3))
         deals.wishes.clear()
         deals.load()
         self.assertEqual(deals.wishes, before)
@@ -95,7 +98,7 @@ class CheapShark(Case):
 
     def setUp(self):
         super().setUp()
-        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0})
+        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": []})
         self.replace(deals, "last_request", -100.0)
 
     def test_it_waits_when_told_to(self):
