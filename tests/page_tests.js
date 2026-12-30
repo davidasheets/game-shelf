@@ -411,6 +411,16 @@ test("Luna's section says when you last looked there, and only there",async()=>{
   }finally{removeEventListener("click",stay);window.fetch=real;[give,gfresh]=was;showPage("games");drawGive()}
 });
 
+test("A giveaway's picture opens the page where it's free",()=>{
+  const was=[give,gfresh],g=(id,store,more={})=>({id,store,title:"Gift "+id,link:"https://free.example/"+id,image:"",worth:"",steam:"",starts:null,ends:null,endDay:"",...more});
+  try{
+    give={games:[g("p1","epic"),g("p2","epic",{starts:Date.now()/1000+9e4}),g("p3","itch.io")],hidden:[],seen:["p1","p3"],lunaAt:0,daily:false,due:false,checked:1,problems:[]};page="give";drawGive();
+    same([...$("glist").querySelectorAll("a.wpic")].map(a=>[a.href,a.target,a.rel,a.title,a.dataset.claim]),[
+      ["https://free.example/p1","_blank","noopener noreferrer","Open where it's free, on Epic","p1"],["https://free.example/p2","_blank","noopener noreferrer","Open where it's free, on Epic",undefined],
+      ["https://free.example/p3","_blank","noopener noreferrer","Open where it's free","p3"]],"Pictures");
+  }finally{[give,gfresh]=was;page="games";drawGive()}
+});
+
 test("An upcoming giveaway says when it starts, and is new once it has",async()=>{
   const real=window.fetch,was=[give,gfresh],now=Date.now()/1000;
   const g=(id,more={})=>({id,store:"epic",title:"Gift "+id,link:"https://store.epicgames.com/x",image:"",worth:"",steam:"",starts:null,ends:now+9e5,endDay:"",...more});
