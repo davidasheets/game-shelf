@@ -354,15 +354,18 @@ test("One preferred store, marked under Stores and accounts, counts everywhere",
     if(url!=="/api/settings")return realApi(url,o);
     const b=JSON.parse(o.body);sent.push([b.name,b.value]);return new Response(JSON.stringify({settings:{...lib.settings,[b.name]:b.value}}));
   };
-  const marks=()=>[...$("shops").querySelectorAll("section h3")].map(h=>h.textContent).filter(t=>t.endsWith(" Preferred"));
+  const marks=()=>[...$("shops").querySelectorAll('[data-prefer][aria-pressed="true"]')].map(b=>STORES[b.dataset.prefer]+" "+b.textContent);
+  const places=()=>[...$("shops").querySelectorAll("button,p")].map(b=>{const r=b.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round).join()}).join(" ");
   try{
     lib.settings={};wish={games:[w],daily:false,due:false};showPage("wish");
-    await openShops();same([marks(),$("shops").querySelectorAll("[data-prefer]").length],[["Steam Preferred"],3],"Steam at first");
+    await openShops();same([marks(),$("shops").querySelectorAll("[data-prefer]").length],[["Steam Preferred"],4],"Steam at first");
+    const at=places(),b=s=>$("shops").querySelector(`[data-prefer="${s}"]`);b("steam").click();await new Promise(r=>setTimeout(r,50));same(sent,[],"Pressing the one that's marked does nothing");
     $("shops").querySelector('[data-prefer="epic"]').click();await patient(()=>marks()[0]==="Epic Preferred");
     same([sent,marks(),preferred(),shopStore()],[[["preferredStore","epic"]],["Epic Preferred"],"epic","epic"],"Marked");
+    same([places()===at,document.activeElement===b("epic"),getComputedStyle(b("epic")).backgroundColor!==getComputedStyle(b("steam")).backgroundColor],[true,true,true],"Nothing moves, and its button is green");
     same([$("wlist").querySelector('[data-key="shop1"]').textContent,$("wlist").querySelector(".wgame .cpref").textContent],["Open on Epic","$4.00"],"On the wishlist");
     $("shops").querySelector('[data-prefer="battlenet"]').click();await patient(()=>marks()[0]==="Battle.net Preferred");
-    same([shopStore(),$("shops").textContent.includes("Steam is used")],["steam",true],"Battle.net sells nothing else");
+    same([shopStore(),$("shops").textContent.includes("Steam is used"),places()===at],["steam",true,true],"Battle.net sells nothing else");
     sent.length=0;const start=[lib.lastView,S,viewName,keptView];lib.settings={};lib.lastView={name:"",settings:{...S,prefer:"gog"}};startView();await patient(()=>preferred()==="gog");
     same(sent,[["preferredStore","gog"]],"Taken over from an earlier version");
     sent.length=0;lib.settings={preferredStore:"epic"};startView();await new Promise(r=>setTimeout(r,50));
