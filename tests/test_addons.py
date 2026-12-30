@@ -34,6 +34,7 @@ class Dlc(AppCase):
         super().setUp()
         self.replace(addons, "table", {"steam": {}, "gog": {}})
         self.replace(addons, "whole", set())
+        self.replace(addons, "daily", {"on": False, "checked": 0, "tried": 0})
         self.replace(addons, "state", {"done": 0, "total": 0, "message": "", "error": ""})
         app.games["steam:1"]["dlc"] = store_common.dlc_list({11: "Mine"}, [11, 12, 13, 14])
         app.games["gog:3"]["dlc"] = store_common.dlc_list({}, ["gog_31", "gog_32", "gog_33"])
@@ -157,8 +158,8 @@ class Dlc(AppCase):
         for wrong, said in ((reviews.LookupFailed("Steam couldn't be reached."), "Steam couldn't be reached."), ([5], "Steam's answer wasn't understood."),
                             ([{"appid": 12, "visible": True, "best_purchase_option": {"final_price_in_cents": "x"}}], "Steam's answer wasn't understood.")):
             with self.subTest(wrong=wrong):
-                addons.table.update(steam={"12": {"checked": 1, "name": "Zebra", "sold": True, "page": "", "price": [1, 1], "priced": 5, "new": 0, "hidden": False}},
-                                    gog={"31": {"checked": 1, "name": "Moon", "sold": True, "page": "", "price": None, "priced": 0, "new": 0, "hidden": False}})
+                addons.table.update(steam={"12": {"checked": 1, "name": "Zebra", "sold": True, "page": "", "price": [1, 1], "priced": 5, "new": 0, "hidden": False, "unseen": False}},
+                                    gog={"31": {"checked": 1, "name": "Moon", "sold": True, "page": "", "price": None, "priced": 0, "new": 0, "hidden": False, "unseen": False}})
                 self.steam = wrong
                 answer = addons.update_prices(["steam:12", "gog:31"])
                 self.assertEqual((list(answer["prices"]), answer["prices"]["gog:31"]["price"], answer["problem"]), (["gog:31"], [5, 5], said))
@@ -192,6 +193,37 @@ class Dlc(AppCase):
         addons.update_prices(["steam:15"])
         self.assertEqual(self.news(), set())  # hidden for good
 
+    def test_what_isnt_for_sale_can_be_ignored(self):
+        app.games["steam:1"]["dlc"] = store_common.dlc_list({11: "Mine"}, [11, 12, 14])
+        app.games["gog:3"]["dlc"] = store_common.dlc_list({}, [31, 32])
+        numbers = lambda: {i: (len(d["owned"]), d["total"], len(d["unowned"]), d["unsold"], d["unasked"]) for i, d in self.shown().items() if i in ("steam:1", "gog:3")}
+        self.replace(app, "chosen", {"unsoldDlc": "ignore"})
+        self.assertEqual(numbers(), {"steam:1": (1, 3, 0, 0, 2), "gog:3": (0, 2, 0, 0, 2)})  # not looked up yet, so nothing is known
+        off = {"checked": 1, "name": "", "sold": False, "page": "", "price": None, "priced": 1, "new": 0, "hidden": False, "unseen": False}
+        addons.table["steam"] = {"12": {**off, "name": "Zebra", "sold": True}, "14": off}
+        addons.table["gog"] = {"31": off, "32": {**off, "name": "Gone"}}
+        self.assertEqual(numbers(), {"steam:1": (1, 2, 1, 0, 0)})  # as if GOG listed none
+        for back in ({"unsoldDlc": "show"}, {}):
+            app.chosen = back
+            self.assertEqual(numbers(), {"steam:1": (1, 3, 1, 1, 0), "gog:3": (0, 2, 0, 2, 0)})
+
+    def test_what_became_free_is_unseen_until_the_page_was_open(self):
+        self.look_up()
+        unseen = lambda: self.shown()["gog:3"]["unowned"][0].get("unseen", False)
+        self.assertFalse(unseen())
+        for price, what, wanted in (((0, 5), None, True), ((0, 5), "opened", False), ((0, 0), None, False), ((3, 3), None, False), ((0, 5), None, True),
+                                    ((3, 3), None, False), ((0, 0), None, True), ((0, 0), "seen", False), ((3, 3), None, False), ((0, 5), "hide", False), ((0, 5), "show", False)):
+            with self.subTest(price=price, what=what):
+                self.prices = {"31": price}
+                self.assertEqual(self.shown()["gog:3"]["unowned"][0]["id"], "31")
+                sent = addons.update_prices(["gog:31"])["prices"]["gog:31"]
+                if what:
+                    addons.mark(["gog:31"], what)
+                else:
+                    self.assertEqual(sent["unseen"], wanted)
+                addons.load()
+                self.assertEqual(unseen(), wanted)
+
     def test_hiding_lasts_until_it_costs_money(self):
         self.look_up()
         hidden = lambda: [d.get("hidden", False) for d in self.shown()["gog:3"]["unowned"]]
@@ -220,6 +252,48 @@ class Dlc(AppCase):
         self.prices = {"31": (0, 0)}
         addons.update_prices(["gog:31"])
         self.assertEqual(self.news(), set())
+
+    def day(self, **body):
+        return addons.handle_daily(body, app.listed_games)
+
+    def test_the_daily_check_is_off_until_turned_on(self):
+        self.assertEqual((self.day(), self.day(action="check"), self.asked), ({"on": False, "due": False}, {"on": False, "due": False}, []))
+        self.assertEqual(self.day(action="turn", on="yes"), {"on": False, "due": False})
+        self.assertEqual(self.day(action="turn", on=True), {"on": True, "due": True})
+        addons.daily.update(on=False)
+        addons.load()
+        self.assertTrue(addons.daily["on"])  # kept
+
+    def test_the_daily_check_updates_prices_and_finds_new_dlc_once_a_day(self):
+        self.look_up()
+        self.day(action="turn", on=True)
+        app.games["steam:1"]["dlc"] = store_common.dlc_list({11: "Mine"}, [11, 12, 13, 14, 15])
+        self.steam.append({"appid": 15, "visible": True, "name": "Fresh", "is_free": True})
+        for f in addons.table["steam"].values():
+            f["priced"] -= 86400
+        self.asked.clear()
+        self.assertEqual(self.day(action="check"), {"on": True, "due": False})
+        self.assertEqual(self.asked, [("steam", [15]), ("steam", [12, 13])])  # not 14, which isn't for sale, nor GOG's, asked for today already
+        self.assertEqual(self.news(), {"steam:15"})
+        self.assertEqual([n for n, f in addons.table["steam"].items() if f["unseen"]], ["15"])
+        self.asked.clear()
+        self.day(action="check")
+        self.assertEqual(self.asked, [])
+        addons.load()
+        self.assertFalse(addons.is_due())
+        addons.daily.update(checked=time.time() - 86400, tried=time.time() - 86400)
+        self.assertTrue(addons.is_due())
+
+    def test_a_daily_check_that_failed_is_tried_again_an_hour_later(self):
+        self.day(action="turn", on=True)
+        works, self.steam = self.steam, reviews.LookupFailed("Steam couldn't be reached.")
+        self.assertEqual(self.day(action="check"), {"on": True, "due": False})
+        self.assertEqual((addons.daily["checked"], sorted(addons.table["gog"])), (0, ["31", "32", "33"]))
+        addons.daily["tried"] -= 3601
+        self.assertTrue(addons.is_due())
+        self.steam = works
+        self.day(action="check")
+        self.assertGreater(addons.daily["checked"], 0)
 
     def test_games_that_are_gone_are_left_out(self):
         app.games["steam:1"]["gone"] = app.games["gog:3"]["gone"] = True

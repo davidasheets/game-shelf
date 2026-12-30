@@ -1,7 +1,7 @@
 """The names and prices of DLC the user doesn't own.
 
 The launchers only keep the numbers of those. Steam and GOG tell anyone both, and are sent nothing but the numbers.
-Epic has no public address for it. It's only looked up when the user asks.
+Epic has no public address for it. It's only looked up when the user asks, or once a day if they turned that on.
 """
 import json
 import os
@@ -20,13 +20,16 @@ FILE = os.path.join(
     os.environ.get("GAME_SHELF_DATA") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"), "dlc-names.json")
 NAMES = "https://api.gog.com/products?ids="
 BATCH = {"steam": 100, "gog": 50}
+FRESH = 12 * 3600  # the daily check leaves out prices from the last half day
 KEPT = 30 * 86400  # ask again after a month: things come on sale and go
 
 lock = threading.Lock()
+asking = threading.RLock()  # one look-up at a time: the daily check and the button do the same
 table = {"steam": {}, "gog": {}}  # {number: {"checked", "name": "" if the store knows none, "sold", "page": the end of its address at GOG,
 # "price": [now, usually] in US dollars or None, "priced": when that was, "new": when it turned out to be always free, or 0,
-# "hidden": if the user hid it among the free ones}}
+# "hidden": if the user hid it among the free ones, "unseen": it became free, always or for now, since the Giveaways page was last open}}
 whole = set()  # the stores of which all was looked up once. Before that, everything is new, so nothing is called new
+daily = {"on": False, "checked": 0, "tried": 0}  # the check once a day: when it last worked, and when it last began
 state = {"done": 0, "total": 0, "message": "", "error": ""}
 
 
@@ -35,17 +38,19 @@ def load():
         data = datafiles.load(FILE)
         for store in table:
             if isinstance(data.get(store), dict):
-                table[store] = {n: datafiles.fitted(found, {"checked": 0, "name": "", "sold": False, "page": "", "price": None, "priced": 0, "new": 0, "hidden": False}, price=datafiles.or_none(is_price))
+                table[store] = {n: datafiles.fitted(found, {"checked": 0, "name": "", "sold": False, "page": "", "price": None, "priced": 0, "new": 0, "hidden": False, "unseen": False}, price=datafiles.or_none(is_price))
                                 for n, found in data[store].items() if isinstance(found, dict)}
         kept = data.get("whole")
         whole.clear()
         whole.update(s for s in table if isinstance(kept, list) and s in kept)
+        daily.update(on=data.get("daily") is True, **{k: data[k] if datafiles.is_number(data.get(k)) else 0 for k in ("checked", "tried")})
     except (OSError, ValueError, AttributeError):
         pass  # never fetched, or damaged: the button fetches it again
 
 
 def save():
-    datafiles.save(FILE, {**table, "whole": sorted(whole)}, indent=0)
+    with lock:
+        datafiles.save(FILE, {**table, "whole": sorted(whole), "daily": daily["on"], "checked": daily["checked"], "tried": daily["tried"]}, indent=0)
 
 
 def is_price(value):
@@ -63,17 +68,25 @@ def new_since(before, price, now, first=False):
     return before["new"] if before and always_free(before["price"]) else now
 
 
+def is_unseen(before, price, first=False):
+    """Whether it became free, always or only for now, and the user hasn't seen that yet."""
+    if not price or price[0] or (first if before is None else not before["priced"]):
+        return False
+    return before["unseen"] if before and before["price"] and not before["price"][0] else True
+
+
 def news(before, found, now, first=False):
-    """The "new" and "hidden" of what was found. Hiding lasts until it costs money again."""
+    """The "new", "hidden" and "unseen" of what was found. Hiding lasts until it costs money again."""
     hidden = bool(before and before["hidden"]) and not (found["price"] and found["price"][0])
-    return {"new": 0 if hidden else new_since(before, found["price"], now, first), "hidden": hidden}
+    return {"new": 0 if hidden else new_since(before, found["price"], now, first), "hidden": hidden,
+            "unseen": not hidden and is_unseen(before, found["price"], first)}
 
 
-MARKS = {"seen": {"new": 0}, "hide": {"new": 0, "hidden": True}, "show": {"hidden": False}}
+MARKS = {"opened": {"unseen": False}, "seen": {"new": 0, "unseen": False}, "hide": {"new": 0, "hidden": True, "unseen": False}, "show": {"hidden": False}}
 
 
 def mark(ids, what):
-    """What the user did with free DLC, such as "steam:12": saw that it's new, hid it or shows it again."""
+    """What the user did with free DLC, such as "steam:12": opened the page it's on, put it with the others, hid it or shows it again."""
     for store, _, number in (i.partition(":") for i in ids if isinstance(i, str)):
         if number in table.get(store, {}):
             table[store] = {**table[store], number: {**table[store][number], **MARKS[what]}}
@@ -86,14 +99,23 @@ def missing(game):
     return [i.removeprefix("gog_") for i in (game["dlc"] or {}).get("missing") or []]
 
 
-def add_to(public):
-    """What the page gets: "unowned" are the ones for sale, "unsold" counts the others, and "unasked" those not looked up yet."""
+def add_to(public, ignore_unsold=False):
+    """What the page gets: "unowned" are the ones for sale, "unsold" counts the others, and "unasked" those not looked up yet.
+
+    With ignore_unsold it's as if the store didn't list what isn't for sale, unless the user owns it.
+    """
     if not public["dlc"]:
         return
     owned, total = public["dlc"]["owned"], public["dlc"]["total"]
     known = table.get(public["store"], {})
     found = [(i, known[i]) for i in missing(public) if i in known]
-    listed = [{"name": f["name"], "id": i, "page": f["page"], "price": f["price"], "priced": f["priced"], **{k: f[k] for k in ("new", "hidden") if f[k]}} for i, f in found if f["name"] and f["sold"]]
+    listed = [{"name": f["name"], "id": i, "page": f["page"], "price": f["price"], "priced": f["priced"], **{k: f[k] for k in ("new", "hidden", "unseen") if f[k]}} for i, f in found if f["name"] and f["sold"]]
+    if ignore_unsold:
+        total -= len(found) - len(listed)
+        found = [(i, f) for i, f in found if f["name"] and f["sold"]]
+        if not total:
+            public["dlc"] = None
+            return
     public["dlc"] = {"owned": owned, "total": total, "unowned": sorted(listed, key=lambda d: d["name"].casefold()),
                      "unsold": len(found) - len(listed), "unasked": max(total - len(owned) - len(found), 0)}
 
@@ -195,7 +217,48 @@ def about(games):
     return out
 
 
+def is_due():
+    """Whether today's check is still to be done. After a problem it's tried again an hour later."""
+    now = time.time()
+    today = 0 <= now - daily["checked"] < 86400 and time.localtime(now)[:3] == time.localtime(daily["checked"])[:3]
+    return daily["on"] and not today and not 0 <= now - daily["tried"] < 3600
+
+
+def check_today(games):
+    """Look up the DLC that isn't known yet, or not for a month, and get new prices for the rest of what's for sale."""
+    if not asking.acquire(blocking=False):
+        return
+    try:
+        if not is_due():
+            return
+        daily["tried"] = time.time()
+        problem = look_up(games)[1]
+        old = [f"{store}:{n}" for store, numbers in wanted(games).items() for n in numbers
+               if (f := table[store].get(n)) and f["name"] and f["sold"] and not 0 <= time.time() - f["priced"] < FRESH]
+        problem = update_prices(old)["problem"] or problem
+        if not problem:
+            daily["checked"] = time.time()
+        save()
+    finally:
+        asking.release()
+
+
+def handle_daily(body, listed):
+    """The daily check, for the page. listed() gives the games."""
+    if body.get("action") == "turn":
+        daily["on"] = body.get("on") is True
+        save()
+    elif body.get("action") == "check":
+        check_today(listed())
+    return {"on": daily["on"], "due": is_due()}
+
+
 def look_up(games):
+    with asking:
+        return look_up_now(games)
+
+
+def look_up_now(games):
     """Returns (what was found, what went wrong). What did arrive is kept, so trying again goes on from there."""
     every = wanted(games)
     batches = {store: [ask[i:i + BATCH[store]] for i in range(0, len(ask), BATCH[store])] for store, ask in ((s, due(s, every[s])) for s in ASK)}

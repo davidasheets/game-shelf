@@ -4,6 +4,7 @@ import stores
 import updates
 
 # {name: its texts, and its choices as [how it's saved, what it's called]}. The first choice is the usual one.
+# One with "tick" is a checkbox: that's the choice it stands for when it's ticked, and the other one is the usual.
 # The page gets all of this. The saved names must never change.
 SETTINGS = {
     "messages": {
@@ -19,10 +20,14 @@ SETTINGS = {
         "about": "Reads the stores' lists on this PC again, for games you bought, installed or removed, and your playtime. The Refresh button always works.",
         "choices": [["back", "When I come back to Game-Shelf"], ["300", "Every 5 minutes, and when I come back"],
                     ["900", "Every 15 minutes, and when I come back"], ["refresh", "Only when I press Refresh"]]},
+    "unsoldDlc": {
+        "name": "Ignore DLC that isn't for sale",
+        "about": "Leaves it out of the numbers and lists of DLC, unless you own it. Only for Steam and GOG, once their DLC has been looked up under \"Get online information\".",
+        "choices": [["show", "Off"], ["ignore", "On"]], "tick": "ignore"},
     "updates": {
         "name": "Look for a new version of Game-Shelf",
         "about": "Asks GitHub for the latest version, and sends nothing about you or your games. You're always asked before anything is downloaded.",
-        "choices": [["start", "When Game-Shelf starts"], ["asked", "Only with Check for updates in this menu"]]},
+        "choices": [["start", "When Game-Shelf starts"], ["asked", "Only when Check for updates is clicked"]]},
 }
 PREFERRED = "preferredStore"  # kept with them: the store marked under Stores and accounts, such as gog
 SKIPPED = "skippedVersion"  # kept with them: the new version the user doesn't want to be asked about, such as 1.3.0

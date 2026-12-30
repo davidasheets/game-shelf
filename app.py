@@ -840,7 +840,7 @@ def snapshot():
             public["title"] = title_of(g)
             reviews.add_to(public)
             gameinfo.add_to(public)
-            addons.add_to(public)
+            addons.add_to(public, chosen.get("unsoldDlc") == "ignore")
             public["loader"] = chosen_loaders.get(g["id"])
             listed.append(public)
         install_sizes.add_to(listed)
@@ -1052,6 +1052,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {**online.status(), **({"about": online.about(listed_games())} if body.get("about") else {})})
             elif self.path == "/api/dlc-prices":
                 return self.reply(200, addons.update_prices((body.get("ids") or [])[:1000]))
+            elif self.path == "/api/dlc-daily":
+                return self.reply(200, addons.handle_daily(body, listed_games))
             elif self.path == "/api/dlc-mark":
                 return self.reply(200, addons.mark((body.get("ids") or [])[:1000], body.get("what")))
             elif self.path == "/api/folder-sizes":

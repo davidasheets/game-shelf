@@ -159,11 +159,11 @@ test("An install that wasn't started here shows up by itself, and is noticed whe
 });
 
 // ---- the Settings window
-const choose=async(k,v)=>{const box=$("prefs").querySelector(`[data-setting="${k}"]`);await press({click:()=>{box.value=v;box.dispatchEvent(new Event("change",{bubbles:true}))}},()=>lib.settings[k]===v)};
+const choose=async(k,v)=>{const box=$("prefs").querySelector(`[data-setting="${k}"]`);await press({click:()=>{if(SETTINGS[k].tick)return void(box.checked!==(v===SETTINGS[k].tick)?box.click():box.dispatchEvent(new Event("change",{bubbles:true})));box.value=v;box.dispatchEvent(new Event("change",{bubbles:true}))}},()=>lib.settings[k]===v)};
 test("Every choice in Settings can be made and is kept",async()=>{
   $("settings").click();
   for(const [k,s] of Object.entries(SETTINGS)){
-    same($("prefs").querySelector(`[data-setting="${k}"]`).value,s.choices[0][0],`${k} at first`);
+    const box=$("prefs").querySelector(`[data-setting="${k}"]`);same(s.tick?box.checked:box.value,s.tick?false:s.choices[0][0],`${k} at first`);
     for(const [v] of [...s.choices].reverse()){await choose(k,v);same((await api("library")).settings[k],v,`${k} ${v}`)}
   }
   await choose("messages","10");$("prefs").close();$("settings").click();same($("prefs").querySelector('[data-setting="messages"]').value,"10","Opened again");
@@ -172,9 +172,25 @@ test("Every choice in Settings can be made and is kept",async()=>{
 test("A setting without a choice works as the first one offered",()=>{
   for(const none of[{},undefined]){
     lib.settings=none;
-    same(Object.keys(SETTINGS).map(setting),["5","5","back","start"],"Used");
-    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back","start"],"Shown");$("prefs").close();
+    same(Object.keys(SETTINGS).map(setting),["5","5","back","show","start"],"Used");
+    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back","start"],"Shown");same($("prefs").querySelector("[type=checkbox]").checked,false,"Not ticked");$("prefs").close();
   }
+});
+test("Ticking the box for DLC that isn't for sale shows the games without it at once, and stays as it was if it can't be saved",async()=>{
+  const real=api,was=[lib.games,lib.settings],full=lib.games.find(g=>g.title==="Full"),mine=[{name:"Mine",id:"7"}],now=ignore=>[{...full,sharedBy:"",dlc:{owned:mine,total:ignore?1:2,unowned:[],unsold:ignore?0:1,unasked:0}}];
+  let ignore=false,fail=false;
+  api=async(path,body)=>path==="library"?{...lib,games:now(ignore),settings:{unsoldDlc:ignore?"ignore":"show"}}:path==="settings"?fail?Promise.reject(Error("Not saved.")):(ignore=body.value==="ignore",{settings:{unsoldDlc:body.value}}):{ids:[]};
+  const seen=()=>{openGame(lib.games[0].id);const all=[...$("detail").querySelectorAll("details.dlc summary")].map(s=>s.textContent);$("detail").close();return all},box=()=>$("prefs").querySelector('[data-setting="unsoldDlc"]');
+  try{
+    lib.games=now(false);take(lib);same(seen(),["DLC: 1 of 2 owned","Unowned DLC (1)"],"At first");
+    $("settings").click();box().click();await patient(()=>lib.games[0].dlc.total===1);$("prefs").close();
+    same([seen(),entries[0].dlcs],[["DLC: 1 of 1 owned"],{owned:1,total:1,unowned:0}],"Ticked");
+    const g=()=>entries[0],all=()=>[["dlc","dlcOwned","dlcUnowned"].map(k=>FIELDS[k].show(g())),["dlc","dlcOwned","dlcUnowned"].map(k=>FIELDS[k].sort(g())),KINDS.dlc.of(g()),KINDS.dlcOwned.num(g()),KINDS.dlcUnowned.num(g())];
+    same(all(),[["1 of 1","1","0"],[1,1,0],["yes"],1,0],"Columns, sorts and filters");
+    lib.games[0].dlc=null;take(lib);same(all(),[["","",""],[null,null,null],["no"],null,null],"With nothing left it has no DLC");lib.games=now(true);take(lib);
+    $("settings").click();same(box().checked,true,"Still ticked");fail=true;box().click();await patient(()=>$("prefs").textContent.includes("Not saved."));same([box().checked,lib.games[0].dlc.total],[true,1],"Not saved");
+    fail=false;box().click();await patient(()=>lib.games[0].dlc.total===2);$("prefs").close();same(seen(),["DLC: 1 of 2 owned","Unowned DLC (1)"],"Back as it was");
+  }finally{api=real;$("prefs").close();$("detail").close();[lib.games,lib.settings]=was;take(lib)}
 });
 test("Saved views in a strange form can still be shown",()=>{
   const odd=[null,5,"x",[],{},[null],{a:null}],keys=Object.keys(clean({}));
@@ -769,6 +785,33 @@ test("DLC that is newly always free stands out for a week, or until it's hidden"
     row().querySelector("[data-claimdlc]").click();await patient(()=>row().textContent.includes("Claimed it?"));same([...claiming.keys()],["dlc:steam:5"],"Watched for");
   }finally{removeEventListener("click",stay);claiming.clear();dshow=false;api=real;lib.games=was;take(lib);showPage("games")}
 });
+test("New free DLC is announced and counted like new giveaways",async()=>{
+  const real=api,was=[lib.games,give,dlcDay,online],full=lib.games.find(g=>g.title==="Full"),now=Date.now()/1000,sent=[];
+  const x=(id,price,more={})=>({id,name:"Extra "+id,page:"",price,priced:now,...more}),games=(...unowned)=>[{...full,sharedBy:"",dlc:{owned:[],total:9,unsold:0,unasked:0,unowned}}];
+  const count=()=>$("gcount").textContent,said=()=>$("toast").firstChild?.textContent||"",tags=()=>[...$("glist").querySelectorAll(".gdlc .wgame")].filter(r=>r.querySelector(".wname>.hit")?.textContent==="New").map(r=>r.querySelector("b").textContent);
+  const g={id:"gift",store:"epic",title:"Gift",link:"https://store.epicgames.com/x",image:"",worth:"",steam:"",starts:null,ends:null,endDay:""},fresh={new:now,unseen:true};let next,status,prices;
+  api=async(path,body)=>path==="library"?{...lib,games:next}:path==="dlc-daily"?{on:true,due:false}:path==="dlc-mark"?(sent.push(body),{}):path==="dlc-prices"?{prices,problem:""}:path==="online"?status:{ids:[]};
+  const daily=async(...unowned)=>{next=games(...unowned);dlcDay={on:true,due:true};$("toast").replaceChildren();await dailyDlc()};
+  try{
+    give={games:[],hidden:[],seen:[],daily:false,due:false,checked:1,problems:[]};
+    lib.games=games(x("1",[5,5]),x("2",[0,0]),x("3",[0,9],{unseen:true}));take(lib);showPage("games");same(count(),"1 new 1","Always free ones don't count, and an earlier one is new still");
+    await daily(x("1",[0,5],{unseen:true}),x("2",[0,0]),x("3",[0,9],{unseen:true}));same([said(),count()],["New free DLC to claim: Extra 1.","2 new 2"],"Free for now, without the one from before");
+    await daily(x("1",[0,5],{unseen:true}),x("4",[0,0],fresh),x("5",[0,0],fresh),x("6",[0,0],{...fresh,unseen:false,hidden:true}));same([said(),count()],["2 new free DLC to claim: Extra 4 and Extra 5.","3 new 3"],"Always free");
+    await daily(...["1","4","5"].map(n=>x(n,[0,0],fresh)));same(said(),"","Said once");
+    showPage("give");same([count(),tags()],["3",["Extra 1","Extra 4","Extra 5"]],"Opened");
+    same(sent,[{ids:["steam:1","steam:4","steam:5"],what:"opened"}],"Remembered");
+    await daily(x("7",[0,5],{unseen:true}),x("4",[0,0],{new:now}));await patient(()=>sent.length===2);same([said(),count(),tags()],["","2",["Extra 7","Extra 4"]],"While the page is open");
+    showPage("games");showPage("give");same(tags(),["Extra 4"],"The label on one that's free for now lasts until the page is left");showPage("games");
+    prices={"steam:4":{price:[0,0],priced:now,new:now,unseen:false},"steam:7":{price:[5,5],priced:now,new:0,unseen:false}};await updateDlcPrices(["steam:4","steam:7"]);same([said(),count()],["","1"],"No longer free");
+    prices={"steam:7":{price:[0,5],priced:now,new:0,unseen:true}};gtold.delete("dlc:steam:7");await updateDlcPrices(["steam:7"]);same([said(),count()],["New free DLC to claim: Extra 7.","1 new 2"],"From Update prices");
+    gsaid="";give.games=[g];tellGive([g]);await daily();same(said(),"","Nothing found");
+    tellGive([{...g,id:"gift2"}]);next=games(x("8",[0,5],{unseen:true}));dlcDay={on:true,due:true};await dailyDlc();same(said(),"New giveaway to claim: Gift. New free DLC to claim: Extra 8.","Both at once");
+    for(const [n,ok,wanted] of [["9",true,"New free DLC to claim: Extra 9."],["10",false,"Steam couldn't be reached."]]){
+      $("toast").replaceChildren();gsaid="";next=games(x(n,[0,5],{unseen:true}));online={finished:1};status={now:"",finished:2,waiting:[],results:{dlc:{ok,text:ok?"Names are known.":wanted}}};
+      await followOnline();same(said(),wanted,"From a look-up, "+n);
+    }
+  }finally{api=real;$("toast").hidden=true;gsaid="";dfresh=new Set();[lib.games,give,dlcDay,online]=was;take(lib);showPage("games");drawGive()}
+});
 test("The name of a free DLC is a link only if that opens its own page",()=>{
   const was=lib.games,full=was.find(g=>g.title==="Full"),x=(id,name,page)=>({id,name,page,price:[0,0],priced:1700000000});
   try{
@@ -798,6 +841,24 @@ test("Always free DLC is grouped for games with two or more, and can be hidden a
     every().click();await patient(()=>every().textContent==="Hide all");same(top(),"Always free: 3","And back");
     same(sent,[[["steam:1","steam:2"],"hide"],[["steam:3"],"hide"],[["steam:1","steam:2"],"show"],[["steam:1","steam:2","steam:3"],"hide"],[["steam:1","steam:2","steam:3"],"show"]].map(([ids,what])=>({ids,what})),"Sent");
   }finally{dshow=false;api=real;lib.games=was;take(lib);showPage("games")}
+});
+test("The daily DLC check has its own checkbox, off by default, and runs only when it's due",async()=>{
+  const real=api,was=dlcDay,library=await api("library"),sent=[];let next={on:false,due:false},fail=false;
+  api=async(path,body)=>{
+    if(path==="library")return library;
+    if(path!=="dlc-daily")return {ids:[]};
+    sent.push(body.action||"");if(fail)throw Error("Not saved.");
+    if(body.action==="turn")next={on:body.on,due:body.on};else if(body.action==="check")next={on:true,due:false};
+    return next};
+  try{
+    dlcDay={on:false,due:false};showPage("give");same($("ddaily").checked,false,"Off");
+    await lookDlc();same(sent,[""],"Nothing is asked while it's off");
+    $("ddaily").click();await patient(()=>sent.includes("check")&&!dlcBusy);
+    same([sent,$("ddaily").checked],[["","turn","check"],true],"Runs at once when turned on");
+    await lookDlc();same(sent.slice(3),[""],"Not twice a day");
+    next={on:true,due:true};await lookDlc();same(sent.slice(4),["","check"],"The next day");
+    fail=true;$("ddaily").click();await patient(()=>$("toast").textContent.includes("Not saved."));same($("ddaily").checked,true,"Stays as it was if it can't be saved");
+  }finally{api=real;dlcDay=was;dlcBusy="";take(library);showPage("games")}
 });
 // ---- how much DLC a game has
 test("DLC can be filtered by, sorted by and shown, for the copy with the most owned",()=>{
@@ -921,6 +982,16 @@ test("Compare DLC is only offered for a game with DLC in several stores",()=>{
   twoStores(id=>same(offered(id),true,"Two"),own=>({owned:own("Moon"),total:1}),null);
   twoStores(id=>same(offered(id),false,"Without DLC"),null,null);
   twoStores(id=>same(offered(id),false,"One store"),own=>({owned:own("Moon"),total:1}));
+});
+test("A store under Also on switches the window to that store's copy",()=>{
+  const was=[lib.games,S.combine,lib.settings],full=lib.games.find(g=>g.title==="Full"),links=()=>[...$("detail").querySelectorAll("dd [data-game]")].map(a=>a.textContent),shown=()=>[$("detail").open,$("detail").dataset.id];
+  try{
+    S.combine=false;lib.games=[...was[0],{...full,id:"gog:77",store:"gog",sharedBy:""},{...full,id:"epic:77",store:"epic",sharedBy:""}];take(lib);
+    openGame(full.id);same(links(),["GOG","Epic"],"From Steam");
+    $("detail").querySelector('dd [data-game="gog:77"]').click();same([shown(),links(),document.activeElement.textContent],[[true,"gog:77"],["Steam","Epic"],"Steam"],"To GOG, with the way back ready");
+    $("detail").querySelector('dd [data-game="epic:77"]').click();same([shown(),links()],[[true,"epic:77"],["Steam","GOG"]],"To Epic");
+    $("detail").querySelector(`dd [data-game="${full.id}"]`).click();same(shown(),[true,full.id],"And back");
+  }finally{[lib.games,S.combine,lib.settings]=was;$("detail").close();take(lib)}
 });
 test("Also on says which copy is a family share, and whose",()=>{
   const was=[lib.games,S.combine],full=lib.games.find(g=>g.title==="Full"),also=()=>{
