@@ -163,6 +163,9 @@ class RandomFiles(Files):
 
 # ---------------------------------------------------------------- websites
 
+ITEMS = "https://api.steampowered.com/IStoreBrowseService/GetItems/"
+
+
 def item(number, name, **more):
     """What Steam says about one of its games, with everything that any look-up asks for."""
     return {"appid": number, "visible": True, "name": name, "reviews": {"summary_filtered": {"review_score": 8, "review_count": 100, "percent_positive": 90}},
@@ -182,7 +185,7 @@ def answers():
         saves.SOURCE: "".join(f"Game {n}:\n  steam:\n    id: {n + 5000}\n" for n in range(1000)) + '"Apple":\n  files:\n    <base>/save:\n      tags:\n        - save\n      when:\n        - os: windows\n'
                       "          store: steam\n  id:\n    steamExtra:\n      - 9\n  steam:\n    id: 1\n  gog:\n    id: 3\n",
         "https://store.steampowered.com/api/storesearch/": {"items": [{"id": 40, "name": "Damson"}, {"id": 41, "name": "Cherry"}]},
-        "https://api.steampowered.com/IStoreBrowseService/GetItems/": {"response": {"store_items": [item(n, name) for n, name in ((1, "Apple"), (12, "Zebra"), (13, "Ape"), (40, "Damson"), (41, "Cherry"), (620, "Portal 2"))]}},
+        ITEMS: {"response": {"store_items": [item(n, name) for n, name in ((1, "Apple"), (12, "Zebra"), (13, "Ape"), (40, "Damson"), (41, "Cherry"), (620, "Portal 2"))]}},
         wishlists.STEAM: {"response": {"items": [{"appid": 620, "priority": 1, "date_added": 1700000000}]}},
         "https://www.gog.com/u/": '<span class="user" gog-user="456">',
         "https://embed.gog.com/public_wishlist/": {"totalPages": 1, "products": [{"id": 5, "title": "Moon", "image": "//images-1.gog-statics.com/abc", "url": "/en/game/moon"}, {"id": 6, "title": "Star", "image": None}]},
@@ -222,12 +225,10 @@ UNREACHED += [lambda: urllib.error.URLError("no such place"), TimeoutError, Conn
 SAID = (stores.StoreError, deals.DealsError, wishlists.WishlistError, giveaways.GiveawayError, custom.CustomError, updates.UpdateError)  # in words for the user
 
 
-class RandomWebsites(Files):
-    CASES = 120
-
+class Websites(Files):
     def setUp(self):
         super().setUp()
-        self.good = answers()
+        self.good, self.used = answers(), {}
         for name in ("problem", "note"):
             self.replace(logs, name, lambda *args: None)
         self.replace(web.opener, "open", self.open)
@@ -254,8 +255,12 @@ class RandomWebsites(Files):
             raise now
         return now
 
-    def visit(self):
-        """Everything that asks a website something. Returns the problems the user is told of."""
+    # {what asks websites something: what has to be done before it}
+    STEPS = {"saves": (), "reviews": (), "sizes": (), "details": ("reviews",), "dlc": (), "dlc prices": ("dlc",), "giveaways": (), "wishlists": (),
+             "check": ("wishlists",), "search": (), "covers": (), "update": ()}
+
+    def visit(self, steps=STEPS):
+        """Do what asks a website something. Returns the problems the user is told of."""
         self.asked, told = set(), []
 
         def ask(what, *args):
@@ -267,30 +272,121 @@ class RandomWebsites(Files):
             json.dumps(answer, ensure_ascii=False, allow_nan=False).encode()
             return answer
 
-        for name in os.listdir(app.DATA):
-            os.remove(os.path.join(app.DATA, name))
+        self.empty()
         for kept, first in ((deals.settings, self.settings), (giveaways.marks, self.marks)):
             kept.clear()
             kept.update(json.loads(first))
         deals.offered.clear()
         self.write("library.json", data=self.library)
+        self.write("save-locations.json", data={"checked": time.time(), "etag": "", "games": {"Apple": {"ids": ["steam:1", "gog:3"], "also": [], "files": {}}}})  # or each start fetches it
         self.start()
-        for name in online.ALL:
-            online.state["now"] = name
-            online.run(app.listed_games)
-            if not online.results[name]["ok"]:
-                told.append(online.results[name]["text"])
-        ask(addons.update_prices, ["steam:12", "gog:31"])
-        told += ask(giveaways.handle, {"action": "check"}).get("problems", [])
-        for store in ("steam", "gog"):
-            ask(wishlists.handle, {"store": store})
-        ask(deals.handle, {"action": "check", "all": True})
-        for game in ask(deals.handle, {"action": "search", "text": "Moon"}).get("found", []):
-            ask(deals.handle, {"action": "add", "id": game["id"]})
-            ask(deals.handle, {"action": "check", "id": game["id"]})
-        told += ask(custom.find_covers, "Damson").get("failed", [])
-        ask(updates.check, "1.2.0", True)
+        for step in steps:
+            before = set(self.asked)
+            self.asked.clear()
+            if step in online.ALL:
+                online.state["now"] = step
+                online.run(app.listed_games)
+                result = online.results[step]
+                self.assertEqual((type(result["text"]), type(result["ok"])), (str, bool))
+                if not result["ok"]:
+                    told.append(result["text"])
+            elif step == "dlc prices":
+                ask(addons.update_prices, ["steam:12", "gog:31"])
+            elif step == "giveaways":
+                told += ask(giveaways.handle, {"action": "check"}).get("problems", [])
+            elif step == "wishlists":
+                for store in ("steam", "gog"):
+                    ask(wishlists.handle, {"store": store})
+            elif step == "check":
+                ask(deals.handle, {"action": "check", "all": True})
+            elif step == "search":
+                for game in ask(deals.handle, {"action": "search", "text": "Moon"}).get("found", []):
+                    self.check_kinds(game, {"id": "1", "ids": ["1"], "title": "x", "steam": "", "thumb": "", "cheapest": None})
+                    self.check_address(game["thumb"])
+                    ask(deals.handle, {"action": "add", "id": game["id"]})
+                    ask(deals.handle, {"action": "check", "id": game["id"]})
+            elif step == "covers":
+                covers = ask(custom.find_covers, "Damson")
+                told += covers["failed"]
+                for cover in covers["covers"]:
+                    self.check_kinds(cover, {"title": "x", "from": "x", "url": "x", "exact": True})
+                    self.assertTrue(cover["title"] and cover["url"] and cover["from"] in custom.SOURCES, cover)
+                    self.check_address(cover["url"])
+                self.assertLessEqual(covers["facts"].keys(), {"developer", "publisher", "year", "genres"})
+                self.assertTrue(datafiles.are_texts(list(covers["facts"].values())), covers["facts"])
+            elif step == "update":
+                found = ask(updates.check, "1.2.0", True)
+                if found:
+                    self.check_kinds(found, {"current": "x", "version": "x", "notes": "x", "newer": True, "canInstall": True, "signed": True, "page": "x"})
+                    self.assertRegex(found["version"], r"^\d+(\.\d+)+$")
+            self.used[step] = set(self.asked)
+            self.asked |= before
         return told
+
+    def empty(self):
+        for name in os.listdir(app.DATA):
+            os.remove(os.path.join(app.DATA, name))
+
+    def check_kinds(self, found, like):
+        """Every field is there with the right kind of value. None in like stands for a number or None."""
+        self.assertEqual(found.keys(), like.keys())
+        for field, usual in like.items():
+            fits = datafiles.or_none(datafiles.is_number) if usual is None else datafiles.KINDS[type(usual)]
+            self.assertTrue(fits(found[field]), f"{field}: {found[field]!r}")
+
+    def check_address(self, address):
+        self.assertRegex(address, r"^(https://[^\s\"'<>]+)?$")
+
+    def check(self, sent):
+        super().check(sent)
+        for g in sent["giveaways"]["games"]:
+            self.check_kinds(g, {**dict.fromkeys(("id", "store", "title", "link", "image", "worth", "steam", "endDay"), ""), "starts": None, "ends": None})
+            self.assertTrue(g["title"].strip() and g["link"], g)
+            self.assertRegex(g["endDay"], r"^(\d{4}-\d\d-\d\d)?$")
+            for address in (g["link"], g["image"]):
+                self.check_address(address)
+        self.assertTrue(datafiles.are_texts(sent["giveaways"]["problems"]))
+        for w in sent["deals"]["games"]:
+            self.check_address(w["thumb"])
+            for d in w["deals"]:
+                self.check_address(d["link"])
+
+    def look_after(self, steps):
+        """What the page gets is right, and the same after the next start."""
+        self.visit(steps)
+        sent = self.sent()
+        self.check(sent)
+        again = self.start()
+        self.check(again)
+        for part in ("deals", "giveaways"):
+            self.assertEqual(again[part]["games"], sent[part]["games"])
+        self.assertEqual({g["id"]: g for g in again["library"]["games"]}, {g["id"]: g for g in sent["library"]["games"]})
+
+
+class FixedWebsites(Websites):
+    def setUp(self):
+        super().setUp()
+        self.texts = {}  # {data file: text}, as writing thousands of files takes most of a minute
+        for module, name, instead in ((datafiles, "save", self.keep), (app, "save_json", self.keep), (datafiles, "load", self.kept), (datafiles, "upgrade", lambda folder: None)):
+            self.replace(module, name, instead)
+
+    def empty(self):
+        super().empty()
+        self.texts.clear()
+
+    def write(self, name, raw=None, data=None):
+        super().write(name, raw, data)
+        self.keep(name, data)
+
+    def keep(self, path, data, **form):
+        text = json.dumps(data, ensure_ascii=False)
+        text.encode()
+        self.texts[os.path.basename(path)] = text
+
+    def kept(self, path):
+        if os.path.basename(path) not in self.texts:
+            raise FileNotFoundError(path)
+        return datafiles.parsed(self.texts[os.path.basename(path)])
 
     def test_a_usual_day(self):
         self.now = {}
@@ -300,9 +396,57 @@ class RandomWebsites(Files):
         self.check(sent)
         self.assertEqual((len(sent["deals"]["games"]), len(sent["giveaways"]["games"])), (3, 3))
 
+    def steps_for(self):
+        """{address: what asks for it, with what has to be done before that}"""
+        self.now = {}
+        self.visit()
+        used = dict(self.used)
+        return {a: [s for s in self.STEPS if any(a in used[u] and (s == u or s in self.STEPS[u]) for u in self.STEPS)] for a in self.good}
+
+    def test_every_answer_broken_in_every_way(self):
+        for address, steps in self.steps_for().items():
+            good = self.good[address]
+            ways = {**BROKEN, "cut in half": good[:len(good) // 2], "the end is missing": good[:-1], **{f"trouble {n}": u for n, u in enumerate(UNREACHED)}}
+            for what, answer in ways.items():
+                with self.subTest(address=address, what=what):
+                    self.now = {address: (answer or b"") if not callable(answer) else answer}
+                    self.look_after(steps)
+
+    def every_field(self, part):
+        """A wrong value in every place of the answers. In four parts, so they can run at the same time."""
+        tried = 0
+        for address, steps in list(self.steps_for().items())[part::4]:
+            try:
+                data = json.loads(self.good[address])
+            except ValueError:
+                continue  # a page or list that isn't JSON
+            ways = spoiled_everywhere(data)
+            if address == ITEMS:  # the same thing wrong with all games, as each look-up asks for others
+                ways = [*spoiled_everywhere({"response": {"store_items": data["response"]["store_items"][:1]}}),
+                        *((where, {"response": {"store_items": [{**now, **{k: i[k] for k in ("appid", "name") if where.partition("=")[0].split()[0] != k}} for i in data["response"]["store_items"]]}})
+                          for where, now in spoiled_everywhere(item(1, "Apple")))]
+            for where, now in ways:
+                with self.subTest(address=address, where=where):
+                    self.now = {address: json.dumps(now).encode()}
+                    self.look_after(steps)
+                tried += 1
+        self.assertGreater(tried, 100)
+
+    def test_a_wrong_value_anywhere_1(self):
+        self.every_field(0)
+
+    def test_a_wrong_value_anywhere_2(self):
+        self.every_field(1)
+
+    def test_a_wrong_value_anywhere_3(self):
+        self.every_field(2)
+
+    def test_a_wrong_value_anywhere_4(self):
+        self.every_field(3)
+
     def test_found_before(self):
         """What the random tests found once: (beginning of the address, the answer)."""
-        steam, shop = "https://api.steampowered.com/IStoreBrowseService/GetItems/", deals.API + "games?ids"
+        steam, shop = ITEMS, deals.API + "games?ids"
         for address, answer in ((shop, b'{"500": {}}'), (shop, b'{"500": {"cheapestPriceEver": {"price": 1, "date": NaN}, "deals": []}}'), (deals.API + "games", UNREACHED[-1]), (deals.API + "games", UNREACHED[7]),
                                 (giveaways.ADDRESS["gamerpower"], UNREACHED[-1]), (giveaways.ADDRESS["epic"], self.good[giveaways.ADDRESS["epic"]].replace(b"Plum", b"\\ud800")),
                                 ("https://catalog.gog.com/", b'{"products": [{"title": "Damson", "coverVertical": 1.5}]}'),
@@ -310,10 +454,11 @@ class RandomWebsites(Files):
                                 (steam, self.good[steam].replace(b'"percent_positive": 90', b'"percent_positive": {}'))):
             with self.subTest(address=address, answer=answer):
                 self.now = {address: answer}
-                self.visit()
-                sent = self.sent()
-                self.check(sent)
-                self.assertEqual({g["id"]: g for g in self.start()["library"]["games"]}, {g["id"]: g for g in sent["library"]["games"]})
+                self.look_after(self.STEPS)
+
+
+class RandomWebsites(Websites):
+    CASES = 120
 
     def test_answers_from_websites(self):
         for n in range(self.CASES):
@@ -321,14 +466,7 @@ class RandomWebsites(Files):
             some = rng.sample(list(self.good), rng.choice((1, 1, 2, 5)))
             self.now = {a: rng.choice(UNREACHED) if rng.random() < .15 else spoil(rng, self.good[a]) for a in some}
             with self.subTest(seed=SEED, n=n, addresses=some):
-                self.visit()
-                sent = self.sent()
-                self.check(sent)
-                again = self.start()  # what was saved is what was shown
-                self.check(again)
-                for part in ("deals", "giveaways"):
-                    self.assertEqual(again[part]["games"], sent[part]["games"])
-                self.assertEqual({g["id"]: g for g in again["library"]["games"]}, {g["id"]: g for g in sent["library"]["games"]})
+                self.look_after(self.STEPS)
 
 
 REAL_UPDATE = saves.update
