@@ -184,7 +184,7 @@ def fetch(address, most=5_000_000):
 
 
 def ask_json(address, **query):
-    return json.loads(fetch(address + "?" + urllib.parse.urlencode(query)))
+    return datafiles.parsed(fetch(address + "?" + urllib.parse.urlencode(query)))
 
 
 def from_steam(title):
@@ -268,7 +268,7 @@ def find_covers(title):
 
     def one(source):
         try:
-            return SOURCES[source](title)
+            return [row for row in SOURCES[source](title) if isinstance(row[0], str) and isinstance(row[1], str)]
         except (OSError, ValueError, LookupError, TypeError, AttributeError):
             return None
 

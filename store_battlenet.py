@@ -4,7 +4,6 @@ Battle.net keeps no list of the games on the account. But its log says which lic
 catalog says which game each license is for. The log also holds names and account numbers: those are never read out or kept.
 """
 import glob
-import json
 import os
 import re
 import threading
@@ -12,6 +11,7 @@ import time
 from datetime import datetime, timezone
 
 import system
+from datafiles import parsed
 from store_common import StoreError, StoreMissing, chosen_folders, folder_made, load_json, make_game, proto_fields
 
 LABEL = "Battle.net"
@@ -36,7 +36,7 @@ GENRES = {
     "STRATEGY_CARD_GAME": ["Card Game", "Strategy"], "TEAM_BASED_ACTION": ["Action", "Shooter"],
 }
 BLIZZARD = {"ANBS", "D1", "D3", "Fen", "GRY", "Hero", "OSI", "Pro", "RTRO", "S1", "S2", "W1", "W1R", "W2", "W2R", "W3", "WTCG", "WoW", "WoWC", "WoWF"}
-UNREADABLE = (OSError, ValueError, TypeError, AttributeError, LookupError)
+UNREADABLE = (OSError, ValueError, TypeError, AttributeError, LookupError, OverflowError)
 
 judged = set()  # the games whose ownership was clear at the last read. Battle.net may delete a log or part of its catalog
 
@@ -69,7 +69,7 @@ def read_catalog():
                     if f.read(1) != b"{":
                         continue
                     f.seek(0)
-                    part = json.load(f)
+                    part = parsed(f.read())
                 key, when = part.get("fragment_id"), os.path.getmtime(path)
             except UNREADABLE:
                 continue

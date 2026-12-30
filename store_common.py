@@ -1,9 +1,10 @@
 """What the files for each store share. See stores.py for how a store is added."""
-import json
 import os
 import re
 import time
 from datetime import datetime, timezone
+
+from datafiles import parsed
 
 
 class StoreError(Exception):
@@ -83,7 +84,7 @@ def score(value):
     """A score from 1 to 100 as a whole number, or None. Stores write 0 or nothing when there isn't one."""
     try:
         value = round(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return value if 0 < value <= 100 else None
 
@@ -94,7 +95,7 @@ def year_of(unix):
 
 def load_json(path):
     with open(path, encoding="utf-8") as f:
-        return json.load(f)
+        return parsed(f.read())
 
 
 def newest_in_logs(files, pattern):

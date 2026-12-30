@@ -5,7 +5,6 @@ covers GOG and smaller shops and asks for a link back. Nothing about the user or
 Amazon Luna has no list a program may use, so the page only links to it.
 """
 import html
-import json
 import os
 import re
 import threading
@@ -68,7 +67,7 @@ def save():
 def fetch(source):
     request = urllib.request.Request(ADDRESS[source], headers={"User-Agent": "Game-Shelf/1.0"})
     with web.urlopen(request, timeout=20) as r:
-        return json.loads(r.read(10_000_000))
+        return datafiles.parsed(r.read(10_000_000))
 
 
 def key(title):

@@ -122,7 +122,7 @@ def add_missing(name, found, known):
 
 
 def title_of(game):
-    return game["title"] or saves.page_for(game) or f"{LABELS[game['store']]} game {game['_link']}"
+    return game["title"] or saves.page_for(game) or f"{LABELS.get(game['store'], 'Custom')} game {game['_link']}"
 
 
 def load_library():
@@ -174,7 +174,7 @@ def read_stores():
         try:
             with lock:
                 known = known_ids(name)
-            found = read(known)
+            found = [stores.from_file(g, g["id"].partition(":")[2]) for g in read(known)]
             error = None
         except stores.StoreError as e:
             if isinstance(e, stores.StoreMissing) or not stores.find_root(name) and any(g["store"] == name for g in games.values()):
@@ -359,7 +359,7 @@ def folder_size(path, arrived=None):
                     elif e.is_file(follow_symlinks=False):
                         size = e.stat(follow_symlinks=False).st_size
                         total += arrived(e.path, size) if arrived else size
-        except OSError:
+        except (OSError, ValueError):
             pass
     return total
 
@@ -510,7 +510,8 @@ def read_sources():
     found, failed, notes = {}, [], []
     for source, read in SOURCES.items():
         try:
-            found[source], said = read()
+            groups, said = read()
+            found[source] = {name: ids for name, ids in groups.items() if isinstance(name, str) and datafiles.are_texts(ids)}
             notes += said
         except Exception:
             logs.problem()

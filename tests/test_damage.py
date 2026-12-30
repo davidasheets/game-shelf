@@ -1,0 +1,356 @@
+"""Damaged files of the launchers, damaged files of Game-Shelf itself, and answers from websites that make no sense.
+
+A launcher's file may at most give an error for its store: the last good list stays, and what's saved and sent to the page can still be
+used. The same goes for the other two. test_malformed.py has the fixed damage to Game-Shelf's own files.
+The fixed tests try the same damage each time. The random ones make up their own, from a fixed seed. For more of that:
+
+    py -m tests.test_damage 10          for ten minutes, with new seeds
+    py -m tests.test_damage seed 12345  that one again, when it has found something
+"""
+import http.client
+import io
+import json
+import os
+import random
+import sqlite3
+import sys
+import time
+import unittest
+import urllib.error
+import urllib.parse
+
+import addons
+import app
+import custom
+import datafiles
+import deals
+import giveaways
+import logs
+import online
+import saves
+import store_common
+import store_gog
+import stores
+import updates
+import web
+import wishlists
+
+from . import made_up
+from .damage import BROKEN, Launchers, spoil, spoil_database, spoiled_everywhere
+from .test_malformed import GOOD, Files
+
+SEED = 1
+
+
+class Fixed(Launchers):
+    def test_every_file_broken_in_every_way(self):
+        for store, files in self.files.items():
+            for path, good in files.items():
+                ways = {**BROKEN, "cut in half": good[:len(good) // 2], "the end is missing": good[:-1], "zeros at the end": good[:len(good) // 2] + bytes(len(good) - len(good) // 2)}
+                for what, data in ways.items():
+                    with self.subTest(store=store, file=os.path.basename(path), what=what):
+                        self.look_at_damage(store, {path: data})
+
+    def test_a_wrong_value_anywhere_in_a_json_file(self):
+        tried = 0
+        for store, files in self.files.items():
+            for path, good in files.items():
+                try:
+                    data = json.loads(good)
+                except ValueError:
+                    continue
+                for where, now in spoiled_everywhere(data):
+                    with self.subTest(store=store, file=os.path.basename(path), where=where):
+                        self.look_at_damage(store, {path: json.dumps(now).encode()})
+                    tried += 1
+        self.assertGreater(tried, 500)
+
+    def test_a_wrong_value_anywhere_in_galaxys_database(self):
+        path = next(p for p in self.files["gog"] if p.endswith(".db"))
+        db = sqlite3.connect(path)
+        columns = {t: [r[1] for r in db.execute(f"PRAGMA table_info({t})")] for t, in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+        db.close()
+        changes = [f"DROP TABLE {t}" for t in columns] + [f"DELETE FROM {t}" for t in columns]
+        changes += [f"UPDATE {t} SET {c} = {value}" for t, names in columns.items() for c in names for value in ("NULL", "'x'", "''", "-1", "1.5", "9e999", "x'FFFE'", "'[]'", "'{}'", "'null'")]
+        for change in changes:
+            with self.subTest(change):
+                self.look_at_damage("gog", {path: self.changed(path, change)})
+
+    def changed(self, path, change):
+        copy = os.path.join(self.folder, "copy.db")
+        self.put(copy, self.files["gog"][path])
+        db = sqlite3.connect(copy)
+        db.execute(change)
+        db.commit()
+        db.close()
+        with open(copy, "rb") as f:
+            return f.read()
+
+    def test_a_number_for_a_folder(self):
+        path = next(p for p in self.files["epic"] if p.endswith("installations.jsonl"))
+        for number in (b"5", b"99999999999999999999"):  # Python takes a number for a file that's open
+            self.look_at_damage("epic", {path: b'{"installationId": "i2", "artifactId": "Two", "complete": false, "dir": %s}' % number})
+
+    def test_a_repaired_file_brings_everything_back(self):
+        for store, files in self.files.items():
+            for path in files:
+                with self.subTest(store=store, file=os.path.basename(path)):
+                    self.look_at_damage(store, {path: b"\0" * 9})
+                    self.look(store)
+                    self.assertEqual({i: g for i, g in app.games.items() if i in self.usual[store]}, self.usual[store])
+
+
+class RandomLaunchers(Launchers):
+    CASES = 150  # for each store
+
+    def damaged(self, store):
+        files = self.files[store]
+        for n in range(self.CASES):
+            rng = random.Random(f"{SEED} {store} {n}")
+            some = rng.sample(sorted(files), min(rng.choice((1, 1, 1, 2)), len(files)))
+            with self.subTest(seed=SEED, store=store, n=n, files=[os.path.basename(p) for p in some]):
+                now = {}
+                for path in some:
+                    if files[path].startswith(b"SQLite") and rng.random() < .7:
+                        copy = os.path.join(self.folder, "copy.db")
+                        self.put(copy, files[path])
+                        spoil_database(rng, copy)
+                        with open(copy, "rb") as f:
+                            now[path] = f.read()
+                    else:
+                        now[path] = spoil(rng, files[path])
+                self.look_at_damage(store, now)
+
+    def test_steam(self):
+        self.damaged("steam")
+
+    def test_epic(self):
+        self.damaged("epic")
+
+    def test_gog(self):
+        self.damaged("gog")
+
+    def test_battlenet(self):
+        self.damaged("battlenet")
+
+
+class RandomFiles(Files):
+    CASES = 250
+
+    def test_files_of_game_shelf(self):
+        self.all_good()
+        for n in range(self.CASES):
+            rng = random.Random(f"{SEED} files {n}")
+            some = rng.sample(sorted(GOOD), rng.choice((1, 1, 2, 4)))
+            with self.subTest(seed=SEED, n=n, files=some):
+                damaged = {name: spoil(rng, json.dumps({"version": datafiles.FORMATS[name], "data": GOOD[name]}).encode()) for name in some}
+                try:
+                    for name, raw in damaged.items():
+                        self.write(name, raw)
+                    self.check(self.start())
+                    self.check(self.start())  # what was set aside or upgraded doesn't stop the next start either
+                except datafiles.CantStart:  # this one says why, and every file is still there as it was, or in "backup" if it was upgraded. A key is made anew
+                    kept = []
+                    for folder, _, names in os.walk(app.DATA):
+                        for name in names:
+                            with open(os.path.join(folder, name), "rb") as f:
+                                kept.append(f.read())
+                    self.assertFalse([name for name, raw in damaged.items() if raw not in kept and name != "cover-key.json"])
+                finally:
+                    for name in some:
+                        self.write(name, data=GOOD[name])
+
+
+# ---------------------------------------------------------------- websites
+
+def item(number, name, **more):
+    """What Steam says about one of its games, with everything that any look-up asks for."""
+    return {"appid": number, "visible": True, "name": name, "reviews": {"summary_filtered": {"review_score": 8, "review_count": 100, "percent_positive": 90}},
+            "best_purchase_option": {"final_price_in_cents": "499", "original_price_in_cents": "998"}, "game_rating": {"agency": 4, "rating": "16"},
+            "release": {"steam_release_date": 1598540400}, "basic_info": {"publishers": [{"name": "Plum"}]}, "tags": [{"tagid": 19, "weight": 5}, {"tagid": 21, "weight": 9}],
+            "assets": {"asset_url_format": "steam/apps/${FILENAME}?t=1", "small_capsule": "s.jpg", "library_capsule": "l.jpg"}, **more}
+
+
+def answers():
+    """{beginning of an address: a good answer from there}. The first one that fits counts."""
+    soon = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 5 * 86400))
+    listed = [{"gameID": "500", "external": "Portal 2", "steamAppID": "620", "cheapest": "1.99", "thumb": "https://example.com/a.jpg"}, {"gameID": "501", "external": "Moon (GOG)", "steamAppID": None, "cheapest": "2"}]
+    shop = {"promotionalOffers": [{"promotionalOffers": [{"startDate": "2024-01-01T00:00:00.000Z", "endDate": soon, "discountSetting": {"discountPercentage": 0}}]}], "upcomingPromotionalOffers": []}
+    page = {"title": "Damson", "index": 1, "original": {"source": "https://example.com/a.jpg"}, "imageinfo": [{"url": "https://example.com/b.jpg"}],
+            "revisions": [{"slots": {"main": {"*": "{{Infobox game|cover = Damson.jpg|{{Infobox game/row/developer|Me}}{{Infobox game/row/date|Windows|May 1, 2020}}{{Infobox game/row/taxonomy/genres|RPG, Puzzle}}}}"}}}]}
+    good = {
+        saves.SOURCE: "".join(f"Game {n}:\n  steam:\n    id: {n + 5000}\n" for n in range(1000)) + '"Apple":\n  files:\n    <base>/save:\n      tags:\n        - save\n      when:\n        - os: windows\n'
+                      "          store: steam\n  id:\n    steamExtra:\n      - 9\n  steam:\n    id: 1\n  gog:\n    id: 3\n",
+        "https://store.steampowered.com/api/storesearch/": {"items": [{"id": 40, "name": "Damson"}, {"id": 41, "name": "Cherry"}]},
+        "https://api.steampowered.com/IStoreBrowseService/GetItems/": {"response": {"store_items": [item(n, name) for n, name in ((1, "Apple"), (12, "Zebra"), (13, "Ape"), (40, "Damson"), (41, "Cherry"), (620, "Portal 2"))]}},
+        wishlists.STEAM: {"response": {"items": [{"appid": 620, "priority": 1, "date_added": 1700000000}]}},
+        "https://www.gog.com/u/": '<span class="user" gog-user="456">',
+        "https://embed.gog.com/public_wishlist/": {"totalPages": 1, "products": [{"id": 5, "title": "Moon", "image": "//images-1.gog-statics.com/abc", "url": "/en/game/moon"}, {"id": 6, "title": "Star", "image": None}]},
+        "https://api.gog.com/v2/games/": {"_embedded": {"features": [{"id": "single", "name": "x"}], "tags": [{"name": "Dark"}], "pegiRating": {"ageRating": 12}, "esrbRating": {"ageRating": 17}}},
+        "https://api.gog.com/products/prices": {"_embedded": {"items": [{"_embedded": {"product": {"id": n}, "prices": [{"currency": {"code": "USD"}, "basePrice": "999 USD", "finalPrice": "149 USD"}]}} for n in (5, 6, 31)]}},
+        addons.NAMES: [{"id": 31, "title": "Moon", "slug": "moon_pack"}, {"id": 32, "title": "Gift", "slug": "../x"}],
+        "https://cdn.gog.com/": {"product": {"depots": [{"productId": "3", "size": 500, "languages": ["en"], "osBitness": ["64"]}, {"productId": "31", "size": 100}]}},
+        deals.API + "games?ids": {n: {"info": {}, "cheapestPriceEver": {"price": "1.99", "date": 1600000000}, "deals": [{"storeID": "1", "dealID": "ab%3D", "price": "4.99", "retailPrice": "9.99"}, {"storeID": "7", "dealID": "c", "price": "3", "retailPrice": "9"}]} for n in ("500", "501")},
+        deals.API + "games": listed,
+        deals.API + "deals": [{"gameID": "500", "steamAppID": "620", "salePrice": "1"}],
+        deals.API + "stores": [{"storeID": "1", "storeName": "Steam"}, {"storeID": "7", "storeName": "GOG"}],
+        giveaways.ADDRESS["epic"]: {"data": {"Catalog": {"searchStore": {"elements": [{"title": "Plum", "promotions": shop, "offerMappings": [{"pageSlug": "plum-1"}], "catalogNs": {"mappings": []}, "categories": [{"path": "games"}],
+                                    "keyImages": [{"type": "OfferImageWide", "url": "https://example.com/a.jpg"}], "price": {"totalPrice": {"originalPrice": 999, "fmtPrice": {"originalPrice": "$9.99"}}}}]}}}},
+        giveaways.ADDRESS["steam"]: {"results_html": '<a href="https://store.steampowered.com/app/77/x"><img src="https://example.com/a.jpg"><span class="title">Pear</span><div data-price-final="0" data-discount="100">'
+                                                     '<div class="discount_original_price">$5.00</div></a>'},
+        giveaways.ADDRESS["gamerpower"]: [{"title": "Quince (GOG) Giveaway", "open_giveaway_url": "https://www.gamerpower.com/open/x", "platforms": "PC, GOG", "end_date": soon[:10] + " 23:59:00", "worth": "$3.99", "thumbnail": "https://example.com/a.jpg"}],
+        "https://catalog.gog.com/": {"products": [{"title": "Damson", "coverVertical": "https://example.com/a.png"}]},
+        "https://en.wikipedia.org/": {"query": {"pages": {"1": page}}},
+        custom.WIKI: {"query": {"pages": {"1": page, "2": {**page, "title": "File:Damson.jpg"}}, "normalized": [{"from": "File:Damson.jpg", "to": "File:Damson.jpg"}]}},
+        updates.LATEST: {"tag_name": "v9.0.0", "body": "New things", "assets": [{"name": name, "size": 100, "digest": "sha256:" + "a" * 64, "browser_download_url": f"{updates.RELEASES}/download/v9.0.0/{name}"}
+                                                                               for name in (updates.NAME, updates.NAME + ".sig")]}}
+    return {address: (text if isinstance(text, str) else json.dumps(text)).encode() for address, text in good.items()}
+
+
+class Reply(io.BytesIO):
+    headers = {"ETag": "x"}
+
+
+class BrokenOff(Reply):
+    def read(self, most=-1):
+        raise http.client.IncompleteRead(b"{")
+
+
+UNREACHED = [lambda code=code, after=after: urllib.error.HTTPError("https://example.com", code, "No", {"Retry-After": after}, io.BytesIO(b"[]"))
+             for code, after in ((400, "5"), (401, ""), (403, "x"), (404, "5"), (429, "60"), (429, "-1"), (429, "9" * 30), (429, "\xb2"), (500, "5"), (503, "x"))]
+UNREACHED += [lambda: urllib.error.URLError("no such place"), TimeoutError, ConnectionResetError, lambda: http.client.BadStatusLine("x"), lambda: http.client.RemoteDisconnected("x"), lambda: BrokenOff()]
+SAID = (stores.StoreError, deals.DealsError, wishlists.WishlistError, giveaways.GiveawayError, custom.CustomError, updates.UpdateError)  # in words for the user
+
+
+class RandomWebsites(Files):
+    CASES = 120
+
+    def setUp(self):
+        super().setUp()
+        self.good = answers()
+        for name in ("problem", "note"):
+            self.replace(logs, name, lambda *args: None)
+        self.replace(web.opener, "open", self.open)
+        self.replace(time, "sleep", lambda seconds: None)
+        self.replace(saves, "update", REAL_UPDATE)
+        self.replace(store_gog, "builds_and_owned", lambda: ({"3": "https://cdn.gog.com/a"}, set()))
+        self.replace(wishlists, "accounts", lambda: {"steam": ("123", "Me"), "gog": ("Me", "Me")})
+        self.replace(online, "waiting", [])
+        self.replace(online, "results", {})
+        self.replace(online, "state", {"now": "", "finished": 0})
+        self.settings, self.marks = json.dumps(deals.settings), json.dumps(giveaways.marks)
+        self.library = {g["id"]: g for g in (
+            stores.make_game("steam", "1", "Apple", dlc=store_common.dlc_list({11: "Mine"}, [11, 12, 13])), stores.make_game("gog", "3", "Cherry", dlc=store_common.dlc_list({}, ["gog_31", "gog_32"])),
+            stores.make_game("epic", "4", "Damson"))}
+
+    def open(self, request, timeout):
+        address = next(a for a in self.good if request.full_url.startswith(a))
+        self.asked.add(address)
+        now = self.now.get(address, self.good[address])
+        if isinstance(now, bytes):
+            return Reply(now)
+        now = now()
+        if isinstance(now, BaseException):
+            raise now
+        return now
+
+    def visit(self):
+        """Everything that asks a website something. Returns the problems the user is told of."""
+        self.asked, told = set(), []
+
+        def ask(what, *args):
+            try:
+                answer = what(*args)
+            except SAID as e:
+                told.append(str(e))
+                return {}
+            json.dumps(answer, ensure_ascii=False, allow_nan=False).encode()
+            return answer
+
+        for name in os.listdir(app.DATA):
+            os.remove(os.path.join(app.DATA, name))
+        for kept, first in ((deals.settings, self.settings), (giveaways.marks, self.marks)):
+            kept.clear()
+            kept.update(json.loads(first))
+        deals.offered.clear()
+        self.write("library.json", data=self.library)
+        self.start()
+        for name in online.ALL:
+            online.state["now"] = name
+            online.run(app.listed_games)
+            if not online.results[name]["ok"]:
+                told.append(online.results[name]["text"])
+        ask(addons.update_prices, ["steam:12", "gog:31"])
+        told += ask(giveaways.handle, {"action": "check"}).get("problems", [])
+        for store in ("steam", "gog"):
+            ask(wishlists.handle, {"store": store})
+        ask(deals.handle, {"action": "check", "all": True})
+        for game in ask(deals.handle, {"action": "search", "text": "Moon"}).get("found", []):
+            ask(deals.handle, {"action": "add", "id": game["id"]})
+            ask(deals.handle, {"action": "check", "id": game["id"]})
+        told += ask(custom.find_covers, "Damson").get("failed", [])
+        ask(updates.check, "1.2.0", True)
+        return told
+
+    def test_a_usual_day(self):
+        self.now = {}
+        self.assertEqual(self.visit(), ["That game is already on your wishlist."])
+        self.assertEqual(self.asked, self.good.keys())
+        sent = self.sent()
+        self.check(sent)
+        self.assertEqual((len(sent["deals"]["games"]), len(sent["giveaways"]["games"])), (3, 3))
+
+    def test_found_before(self):
+        """What the random tests found once: (beginning of the address, the answer)."""
+        steam, shop = "https://api.steampowered.com/IStoreBrowseService/GetItems/", deals.API + "games?ids"
+        for address, answer in ((shop, b'{"500": {}}'), (shop, b'{"500": {"cheapestPriceEver": {"price": 1, "date": NaN}, "deals": []}}'), (deals.API + "games", UNREACHED[-1]), (deals.API + "games", UNREACHED[7]),
+                                (giveaways.ADDRESS["gamerpower"], UNREACHED[-1]), (giveaways.ADDRESS["epic"], self.good[giveaways.ADDRESS["epic"]].replace(b"Plum", b"\\ud800")),
+                                ("https://catalog.gog.com/", b'{"products": [{"title": "Damson", "coverVertical": 1.5}]}'),
+                                ("https://api.gog.com/products/prices", self.good["https://api.gog.com/products/prices"].replace(b'"999 USD"', b"null")),
+                                (steam, self.good[steam].replace(b'"percent_positive": 90', b'"percent_positive": {}'))):
+            with self.subTest(address=address, answer=answer):
+                self.now = {address: answer}
+                self.visit()
+                sent = self.sent()
+                self.check(sent)
+                self.assertEqual({g["id"]: g for g in self.start()["library"]["games"]}, {g["id"]: g for g in sent["library"]["games"]})
+
+    def test_answers_from_websites(self):
+        for n in range(self.CASES):
+            rng = random.Random(f"{SEED} websites {n}")
+            some = rng.sample(list(self.good), rng.choice((1, 1, 2, 5)))
+            self.now = {a: rng.choice(UNREACHED) if rng.random() < .15 else spoil(rng, self.good[a]) for a in some}
+            with self.subTest(seed=SEED, n=n, addresses=some):
+                self.visit()
+                sent = self.sent()
+                self.check(sent)
+                again = self.start()  # what was saved is what was shown
+                self.check(again)
+                for part in ("deals", "giveaways"):
+                    self.assertEqual(again[part]["games"], sent[part]["games"])
+                self.assertEqual({g["id"]: g for g in again["library"]["games"]}, {g["id"]: g for g in sent["library"]["games"]})
+
+
+REAL_UPDATE = saves.update
+
+
+def longer(minutes=0, seed=None):
+    """Run the random tests with new seeds until the time is up or one finds something."""
+    global SEED
+    until, rounds = time.monotonic() + minutes * 60, 0
+    while True:
+        SEED = seed or random.SystemRandom().randrange(10**9)
+        print(f"Seed {SEED}", flush=True)
+        done = unittest.TextTestRunner(verbosity=0).run(unittest.TestSuite(map(unittest.defaultTestLoader.loadTestsFromTestCase, (RandomLaunchers, RandomFiles, RandomWebsites))))
+        rounds += 1
+        if not done.wasSuccessful():
+            sys.exit(f"Found something. Do the same again with: py -m tests.test_damage seed {SEED}")
+        if time.monotonic() >= until:
+            return print(f"{rounds} rounds, and nothing found.")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["seed"]:
+        longer(seed=int(sys.argv[2]))
+    else:
+        longer(float(sys.argv[1]) if sys.argv[1:] else 1)

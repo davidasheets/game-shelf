@@ -1,12 +1,12 @@
 """GOG: its library, installs, links and download sizes. See stores.py for what each store's file offers."""
 import glob
-import json
 import os
 import re
 import sqlite3
 import urllib.parse
 
 import system
+from datafiles import parsed
 from store_common import (StoreError, StoreMissing, chosen_folders, dlc_list, folder_made, iso_to_unix, make_game, newest_in_logs, score,
                           year_of)
 
@@ -67,7 +67,7 @@ def read(known=frozenset()):
                 "SELECT g.releaseKey, t.type, g.value FROM GamePieces g JOIN GamePieceTypes t "
                 "ON t.id = g.gamePieceTypeId WHERE g.releaseKey LIKE 'gog\\_%' ESCAPE '\\' "
                 "AND t.type IN ('title', 'originalTitle', 'meta', 'originalImages', 'summary', 'dlcs')"):
-            pieces.setdefault(key, {})[kind] = json.loads(value)
+            pieces.setdefault(key, {})[kind] = parsed(value)
         minutes = dict(db.execute("SELECT releaseKey, minutesInGame FROM GameTimes"))
         last = dict(db.execute("SELECT gameReleaseKey, lastPlayedDate FROM LastPlayedDates"))
         bought = dict(db.execute(
@@ -138,7 +138,7 @@ def own_notes():
         return {"hidden": [], "scores": {}}
     try:
         hidden = [key.replace("_", ":", 1) for key, in db.execute("SELECT releaseKey FROM UserReleaseProperties WHERE isHidden = 1")]
-        stars = {key.replace("_", ":", 1): (json.loads(value) or {}).get("myRating") for key, value in db.execute(
+        stars = {key.replace("_", ":", 1): (parsed(value) or {}).get("myRating") for key, value in db.execute(
             "SELECT g.releaseKey, g.value FROM GamePieces g JOIN GamePieceTypes t ON t.id = g.gamePieceTypeId WHERE t.type = 'myRating'")}
     finally:
         db.close()
@@ -179,7 +179,7 @@ def install_state(game, number):
         if db.execute("SELECT 1 FROM InstalledBaseProducts WHERE productId = ?", (int(number),)).fetchone():
             return {"done": True}
         row = db.execute("SELECT installationPath FROM BaseModificationTargets WHERE productId = ?", (int(number),)).fetchone()
-        return {"path": row[0]} if row else None
+        return {"path": row[0]} if row and isinstance(row[0], str) else None
     finally:
         db.close()
 
@@ -201,23 +201,26 @@ def builds_and_owned():
     """({number: address of the details of its current version}, numbers of the games and add-ons owned)"""
     db = open_galaxy()
     try:
-        links = {str(n): newest_build(json.loads(m)) for n, m in db.execute("SELECT productId, manifest FROM Builds")}
+        links = {str(n): newest_build(m) for n, m in db.execute("SELECT productId, manifest FROM Builds")}
         owned = {k[4:] for k, in db.execute("SELECT DISTINCT releaseKey FROM LibraryReleases WHERE releaseKey LIKE 'gog\\_%' ESCAPE '\\'")}
     finally:
         db.close()
     return links, owned
 
 
-def newest_build(record):
-    """The address of the details of GOG's current Windows version of a game."""
-    builds = [b for b in record.get("items") or [] if b.get("os") == "windows" and not b.get("branch")]
-    if not builds:
+def newest_build(manifest):
+    """The address of the details of GOG's current Windows version of a game, or None if the manifest doesn't say."""
+    try:
+        builds = [b for b in parsed(manifest).get("items") or [] if b.get("os") == "windows" and not b.get("branch")]
+        if not builds:
+            return None
+        build = max(builds, key=lambda b: b.get("date_published") or "")
+        url = (build.get("urls") or [{}])[0].get("url") or build.get("link") or ""
+        parts = urllib.parse.urlsplit(url)
+        safe = parts.scheme == "https" and (parts.hostname or "").endswith((".gog.com", ".gcdn.co"))
+        return url if safe else None
+    except (ValueError, TypeError, AttributeError, LookupError):
         return None
-    build = max(builds, key=lambda b: b.get("date_published") or "")
-    url = (build.get("urls") or [{}])[0].get("url") or build.get("link") or ""
-    parts = urllib.parse.urlsplit(url)
-    safe = parts.scheme == "https" and (parts.hostname or "").endswith((".gog.com", ".gcdn.co"))
-    return url if safe else None
 
 
 def products_of(part, number):

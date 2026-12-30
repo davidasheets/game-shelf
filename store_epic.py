@@ -1,10 +1,10 @@
 """Epic: its library, installs and links. See stores.py for what each store's file offers."""
 import glob
-import json
 import os
 import re
 
 import system
+from datafiles import parsed
 from store_common import StoreError, StoreMissing, chosen_folders, dlc_list, folder_made, iso_to_unix, load_json, make_game, newest_in_logs
 
 LABEL = "Epic Games"
@@ -54,7 +54,7 @@ def collection_names(names):
     """
     try:
         path = os.path.join(os.path.dirname(library_files()[1]), "collections-cache.json")
-        listed = {c["collectionId"]: c["name"] for c in load_json(path)["items"]}
+        listed = {c["collectionId"]: c["name"] for c in load_json(path)["items"] if isinstance(c["name"], str)}
     except (StoreError, OSError, ValueError, KeyError, TypeError):
         return False
     names.clear()
@@ -102,7 +102,7 @@ def read_installs(root):
     if os.path.exists(journal):
         with open(journal, encoding="utf-8") as f:
             for line in f:  # one line per change
-                entry = json.loads(line) if line.strip() else {}
+                entry = parsed(line) if line.strip() else {}
                 if entry.get("installationId"):
                     latest[entry["installationId"]] = entry
                     if entry.get("complete"):  # the first one is the install, later ones are updates

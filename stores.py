@@ -48,7 +48,7 @@ ALL = {"steam": store_steam, "gog": store_gog, "epic": store_epic, "battlenet": 
 LABELS = {name: store.LABEL for name, store in ALL.items()}
 MARKS = {name: store.MARK for name, store in ALL.items()}
 READERS = {name: store.read for name, store in ALL.items()}
-UNREADABLE = (OSError, ValueError, TypeError, AttributeError, LookupError, struct.error, sqlite3.Error, StoreError)
+UNREADABLE = (OSError, ValueError, TypeError, AttributeError, LookupError, OverflowError, struct.error, sqlite3.Error, StoreError)
 
 
 def find_root(store):
@@ -96,7 +96,7 @@ def one_spelling(listed):
                 for k, counts in spellings.items()}  # when it's a tie, "Atlus" rather than "ATLUS" or "atlus"
         for g in listed:
             for f in fields:
-                g[f] = list(dict.fromkeys(best[key(n)] for n in names(g, f))) if f in ("genres", "tags") else best[key(g[f])]
+                g[f] = list(dict.fromkeys(best[key(tidy(n))] for n in names(g, f))) if f in ("genres", "tags") else best[key(tidy(g[f]))]
 
 
 # ---------------------------------------------------------------- having a launcher do something

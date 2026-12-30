@@ -4,7 +4,6 @@ Steam keeps this for every game (see store_steam.py). Epic's launcher writes it 
 there. GOG publishes a small file per game, which is fetched only when the user asks.
 """
 import gzip
-import json
 import os
 import sqlite3
 import threading
@@ -83,7 +82,7 @@ def fetch(url):
                 data = reply.read(20_000_000)
             for unpack in (zlib.decompress, gzip.decompress, bytes):
                 try:
-                    return json.loads(unpack(data))
+                    return datafiles.parsed(unpack(data))
                 except (OSError, ValueError, zlib.error):
                     pass
             return None

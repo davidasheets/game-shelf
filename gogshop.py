@@ -2,12 +2,12 @@
 
 GOG gives its prices to anyone and is sent only the games' numbers. Steam's numbers come from the PCGamingWiki list on this PC (saves.py).
 """
-import json
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
+import datafiles
 import logs
 import reviews
 import saves
@@ -34,7 +34,7 @@ def prices(numbers):
         url = PRICES + urllib.parse.quote(",".join(numbers[at:at + AT_ONCE]))
         try:
             with web.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-shelf"}), timeout=20) as reply:
-                items = json.loads(reply.read(5_000_000))["_embedded"]["items"]
+                items = datafiles.parsed(reply.read(5_000_000))["_embedded"]["items"]
             for inside in (i["_embedded"] for i in items):
                 for p in inside["prices"]:
                     now = amount(p.get("finalPrice"))

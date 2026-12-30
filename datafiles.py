@@ -114,7 +114,12 @@ def parsed(text):
     def finite(number):
         return float(number) if math.isfinite(float(number)) else None
     try:
-        return json.loads(text, parse_constant=lambda name: None, parse_float=finite)
+        if isinstance(text, bytes):
+            text = text.decode("utf-8-sig")
+        found = json.loads(text, parse_constant=lambda name: None, parse_float=finite)
+        if "\\ud" in text.lower():  # maybe half a character, which can't be saved
+            found = json.loads(json.dumps(found, ensure_ascii=False).encode("utf-8", "replace"))
+        return found
     except RecursionError:
         raise ValueError("It's nested too deeply.") from None
 
@@ -126,7 +131,7 @@ def is_text(value):
 
 
 def is_number(value):
-    return type(value) in (int, float)
+    return type(value) is int or type(value) is float and math.isfinite(value)
 
 
 def are_texts(value):

@@ -6,13 +6,13 @@ right before it's replaced (standalone\\Signed.cs); here it only has to be about
 to put the new exe in place of the old one and open it. Without that window, the page only links to the release.
 """
 import hashlib
-import json
 import os
 import re
 import shutil
 import threading
 import urllib.request
 
+import datafiles
 import logs
 import web
 
@@ -51,7 +51,7 @@ def latest():
     file that can be checked."""
     try:
         with web.urlopen(request(LATEST, Accept="application/vnd.github+json"), timeout=15) as reply:
-            release = json.loads(reply.read(5_000_000))
+            release = datafiles.parsed(reply.read(5_000_000))
         version = release["tag_name"].removeprefix("v")
         if not numbers(version):
             raise ValueError("an unknown kind of version")

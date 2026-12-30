@@ -1,4 +1,6 @@
 """Requests to other sites. They only ever go over https, even when a site sends us on to another address."""
+import contextlib
+import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,7 +20,13 @@ class SecureRedirects(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(SecureRedirects)
 
 
+@contextlib.contextmanager
 def urlopen(request, timeout):
+    """For "with". Any trouble with the connection is an OSError, also when the answer breaks off while it's being read."""
     if not secure(request.full_url):
         raise urllib.error.URLError("only https addresses are used")
-    return opener.open(request, timeout=timeout)
+    try:
+        with opener.open(request, timeout=timeout) as reply:
+            yield reply
+    except http.client.HTTPException as e:
+        raise urllib.error.URLError(f"the answer broke off or made no sense ({type(e).__name__})") from e

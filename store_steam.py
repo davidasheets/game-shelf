@@ -1,6 +1,5 @@
 """Steam: its library, installs and links. See stores.py for what each store's file offers."""
 import glob
-import json
 import os
 import re
 import struct
@@ -8,6 +7,7 @@ import time
 
 import steam_tags
 import system
+from datafiles import parsed
 from store_common import (StoreError, StoreMissing, chosen_folders, dlc_list, folder_made, load_json, make_game, proto_fields, score,
                           year_of)
 
@@ -461,7 +461,7 @@ def saved_collections():
     path = user and os.path.join(user, "cloudstorage", "cloud-storage-namespace-1.json")
     if not path or not os.path.exists(path):
         return []
-    return [json.loads(entry["value"]) for key, entry in load_json(path)
+    return [parsed(entry["value"]) for key, entry in load_json(path)
             if key.startswith("user-collections.") and entry.get("value") and not entry.get("is_deleted")]
 
 

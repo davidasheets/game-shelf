@@ -138,7 +138,15 @@ For developers: all of this is in `datafiles.py`. To change a format, raise the 
 
 ## Tests
 
-`py -m unittest` runs the unit tests in `tests`, in a few seconds. They cover reading the stores, saved data and its upgrades, categories, hidden games, statuses and scores, save folders, the wishlist, giveaways, who the local server answers, and the filters, grouping and menus of the page. They only use made-up games in a temporary folder: they never read your library, go online or start a game or launcher. GitHub runs them on every upload and before every release. The page's tests are in `tests/page_tests.js` and run in Microsoft Edge, without a window. They don't check how things look, so also try changes to `page.html` in the browser.
+`py -m unittest` runs the unit tests in `tests`, in about a minute. They cover reading the stores, saved data and its upgrades, categories, hidden games, statuses and scores, save folders, the wishlist, giveaways, who the local server answers, and the filters, grouping and menus of the page. They only use made-up games in a temporary folder: they never read your library, go online or start a game or launcher. GitHub runs them on every upload and before every release. The page's tests are in `tests/page_tests.js` and run in Microsoft Edge, without a window. They don't check how things look, so also try changes to `page.html` in the browser.
+
+`tests/test_damage.py` damages made-up files of the four launchers, the data files of Game-Shelf itself, and the answers from websites. Such a file may at most give an error for its store: the last good list has to stay, and what's saved and sent to the page has to be usable. Its fixed tests do the same damage every time: each launcher file broken in many ways, and a wrong value in every place of the JSON files and of Galaxy's database. Its random tests make up their own, the same each time too, as they start from a fixed seed. Before a release, run more of those with new seeds:
+
+    py -m tests.test_damage 10
+
+That goes on for ten minutes, or until it finds something. Then it gives the command that does exactly the same again. Add a fixed test for whatever it finds. The launcher files it damages are made in `tests/damage.py`, so add whatever else Game-Shelf starts to read there, and answers of new websites to `answers` in `test_damage.py`.
+
+Read JSON with `datafiles.parsed`, not `json.loads`: it leaves out numbers the page can't read and characters that can't be saved, and says `ValueError` for anything damaged.
 
 ## Releasing a version on GitHub
 

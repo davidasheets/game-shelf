@@ -220,7 +220,8 @@ class Connections(Case):
     def test_only_encrypted_addresses(self):
         for address in ("http://x.example/", "file:///C:/Windows/win.ini", "ftp://x.example/"):
             with self.assertRaisesRegex(urllib.error.URLError, "https"):
-                web.urlopen(urllib.request.Request(address), timeout=1)
+                with web.urlopen(urllib.request.Request(address), timeout=1):
+                    pass
 
     def test_no_redirect_to_an_unencrypted_address(self):
         request, handler = urllib.request.Request("https://x.example/"), web.SecureRedirects()

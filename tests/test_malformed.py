@@ -78,7 +78,9 @@ def fits(value, like):
     return type(value) is type(like) or type(value) in numbers and type(like) in numbers
 
 
-class Malformed(AppCase):
+class Files(AppCase):
+    """Starts Game-Shelf with the data files a test has written. test_damage.py uses this too."""
+
     def setUp(self):
         super().setUp()
         for module, name in ((reviews, "table"), (sizes, "table"), (gameinfo, "table"), (addons, "table"), (saves, "table"), (saves, "by_id"), (saves, "by_title"),
@@ -110,8 +112,14 @@ class Malformed(AppCase):
             app.load_everything()
             app.games.update(custom.listed())  # as a refresh does
             saves.load_saved()
+            return self.sent()
+
+    def sent(self):
+        """What the page gets now."""
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             sent = {"library": app.snapshot(), "online": app.online.about(app.listed_games()), "deals": deals.public(), "giveaways": giveaways.public()}
         text = json.dumps(sent)
+        json.dumps(sent, ensure_ascii=False).encode()  # as the server sends it
         for bad in ("NaN", "Infinity"):  # JavaScript can't read these
             self.assertNotIn(bad, text)
         return json.loads(text)
@@ -134,6 +142,8 @@ class Malformed(AppCase):
         for name in datafiles.FORMATS:
             self.write(name, data=GOOD[name])
 
+
+class Malformed(Files):
     def test_every_data_file_is_tried(self):
         self.assertEqual(GOOD.keys(), datafiles.FORMATS.keys())
         self.all_good()
@@ -182,6 +192,14 @@ class Malformed(AppCase):
         self.assertEqual(sorted(g["id"] for g in self.start()["library"]["games"]), ["custom:c2", "steam:2"])
         with open(custom.FILE + ".damaged", encoding="utf-8") as f:
             self.assertIn("c1", f.read())
+
+    def test_a_custom_game_without_a_title_gets_one(self):
+        self.write("custom-games.json", data={"c1": {**custom.blank(), "title": ""}})
+        self.assertEqual([g["title"] for g in self.start()["library"]["games"]], ["Custom game c1"])
+
+    def test_invisible_characters_in_names(self):
+        self.write("library.json", data={"gog:1": {**GAME, "developer": "\0Me\u200b", "genres": ["\0", "Puz\ufeffzle"]}})
+        self.assertEqual(self.start()["library"]["games"][0]["developer"], "Me")
 
     def test_one_wrong_field_leaves_the_others(self):
         self.all_good()

@@ -4,7 +4,7 @@ CheapShark's rules: look things up when someone asks rather than in bulk, say wh
 and send people to deals through CheapShark's own links. So nothing here runs by itself, apart from the once-a-day
 check that the user can turn on, and that covers only the games on the wishlist.
 """
-import json
+import contextlib
 import os
 import re
 import threading
@@ -93,6 +93,16 @@ def due():
 
 # ---------------------------------------------------------------- asking CheapShark
 
+@contextlib.contextmanager
+def understood():
+    """Say so when CheapShark's answer isn't in the form it always was."""
+    try:
+        yield
+    except (ValueError, LookupError, TypeError, AttributeError, OverflowError) as e:
+        logs.problem()
+        raise DealsError("CheapShark's answer wasn't understood. Try again later.") from e
+
+
 def fetch(path, **query):
     """One request, never less than a second after the one before."""
     global last_request
@@ -103,11 +113,11 @@ def fetch(path, **query):
     request = urllib.request.Request(API + path + "?" + urllib.parse.urlencode(query), headers={"User-Agent": "Game-Shelf/1.0"})
     try:
         with web.urlopen(request, timeout=20) as r:
-            return json.loads(r.read(5_000_000))
+            return datafiles.parsed(r.read(5_000_000))
     except urllib.error.HTTPError as e:
         if e.code == 429:
             after = e.headers.get("Retry-After") or ""
-            wait = min(int(after), 7 * 86400) if after.isdigit() else 3600
+            wait = min(int(after), 7 * 86400) if re.fullmatch(r"\d+", after, re.A) else 3600
             with lock:
                 settings["waitUntil"] = time.time() + wait
                 save()
@@ -445,7 +455,8 @@ def bring_in(store, found, listed):
 def handle(body):
     action, number = body.get("action"), body.get("id")
     if action == "search":
-        return {"found": search(body.get("text"))}
+        with understood():
+            return {"found": search(body.get("text"))}
     if action == "checking":
         return {"ids": list(asked_now)}
     if action in ("check", "daily-check"):
@@ -453,11 +464,12 @@ def handle(body):
             return public()  # another check is running already
         left = 0
         try:
-            if action == "check":
-                left = check(None, NEW_AT_ONCE) if body.get("all") else check([number], 1)
-            elif due():
-                look_up(not_looked_up(waited_for=True)[:LIST])  # the user waits for their prices, so they have to be known at CheapShark
-                check()
+            with understood():
+                if action == "check":
+                    left = check(None, NEW_AT_ONCE) if body.get("all") else check([number], 1)
+                elif due():
+                    look_up(not_looked_up(waited_for=True)[:LIST])  # the user waits for their prices, so they have to be known at CheapShark
+                    check()
         finally:
             asked_now.clear()
             asking.release()

@@ -57,7 +57,7 @@ def fetch(url):
     for wait in (2, 6, None):
         try:
             with web.urlopen(request, timeout=20) as reply:
-                return json.loads(reply.read(20_000_000))
+                return datafiles.parsed(reply.read(20_000_000))
         except urllib.error.HTTPError as e:
             if e.code == 429 or e.code == 403:
                 raise LookupFailed("Steam asked for fewer requests. Try again in a few minutes.")
@@ -122,7 +122,9 @@ def best(apps, names, info, main=()):
         item = info.get(app) or {}
         review = (item.get("reviews") or {}).get("summary_filtered") or {}
         name = saves.title_key(item.get("name") or "")
-        if not review.get("review_score") or not (name in names or app in main and any(fits(n, name) for n in names)):
+        if not all(datafiles.is_number(review.get(k)) for k in ("review_score", "review_count", "percent_positive")):
+            continue
+        if not review["review_score"] or not (name in names or app in main and any(fits(n, name) for n in names)):
             continue
         if not found or review["review_count"] > found["count"]:
             found = {"app": app, "name": item["name"], "percent": review["percent_positive"],

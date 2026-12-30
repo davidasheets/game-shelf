@@ -10,6 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import datafiles
 import deals
 import gogshop
 import logs
@@ -34,7 +35,7 @@ class WishlistError(Exception):
     """What went wrong, in words for the user."""
 
 
-def ask(url, store, read=json.loads):
+def ask(url, store, read=datafiles.parsed):
     try:
         with web.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-shelf"}), timeout=20) as reply:
             return read(reply.read(20_000_000))
