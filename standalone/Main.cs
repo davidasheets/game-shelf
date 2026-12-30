@@ -86,6 +86,8 @@ static class Program
         try
         {
             if (!File.Exists(fresh)) throw new IOException("The new version isn't there any more.");
+            string problem = Signed.Problem(fresh, fresh + ".sig", Application.ProductVersion, Keys());
+            if (problem != null) throw new IOException(problem);
             if (File.Exists(old)) File.Delete(old);
             Patiently(() => File.Move(exe, old));
             moved = true;
@@ -111,6 +113,12 @@ static class Program
                 Tell("Game-Shelf couldn't be updated.\n\n" + worse.Message + "\n\nIf Game-Shelf.exe is gone, the version from before is here:\n" + old);
             }
         }
+    }
+
+    // The public halves of the keys that updates are signed with, see build.py. Without any, no update is accepted.
+    static string[] Keys()
+    {
+        using (var reader = new StreamReader(Resource("update-keys.txt"))) return reader.ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
     }
 
     static bool Expected(Exception e) { return e is IOException || e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception; }

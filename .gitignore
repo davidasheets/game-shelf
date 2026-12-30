@@ -10,6 +10,9 @@ Game?Shelf?data/
 *.dll
 /standalone/webview2/
 
+# Private keys. They belong somewhere else entirely, this is only in case.
+*.key
+
 # Leftovers
 __pycache__/
 *.py[co]

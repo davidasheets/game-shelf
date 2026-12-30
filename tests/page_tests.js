@@ -395,6 +395,44 @@ test("New giveaways stand out until the page is opened",async()=>{
   }finally{window.fetch=real;[give,gfresh]=was;showPage("games");showFold(slim);drawGive()}
 });
 
+test("Luna's section says when you last looked there, and only there",async()=>{
+  const real=window.fetch,was=[give,gfresh],ago=d=>{const t=new Date();t.setHours(12);t.setDate(t.getDate()-d);return t/1000};let sent=[];
+  window.fetch=async(url,o)=>{if(url!=="/api/giveaways")return real(url,o);sent.push(JSON.parse(o.body).action);return new Response(JSON.stringify({...give,lunaAt:Date.now()/1000}))};
+  const link=()=>$("glist").querySelector('[data-key="luna"]'),said=()=>link().closest("p").nextElementSibling,stay=e=>e.preventDefault();
+  addEventListener("click",stay);
+  try{
+    give={games:[],hidden:[],seen:[],daily:false,due:false,checked:1,problems:[]};showPage("give");
+    same(said().textContent,"You haven't looked there from here yet.","Never");
+    for(const [days,text,green] of [[0,"today.",0],[1,"yesterday.",0],[6,"6 days ago.",0],[7,"7 days ago, on ",1],[40,"40 days ago, on ",1]]){
+      give.lunaAt=ago(days);drawGive();
+      same([said().textContent.startsWith("You last looked "+text),said().querySelectorAll(".hit").length,$("gcount").textContent,document.body.classList.contains("news")],[true,green,"",false],days+" days");
+    }
+    link().click();await patient(()=>said().textContent==="You last looked today.");same(sent,["luna"],"Pressing the button");
+  }finally{removeEventListener("click",stay);window.fetch=real;[give,gfresh]=was;showPage("games");drawGive()}
+});
+
+test("An upcoming giveaway says when it starts, and is new once it has",async()=>{
+  const real=window.fetch,was=[give,gfresh],now=Date.now()/1000;
+  const g=(id,more={})=>({id,store:"epic",title:"Gift "+id,link:"https://store.epicgames.com/x",image:"",worth:"",steam:"",starts:null,ends:now+9e5,endDay:"",...more});
+  const state=(games,seen=[])=>({games,hidden:[],seen,daily:false,due:false,checked:1,problems:[]});let asked=0;
+  window.fetch=async(url,o)=>{if(url!=="/api/giveaways")return real(url,o);asked++;return new Response(JSON.stringify({...give,seen:give.games.filter(g=>!soon(g)).map(g=>g.id)}))};
+  const acts=()=>[...$("glist").querySelectorAll(".wacts")].map(a=>[a.textContent.includes("Not free yet"),a.querySelectorAll(".btn").length]),count=()=>$("gcount").textContent;
+  try{
+    const late=d=>{const t=new Date();t.setDate(t.getDate()+d);t.setHours(23,59,59,0);return {starts:t/1000}};
+    same([giveStarts(late(0)).startsWith("Not free yet, starts today at "),giveStarts(late(1)).includes("starts tomorrow at"),/today|tomorrow/.test(giveStarts(late(2)))],[true,true,false],"Which day");
+    give=state([g("late1",{starts:now+9e4})]);showPage("give");
+    same([acts(),asked,count()],[[[true,0]],0,""],"Listed, without buttons or being seen");
+    showPage("games");$("toast").textContent="";
+    give=state([g("late2",{starts:Date.now()/1000+.4}),g("late3",{title:"Mystery Game 3",starts:Date.now()/1000+.4})]);drawGive();
+    same([count(),$("toast").textContent],["",""],"Before it starts");
+    await patient(()=>count()==="2 new 2");same($("toast").firstChild.textContent,"New giveaway to claim: Gift late2.","When it starts, without the stand-in");
+    $("toast").textContent="";await checkGive("check");same($("toast").textContent,"","Said once");
+    give=state([g("late4",{starts:Date.now()/1000+.4})]);showPage("give");same(acts(),[[true,0]],"With the page open");
+    await patient(()=>give.seen.length===1);same([acts(),$("toast").textContent,$("glist").textContent.includes("New")],[[[false,3]],"",true],"The buttons come by themselves");
+    give=state([g("late5",{ends:Date.now()/1000+.4})],["late5"]);drawGive();same(acts().length,1,"Until it ends");await patient(()=>!acts().length);
+  }finally{window.fetch=real;[give,gfresh]=was;showPage("games");drawGive()}
+});
+
 test("Giveaways that can't be claimed, or that you see arrive, aren't announced",async()=>{
   const real=window.fetch,was=[give,gfresh],mine=lib.games.find(x=>x.store==="steam"&&!x.gone&&!x.sharedBy),now=Date.now()/1000;
   const g=(id,more={})=>({id,store:"epic",title:"Gift "+id,link:"https://store.epicgames.com/x",image:"",worth:"",steam:"",starts:null,ends:null,endDay:"",...more});
@@ -427,6 +465,7 @@ test("A new version is offered once, and can be skipped",async()=>{
     await lookForUpdate(true);same($("update").open,true,"Unless it's looked for");$("update").close();
     found={...NEWER,version:"1.3.1"};await lookForUpdate();same($("update").open,true,"A later one is offered");$("update").close();
     found={...NEWER,canInstall:false};await lookForUpdate(true);same([!!inUpdate("[data-now]"),inUpdate("a.btn").href],[false,NEWER.page],"In a browser there's only a link");$("update").close();
+    found={...NEWER,canInstall:false,signed:false};await lookForUpdate(true);same([!!inUpdate("[data-now]"),$("update").textContent.includes("has no signature")],[false,true],"Not signed");$("update").close();
     found={...NEWER,newer:false};await lookForUpdate();same($("toast").textContent,"","Nothing is said by itself");
     await lookForUpdate(true);same($("toast").textContent,"You have the latest version, 1.2.0.","But it is when looked for");
   }finally{api=real}

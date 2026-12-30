@@ -2,6 +2,8 @@
 
 It starts a copy in an empty temporary folder, so your own data isn't touched, looks at the window and the local server,
 and closes it again. It ends with an error if anything is wrong, which stops a release on GitHub.
+
+All of that happens on a desktop of its own that's never shown, so no windows appear while you work. To see them, add --show.
 """
 import ctypes
 import json
@@ -16,6 +18,9 @@ import urllib.error
 import urllib.request
 import winreg
 from ctypes import wintypes
+
+import build
+import signing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY = "key-for-this-check"
@@ -115,8 +120,26 @@ def end_with(pid, code):
     kernel.CloseHandle(handle)
 
 
-def check_update(exe, home):
-    """Put another version in place of this one, the way the server asks for it: by ending with the code 5."""
+def check_update(built, place):
+    """Put another version in place of this one, the way the server asks for it: by ending with the code 5.
+
+    The built exe has to refuse one that's signed with keys made here. A copy that differs only in accepting those keys shows the rest.
+    """
+    words = "only for this check"
+    for name in ("keys", "public", "ours"):
+        os.makedirs(os.path.join(place, name))
+    keys = {kind: signing.make_key(kind, os.path.join(place, "keys"), words, os.path.join(place, "public")) for kind in signing.KINDS}
+    public = signing.public_keys(os.path.join(place, "public"))
+    exe = os.path.join(place, "ours", "Game-Shelf.exe")
+    build.compile_exe(exe, public)
+    signed = lambda kind, data: signing.signature("99.0.0", data, keys[kind], words, public)
+    try_update(built, lambda data: signed("main", data), None)
+    try_update(exe, lambda data: signed("main", data), lambda data: signed("spare", data))
+
+
+def try_update(exe, first_signature, second_signature):
+    """Without a second signature, the exe shouldn't accept the first. With one, the first is for a file that's no program."""
+    home = os.path.join(os.path.dirname(exe), "Game-Shelf-data")
     folder, path = os.path.join(home, "update"), exe.replace("'", "''")
     with open(exe, "rb") as f:
         before = f.read()
@@ -130,11 +153,13 @@ def check_update(exe, home):
         app = running()
         return app if app and app.pid != but and "Game-Shelf" in windows(app) else None
 
-    def replace(app, new):
+    def replace(app, new, sign):
         server = wait(30, lambda: processes(f"$_.ParentProcessId -eq {app.pid} -and $_.Name -eq 'pythonw.exe'"))
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "Game-Shelf.exe"), "wb") as f:
             f.write(new)
+        with open(os.path.join(folder, "Game-Shelf.exe.sig"), "wb") as f:
+            f.write(sign(new))
         end_with(server[0], 5)
 
     def cleared():  # which it does once its page is open
@@ -145,20 +170,22 @@ def check_update(exe, home):
     try:
         wait(40, lambda: "Game-Shelf" in windows(first) and drawing(home))
         time.sleep(2)
-        replace(first, b"This isn't a program.")
+        replace(first, b"This isn't a program." if second_signature else after, first_signature)
         told = wait(40, lambda: next((w for title, w in windows(first).items() if title == "Game-Shelf"), None) if not drawing(home) else None)
-        check("an update that doesn't work is undone, and says so", told)
+        check("an update that doesn't work is undone, and says so" if second_signature else "an update signed by someone else is refused, and says so", told)
         with open(exe, "rb") as f:
-            check("the version from before is back", f.read() == before)
+            check("the version from before is back" if second_signature else "the exe is still the same", f.read() == before)
         user32.PostMessageW(told, 0x0010, 0, 0)
         app = wait(40, lambda: opened(first.pid))
         check("and it opens again", app)
         check("it shows the page", wait(40, lambda: drawing(home)) and cleared())
+        if not second_signature:
+            return
         time.sleep(2)
         old = app.pid
-        replace(app, after)
+        replace(app, after, second_signature)
         app = wait(60, lambda: opened(old))
-        check("an update opens the new version", app)
+        check("an update signed with the spare key opens the new version", app)
         with open(exe, "rb") as f:
             check("the new version is in place of the old one", f.read() == after)
         check("nothing is left of the update", cleared())
@@ -258,7 +285,57 @@ def check_server(exe, home, data):
     check("data from a newer version is left alone", done.returncode == 3 and "newer version" in done.stderr and start(data, "favorites.json") == newer, done.stderr[-300:])
 
 
+class Startup(ctypes.Structure):
+    """Windows' STARTUPINFOW. Python's own version of it has no place for the desktop."""
+    _fields_ = [("size", wintypes.DWORD), ("reserved", wintypes.LPWSTR), ("desktop", wintypes.LPWSTR), ("title", wintypes.LPWSTR),
+                *((name, wintypes.DWORD) for name in ("x", "y", "width", "height", "columns", "rows", "fill", "flags")),
+                ("show", wintypes.WORD), ("more", wintypes.WORD), ("data", ctypes.c_void_p), ("input", wintypes.HANDLE), ("output", wintypes.HANDLE), ("errors", wintypes.HANDLE)]
+
+
+class Started(ctypes.Structure):
+    _fields_ = [("process", wintypes.HANDLE), ("thread", wintypes.HANDLE), ("pid", wintypes.DWORD), ("tid", wintypes.DWORD)]
+
+
+def out_of_sight():
+    """Run this check on another desktop, which everything it starts then opens on too. Its exit code, or None if Windows won't make one."""
+    kernel, handle = ctypes.WinDLL("kernel32", use_last_error=True), wintypes.HANDLE
+    user32.CreateDesktopW.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    user32.CreateDesktopW.restype = kernel.GetStdHandle.restype = kernel.CreateJobObjectW.restype = handle
+    kernel.SetHandleInformation.argtypes = [handle, wintypes.DWORD, wintypes.DWORD]
+    kernel.SetInformationJobObject.argtypes = [handle, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [handle, handle]
+    kernel.WaitForSingleObject.argtypes = [handle, wintypes.DWORD]
+    kernel.GetExitCodeProcess.argtypes = [handle, ctypes.POINTER(wintypes.DWORD)]
+    name = f"Game-Shelf-check-{os.getpid()}"
+    if not user32.CreateDesktopW(name, None, None, 0, 0x10000000, None):  # with all rights. It's gone when the last program on it ends
+        return None
+    # Whatever is left there ends with this process, however that ends, since no one could see it to close it.
+    job, limits = kernel.CreateJobObjectW(None, None), (wintypes.DWORD * 36)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    limits[4] = 0x2000  # its LimitFlags: end everything in the job when the job's handle closes
+    if not kernel.SetInformationJobObject(job, 9, limits, ctypes.sizeof(limits)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    streams = [kernel.GetStdHandle(n) for n in (-10, -11, -12)]
+    for stream in streams:
+        kernel.SetHandleInformation(stream, 1, 1)  # so what it writes comes out here
+    startup, started = Startup(ctypes.sizeof(Startup), desktop=name, flags=0x100, input=streams[0], output=streams[1], errors=streams[2]), Started()
+    command = ctypes.create_unicode_buffer(subprocess.list2cmdline([sys.executable, "-B", os.path.abspath(__file__), "--show"]))
+    if not kernel.CreateProcessW(None, command, None, None, True, 0, None, None, ctypes.byref(startup), ctypes.byref(started)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if not kernel.AssignProcessToJobObject(job, started.process):
+        raise ctypes.WinError(ctypes.get_last_error())
+    while kernel.WaitForSingleObject(started.process, 200) == 258:  # in short waits, so Ctrl+C works
+        pass
+    code = wintypes.DWORD()
+    kernel.GetExitCodeProcess(started.process, ctypes.byref(code))
+    return code.value
+
+
 def main():
+    if "--show" not in sys.argv[1:]:
+        code = out_of_sight()
+        if code is not None:
+            return code
+        print("Windows gave no other desktop, so the windows of this check will show.", flush=True)
     built = os.path.join(HERE, "Game-Shelf.exe")
     check("the exe was built", os.path.isfile(built) and os.path.getsize(built) > 5_000_000)
     folder = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-check-"))
@@ -267,7 +344,7 @@ def main():
         home = os.path.join(folder, "Game-Shelf-data")
         check_window(exe, home)
         if has_webview():
-            check_update(exe, home)
+            check_update(exe, os.path.join(folder, "update"))
         check_server(exe, home, os.path.join(folder, "data"))
     finally:
         wait(10, lambda: shutil.rmtree(folder, ignore_errors=True) or not os.path.exists(folder))

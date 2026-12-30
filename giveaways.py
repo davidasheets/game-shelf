@@ -31,7 +31,7 @@ RETRY = 3600  # seconds before a list that failed is tried again
 lock = threading.RLock()  # for the data below
 asking = threading.Lock()  # one check at a time
 found = {}  # {source: {"games": [...], "checked": when it last worked, "tried": when it was last asked, "problem": ""}}
-marks = {"hidden": [], "seen": [], "daily": True}
+marks = {"hidden": [], "seen": [], "daily": True, "lunaAt": 0}  # lunaAt: when Luna's page was last opened from here
 
 
 class GiveawayError(Exception):
@@ -49,6 +49,9 @@ def load():
         for name in ("hidden", "seen"):
             marks[name] = [i for i in data[name] if isinstance(i, str)]
         marks["daily"] = data["daily"] is not False
+        marks["lunaAt"] = datafiles.fitted(data, {"lunaAt": 0})["lunaAt"]
+        early = upcoming()
+        marks["seen"] = [i for i in marks["seen"] if i not in early]  # versions up to 1.2.0 counted those as seen
     except FileNotFoundError:
         pass
     except (ValueError, LookupError, TypeError, AttributeError):
@@ -199,9 +202,14 @@ def stale(source):
     return source != "steam" and any(s["checked"] < t <= now for t in turns)
 
 
+def upcoming():
+    """Those that haven't started. They're listed, but only count as seen once they can be claimed."""
+    return {g["id"] for g in current() if g["starts"] and g["starts"] > time.time()}
+
+
 def public():
     with lock:
-        return {"games": current(), "hidden": marks["hidden"], "seen": marks["seen"], "daily": marks["daily"],
+        return {"games": current(), "hidden": marks["hidden"], "seen": marks["seen"], "daily": marks["daily"], "lunaAt": marks["lunaAt"],
                 "due": marks["daily"] and any(map(stale, NAMES)),
                 "checked": min((found[s]["checked"] if s in found else 0 for s in NAMES), default=0),
                 "problems": [found[s]["problem"] for s in NAMES if found.get(s, {}).get("problem")]}
@@ -231,9 +239,12 @@ def handle(body):
             marks["hidden"] = [i for i in marks["hidden"] if i != number] + [number] * (action == "hide")
             marks["hidden"] = marks["hidden"][-2000:]
         elif action == "seen":
-            marks["seen"] = [g["id"] for g in current()]
+            early = upcoming()
+            marks["seen"] = [g["id"] for g in current() if g["id"] not in early]
         elif action == "daily":
             marks["daily"] = body.get("on") is True
+        elif action == "luna":
+            marks["lunaAt"] = time.time()
         elif action != "list":
             raise GiveawayError("Game-Shelf doesn't know that request.")
         if action != "list":

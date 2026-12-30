@@ -873,7 +873,7 @@ setInterval(()=>{for(const e of $("wlist").querySelectorAll("[data-checked]"))e.
 setInterval(()=>{if(wish.daily)askWish({action:"list"}).then(now=>{if(now.due&&!wbusy){wish=now;dailyWish()}}).catch(()=>{})},36e5);
 
 // ---- giveaways: what each shop is giving away now, looked up once a day
-let give={games:[],hidden:[],seen:[],daily:false,due:false,checked:0,problems:[]},gbusy=false,gfresh=new Set(),gshow=false,gother=false;
+let give={games:[],hidden:[],seen:[],lunaAt:0,daily:false,due:false,checked:0,problems:[]},gbusy=false,gfresh=new Set(),gshow=false,gother=false;
 const GIVERS=[["epic","Epic"],["steam","Steam"],["gog","GOG"],["luna","Amazon Luna"]];
 const askGive=body=>api("giveaways",body);
 // Games whose Claim button was pressed. The store's launcher has to notice the claim before Game-Shelf can, so look again for an hour.
@@ -890,13 +890,43 @@ function givePage(g){
 }
 function giveEnds(g){
   const day=(t,o)=>new Date(t).toLocaleString(undefined,o);
-  if(soon(g))return "Starts "+day(g.starts*1000,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  if(soon(g))return g.ends?"Until "+day(g.ends*1000,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";
   if(g.ends){const h=(g.ends-Date.now()/1000)/3600;return `${h<48?`<span class="hit">${h<1?"Less than an hour":h<1.5?"1 hour":Math.round(h)+" hours"} left</span>, until `:"Until "}${day(g.ends*1000,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}`}
   return g.endDay?"Until "+day(g.endDay+"T12:00",{weekday:"short",month:"short",day:"numeric"}):"No end date given";
 }
+// Stands where the buttons will be: "Not free yet, starts today at 11:00 AM"
+function giveStarts(g){
+  const at=new Date(g.starts*1000),next=new Date();next.setDate(next.getDate()+1);
+  const on=at.toDateString()===new Date().toDateString()?"today":at.toDateString()===next.toDateString()?"tomorrow":at.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"});
+  return `Not free yet, starts ${on} at ${at.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}`;
+}
 const toClaim=()=>{const hid=new Set(give.hidden);return give.games.filter(g=>(!g.ends||g.ends>Date.now()/1000)&&mainShop(g)&&!soon(g)&&!hid.has(g.id)&&!gotIt(g))};
 const newGive=()=>toClaim().filter(g=>!give.seen.includes(g.id)); // those that came since the page was last open
+// Game-Shelf can't read Luna's list, so it says how long ago you looked there yourself.
+function lunaLooked(){
+  if(!give.lunaAt)return "You haven't looked there from here yet.";
+  const at=new Date(give.lunaAt*1000),days=Math.round((new Date().setHours(0,0,0,0)-new Date(at).setHours(0,0,0,0))/864e5);
+  if(days<7)return `You last looked ${days<1?"today":days<2?"yesterday":days+" days ago"}.`;
+  return `<span class="hit">You last looked ${days} days ago</span>, on ${at.toLocaleDateString(undefined,{dateStyle:"medium"})}.`;
+}
+const unseen=()=>give.games.filter(g=>!soon(g)&&!give.seen.includes(g.id)); // one that hasn't started stays new until it has
+const gopened=Date.now()/1000,gtold=new Set();let gturn=0;
+// Says once which giveaways can be claimed now. Epic's "Mystery Game" is only a stand-in, so that waits for the real name.
+function tellGive(games){
+  const news=games.filter(g=>!gtold.has(g.id)&&!/^mystery game\b/i.test(g.title)).map(g=>{gtold.add(g.id);return g.title});
+  if(news.length&&page!=="give")toast(`${news.length===1?"New giveaway":`${news.length} new giveaways`} to claim: ${listOf(news.length>3?[...news.slice(0,3),`${news.length-3} more`]:news)}.`);
+}
+// Draws again the moment a giveaway starts or ends, and at least once an hour while one is due to.
+function awaitTurn(){
+  clearTimeout(gturn);
+  const now=Date.now()/1000,next=Math.min(...give.games.flatMap(g=>[g.starts,g.ends]).filter(t=>t>now));
+  if(next<Infinity)gturn=setTimeout(()=>{
+    drawGive();tellGive(newGive().filter(g=>g.starts>gopened));
+    if(page==="give"&&unseen().length)seenGive();
+  },Math.min((next-now)*1000+50,36e5));
+}
 function drawGive(){
+  awaitTurn();
   const live=give.games.filter(g=>!g.ends||g.ends>Date.now()/1000),hid=new Set(give.hidden),claim=toClaim(),news=page==="give"?0:newGive().length;
   $("gcount").innerHTML=(news?`<span class="gnew">${news} new</span> `:"")+(claim.length||"");
   document.body.classList.toggle("news",news>0);foldSays();
@@ -906,14 +936,14 @@ function drawGive(){
     const off=hid.has(g.id),got=gotIt(g),shop=givePage(g),own=got?"":ownedIn(g.title,g.steam);
     return `<div class="wgame${off||got?" off":""}"><div class="wrow"><div class="wpic">${g.image?`<img alt="" loading="lazy" src="${esc(g.image)}">`:""}</div>
      <div class="wname"><b>${esc(g.title)}</b>${gfresh.has(g.id)&&!got&&!off?' <small class="hit" style="display:inline">New</small>':""}<small>${giveEnds(g)}</small><small>${[mainShop(g)?"":esc(g.store),g.worth?"Usually "+esc(g.worth):""].filter(Boolean).join(" · ")}</small>${got?`<small class="hit">Already in your ${STORES[g.store]} library</small>`:own?`<small class="hit">You own this on ${esc(own)}</small>`:""}${claiming.has(g.id)&&!got?`<small>Claimed it? It shows here once the ${STORES[g.store]} launcher has noticed. <button class="link" data-gopen="${g.store}" data-key="open${esc(g.id)}">Open ${STORES[g.store]}</button> to speed that up.</small>`:""}</div>
-     <div class="wacts">${soon(g)||got?"":`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" data-claim="${esc(g.id)}" data-key="claim${esc(g.id)}" aria-label="Claim ${esc(g.title)}">Claim</a>`}${soon(g)?"":`<a class="btn" href="${esc(shop.url)}" target="_blank" rel="noopener noreferrer" data-key="shop${esc(g.id)}" title="${esc(shop.how)}" aria-label="Open ${esc(g.title)} on ${STORES[shopStore()]}">Open on ${STORES[shopStore()]}</a>`}${soon(g)?"":`<button class="btn" data-ghide="${esc(g.id)}" data-on="${off?"":1}" data-key="hide${esc(g.id)}" aria-label="${off?"Show":"Hide"} ${esc(g.title)}">${off?"Unhide":"Hide"}</button>`}</div></div></div>`};
+     <div class="wacts">${soon(g)&&!got?`<span class="meta">${giveStarts(g)}</span>`:""}${soon(g)||got?"":`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" data-claim="${esc(g.id)}" data-key="claim${esc(g.id)}" aria-label="Claim ${esc(g.title)}">Claim</a>`}${soon(g)?"":`<a class="btn" href="${esc(shop.url)}" target="_blank" rel="noopener noreferrer" data-key="shop${esc(g.id)}" title="${esc(shop.how)}" aria-label="Open ${esc(g.title)} on ${STORES[shopStore()]}">Open on ${STORES[shopStore()]}</a>`}${soon(g)?"":`<button class="btn" data-ghide="${esc(g.id)}" data-on="${off?"":1}" data-key="hide${esc(g.id)}" aria-label="${off?"Show":"Hide"} ${esc(g.title)}">${off?"Unhide":"Hide"}</button>`}</div></div></div>`};
   const end=g=>g.ends||(g.endDay?Date.parse(g.endDay)/1000+86400:Infinity),rank=g=>gotIt(g)?2:soon(g)?1:0,order=(a,b)=>rank(a)-rank(b)||(end(a)===end(b)?0:end(a)-end(b))||collator.compare(a.title,b.title);
   const seen=live.filter(g=>gshow||!hid.has(g.id)).sort(order),none=give.checked?"Nothing free here right now.":gbusy?"Looking…":"Not checked yet.";
   gother=$("gother")?.open??gother;
   const at=document.activeElement,key=$("glist").contains(at)?at.dataset.key:null;
   $("glist").innerHTML=GIVERS.map(([k,name])=>{
     const some=seen.filter(g=>g.store===k);
-    return `<h3>${name}</h3>${some.map(row).join("")}${k==="luna"?'<p>Prime members get free games here each month. Game-Shelf can\'t read Amazon\'s list, so look there now and then. <a class="btn" style="color:inherit;margin-left:6px" href="https://luna.amazon.com/claims/home" target="_blank" rel="noopener noreferrer" data-key="luna">Open Luna\'s free games</a></p>':some.length?"":`<p class="meta">${none}</p>`}`}).join("")
+    return `<h3>${name}</h3>${some.map(row).join("")}${k==="luna"?'<p>Prime members get free games here each month. Game-Shelf can\'t read Amazon\'s list, so look there now and then. <a class="btn" style="color:inherit;margin-left:6px" href="https://luna.amazon.com/claims/home" target="_blank" rel="noopener noreferrer" data-key="luna">Open Luna\'s free games</a></p>'+`<p class="meta">${lunaLooked()}</p>`:some.length?"":`<p class="meta">${none}</p>`}`}).join("")
    +(n=>n.length?`<details id="gother"${gother?" open":""}><summary data-key="other">Other shops (${n.length})</summary>${n.map(row).join("")}</details>`:"")(seen.filter(g=>!mainShop(g)))
    +(n=>n?`<p><button class="link" data-gshow data-key="show">${gshow?"Leave out hidden":`Show hidden (${n})`}</button></p>`:"")(live.filter(g=>hid.has(g.id)).length);
   $("gnote").innerHTML=give.problems.length?`<p class="warn"><span>${esc(give.problems.join(" "))} ${give.games.length?"Showing what was found before. ":""}</span></p>`:"";
@@ -923,21 +953,20 @@ function drawGive(){
 }
 // Opening the page counts as having seen what's on it. "New" stays until the page is left.
 async function seenGive(){
-  const news=give.games.filter(g=>!give.seen.includes(g.id));
+  const news=unseen();
   gfresh=new Set(news.map(g=>g.id));drawGive();
   if(!news.length)return;
   try{give=await askGive({action:"seen"})}catch{}
 }
 async function checkGive(action){
   if(gbusy)return;
-  const before=new Set(give.games.map(g=>g.id));
+  const before=new Set(toClaim().map(g=>g.id));
   gbusy=true;drawGive();
   try{
     give=await askGive({action});
-    const news=newGive().filter(g=>!before.has(g.id)).map(g=>g.title);
-    if(news.length&&page!=="give")toast(`${news.length===1?"New giveaway":`${news.length} new giveaways`} to claim: ${listOf(news.length>3?[...news.slice(0,3),`${news.length-3} more`]:news)}.`);
+    tellGive(newGive().filter(g=>!before.has(g.id)));
   }catch(e){if(action==="check")toast(e.message)}finally{gbusy=false;drawGive()}
-  if(page==="give"&&!$("give").hidden&&give.games.some(g=>!give.seen.includes(g.id)))seenGive();
+  if(page==="give"&&!$("give").hidden&&unseen().length)seenGive();
 }
 $("gcheck").onclick=()=>checkGive("check");
 $("gdaily").onchange=attempt(async e=>{
@@ -947,6 +976,7 @@ $("gdaily").onchange=attempt(async e=>{
 });
 $("glist").addEventListener("click",attempt(async e=>{
   const c=e.target.closest("[data-claim]"),b=e.target.closest("button");
+  if(e.target.closest('[data-key="luna"]')){give=await askGive({action:"luna"});return drawGive()}
   if(c){const g=give.games.find(g=>g.id===c.dataset.claim);if(g&&STORES[g.store]){claiming.set(g.id,Date.now()+36e5);setTimeout(drawGive)}return}
   if(!b)return;
   if(b.dataset.gopen)return void await api("store",{store:b.dataset.gopen,action:"open"});
@@ -1966,12 +1996,12 @@ function releaseNotes(text){
   close();endList();
   return out;
 }
-function offerUpdate({version,current,canInstall,page,notes=""}){
+function offerUpdate({version,current,canInstall,signed=true,page,notes=""}){
   const d=$("update"),news=releaseNotes(notes);let busy=false;
   d.innerHTML=`<h2 id="uptitle">Game-Shelf ${esc(version)} is available</h2>
    <p>You have ${esc(current)}. <a href="${esc(page)}" target="_blank" rel="noopener">${news?"See it on GitHub":"See what's new"}</a></p>
    ${news?`<div class="news" tabindex="0" role="region" aria-label="What's new">${news}</div>`:""}
-   <p class="meta">${canInstall?"Game-Shelf downloads the new version, closes, and opens again. Your games, categories and settings stay as they are.":"Download it from its page on GitHub."}</p>
+   <p class="meta">${canInstall?"Game-Shelf downloads the new version, closes, and opens again. Your games, categories and settings stay as they are.":signed?"Download it from its page on GitHub.":"This version has no signature, so Game-Shelf can't tell whether it really comes from its maker, and won't install it by itself. Be careful with it: wait a while and check again."}</p>
    <progress hidden aria-label="Download" style="width:100%;accent-color:var(--accent)"></progress><p role="status"></p>
    <div class="acts">${canInstall?`<button class="btn main" data-now>Update and restart</button>`:`<a class="btn main" href="${esc(page)}" target="_blank" rel="noopener">Open the download page</a>`}
     <button class="btn" data-later>Later</button><button class="btn" data-skip style="margin-left:auto">Skip this version</button></div>`;

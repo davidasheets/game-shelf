@@ -15,24 +15,31 @@ from .test_app import AppCase
 EXE = b"MZ" + b"new version " * 60_000
 
 
+def signature(version="1.3.0", exe=EXE):
+    """One in the right form. Only the exe can tell whether it's real, see test_signing."""
+    return (f"Game-Shelf update\nversion: {version}\nsha256: {hashlib.sha256(exe).hexdigest()}\nalgorithm: rsa-3072-pss-sha256\nsignature: " + "A" * 512 + "\n").encode()
+
+
 class Updates(AppCase):
     def setUp(self):
         super().setUp()
         self.replace(updates, "state", {"done": 0, "total": 0, "stop": False})
-        self.release, self.sent, self.asked = self.make("1.3.0"), EXE, []
+        self.release, self.sent, self.signature, self.asked = self.make("1.3.0"), EXE, signature(), []
         self.replace(updates.web, "urlopen", self.urlopen)
 
-    def make(self, version, **changes):
-        asset = {"name": "Game-Shelf.exe", "size": len(EXE), "digest": "sha256:" + hashlib.sha256(EXE).hexdigest(),
-                 "browser_download_url": f"https://github.com/davidasheets/game-shelf/releases/download/v{version}/Game-Shelf.exe", **changes}
-        return {"tag_name": "v" + version, "assets": [{"name": "Game-Shelf.exe.sha256", "size": 9, "digest": None, "browser_download_url": "x"}, asset]}
+    def make(self, version, signed=None, **changes):
+        def asset(name, data, changes):
+            return {"name": name, "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                    "browser_download_url": f"https://github.com/davidasheets/game-shelf/releases/download/v{version}/{name}", **changes}
+        return {"tag_name": "v" + version, "assets": [{"name": "Game-Shelf.exe.sha256", "size": 9, "digest": None, "browser_download_url": "x"},
+                                                       asset("Game-Shelf.exe", EXE, changes), asset("Game-Shelf.exe.sig", signature(version), signed or {})]}
 
     def urlopen(self, request, timeout):
         self.asked.append(request.full_url)
         self.assertEqual(dict(request.header_items())["User-agent"], "game-shelf")  # nothing about the user
         if isinstance(self.sent, Exception):
             raise self.sent
-        return io.BytesIO(json.dumps(self.release).encode() if request.full_url == updates.LATEST else self.sent)
+        return io.BytesIO(json.dumps(self.release).encode() if request.full_url == updates.LATEST else self.signature if request.full_url.endswith(".sig") else self.sent)
 
     def fails(self, words, action):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(updates.UpdateError, words):
@@ -56,6 +63,22 @@ class Updates(AppCase):
                 self.assertEqual({k: updates.check("1.2.0", True)[k] for k in ("newer", "canInstall")}, {"newer": True, "canInstall": False})
                 self.fails("changed", lambda: updates.download("1.2.0", "1.3.0"))
 
+    def test_a_release_without_a_signature_is_not_installed(self):
+        for wrong in ({"name": "Other.sig"}, {"digest": None}, {"size": 0}, {"size": 5000}, {"browser_download_url": "https://example.com/Game-Shelf.exe.sig"}):
+            with self.subTest(wrong):
+                self.release = self.make("1.3.0", signed=wrong)
+                self.assertEqual({k: updates.check("1.2.0", True)[k] for k in ("newer", "canInstall", "signed")}, {"newer": True, "canInstall": False, "signed": False})
+                self.fails("changed", lambda: updates.download("1.2.0", "1.3.0"))
+        self.assertTrue(all(url == updates.LATEST for url in self.asked))
+
+    def test_a_signature_for_something_else_stops_before_the_download(self):
+        for other in (signature("1.2.9"), signature(exe=b"another"), signature()[:-1], signature() + b"x", signature().replace(b"\n", b"\r\n"), signature().replace(b"pss", b"xyz"), b"hello"):
+            with self.subTest(other[:60]):
+                self.signature, self.asked = other, []
+                self.release = self.make("1.3.0", signed={"size": len(other), "digest": "sha256:" + hashlib.sha256(other).hexdigest()})
+                self.fails("isn't signed", lambda: updates.download("1.2.0", "1.3.0"))
+                self.assertFalse([url for url in self.asked if url.endswith(".exe")])
+
     def test_strange_answers_are_a_plain_failure(self):
         for answer in ([], None, {}, {"message": "Not Found"}, {"tag_name": 5, "assets": []}, {"tag_name": "nightly", "assets": []}, {"tag_name": "v1.3.0", "assets": [5]}):
             with self.subTest(answer):
@@ -75,7 +98,9 @@ class Updates(AppCase):
         updates.download("1.2.0", "1.3.0")
         with open(updates.READY, "rb") as f:
             self.assertEqual(f.read(), EXE)
-        self.assertEqual((os.listdir(updates.FOLDER), updates.state["done"]), (["Game-Shelf.exe"], len(EXE)))
+        with open(updates.READY + ".sig", "rb") as f:
+            self.assertEqual(f.read(), signature())
+        self.assertEqual((sorted(os.listdir(updates.FOLDER)), updates.state["done"]), (["Game-Shelf.exe", "Game-Shelf.exe.sig"], len(EXE) + len(signature())))
 
     def test_a_damaged_download_is_thrown_away(self):
         for sent in (EXE[:-1], EXE + b"x", EXE[:-1] + b"x", b""):
@@ -93,7 +118,7 @@ class Updates(AppCase):
                 updates.state["stop"] = True
                 return super().read(*size)
         real = self.urlopen
-        self.replace(updates.web, "urlopen", lambda r, timeout: real(r, timeout) if r.full_url == updates.LATEST else Slow(EXE))
+        self.replace(updates.web, "urlopen", lambda r, timeout: real(r, timeout) if r.full_url == updates.LATEST else Slow(EXE) if r.full_url.endswith(".exe") else io.BytesIO(signature()))
         self.fails("canceled", lambda: updates.download("1.2.0", "1.3.0"))
         self.assertTrue(updates.lock.acquire(blocking=False))
         updates.lock.release()

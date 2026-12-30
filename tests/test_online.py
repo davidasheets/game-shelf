@@ -141,7 +141,7 @@ class Giveaways(Case):
     def setUp(self):
         super().setUp()
         self.replace(giveaways, "found", {})
-        self.replace(giveaways, "marks", {"hidden": [], "seen": [], "daily": True})
+        self.replace(giveaways, "marks", {"hidden": [], "seen": [], "daily": True, "lunaAt": 0})
         self.answers = {"epic": epic_list(), "steam": {"results_html": ""}, "gamerpower": []}
         self.replace(giveaways, "fetch", self.fetch)
 
@@ -183,6 +183,28 @@ class Giveaways(Case):
             now = self.check()
             self.assertEqual([g["title"] for g in now["games"]], ["Quest"])
             self.assertIn(said, now["problems"][0])
+
+    def test_an_upcoming_giveaway_is_only_seen_once_it_has_started(self):
+        self.answers["epic"] = epic_list(epic("Now", -100, 100), epic("Soon", 100, 200))
+        now, soon = (g["id"] for g in self.check()["games"])
+        self.assertEqual(giveaways.handle({"action": "seen"})["seen"], [now])
+        giveaways.marks["seen"].append(soon)  # as saved by 1.2.0
+        giveaways.save()
+        giveaways.load()
+        self.assertEqual(giveaways.public()["seen"], [now])
+        giveaways.found["epic"]["games"][1]["starts"] = 1
+        self.assertEqual(giveaways.handle({"action": "seen"})["seen"], [now, soon])
+
+    def test_when_luna_was_last_opened_is_kept(self):
+        self.assertEqual(self.check()["lunaAt"], 0)
+        at = giveaways.handle({"action": "luna"})["lunaAt"]
+        self.assertAlmostEqual(at, time.time(), delta=5)
+        giveaways.marks["lunaAt"] = 0
+        giveaways.load()
+        self.assertEqual(giveaways.public()["lunaAt"], at)
+        giveaways.datafiles.save(giveaways.FILE, {"found": {}, "hidden": [], "seen": [], "daily": True})  # as 1.2.0 saves it
+        giveaways.load()
+        self.assertEqual(giveaways.public()["lunaAt"], 0)
 
     def test_hiding_survives_a_restart(self):
         self.answers["epic"] = epic_list(epic("Quest", -100, 100))

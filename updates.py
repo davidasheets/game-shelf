@@ -1,7 +1,8 @@
 """Newer versions of Game-Shelf, from its releases on GitHub.
 
 The page asks once when it opens, unless that's turned off. Nothing is downloaded until the user agrees. A download has to have the
-size and SHA-256 fingerprint GitHub gives for it. Then the server ends with the code RESTART, which tells the window (standalone\\Main.cs)
+size and SHA-256 fingerprint GitHub gives for it, and comes with a signature file. Whether that signature is real is for the exe to say,
+right before it's replaced (standalone\\Signed.cs); here it only has to be about this version and this file. Then the server ends with the code RESTART, which tells the window (standalone\\Main.cs)
 to put the new exe in place of the old one and open it. Without that window, the page only links to the release.
 """
 import hashlib
@@ -23,6 +24,8 @@ FOLDER = os.path.join(os.environ.get("GAME_SHELF_DATA") or os.path.join(os.path.
 READY = os.path.join(FOLDER, NAME)  # Main.cs looks for it here
 RESTART = 5  # Main.cs knows this number too
 MOST = 200_000_000
+MOST_SIGNATURE = 4096
+SIGNED = re.compile(rb"Game-Shelf update\nversion: ([0-9.]+)\nsha256: ([0-9a-f]{64})\nalgorithm: rsa-3072-pss-sha256\nsignature: [A-Za-z0-9+/]{512}\n")
 MOST_NOTES = 20_000  # characters
 
 lock = threading.Lock()  # held while downloading
@@ -44,7 +47,8 @@ def request(url, **headers):
 
 
 def latest():
-    """The newest release: {"version", "notes", "url", "size", "sha256"}. The last three are None if it has no exe that can be checked."""
+    """The newest release: {"version", "notes", "exe", "signature"}. The last two are {"url", "size", "sha256"}, or None if there's no such
+    file that can be checked."""
     try:
         with web.urlopen(request(LATEST, Accept="application/vnd.github+json"), timeout=15) as reply:
             release = json.loads(reply.read(5_000_000))
@@ -52,12 +56,13 @@ def latest():
         if not numbers(version):
             raise ValueError("an unknown kind of version")
         notes = release.get("body")
-        found = {"version": version, "notes": notes[:MOST_NOTES] if isinstance(notes, str) else "", "url": None, "size": None, "sha256": None}
+        found = {"version": version, "notes": notes[:MOST_NOTES] if isinstance(notes, str) else "", "exe": None, "signature": None}
         for a in release["assets"]:
             size, digest = a["size"], str(a.get("digest"))
-            if (a["name"] == NAME and a["browser_download_url"] == f"{RELEASES}/download/v{version}/{NAME}" and type(size) is int and 0 < size <= MOST
-                    and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
-                found.update(url=a["browser_download_url"], size=size, sha256=digest.partition(":")[2])
+            for kind, name, most in (("exe", NAME, MOST), ("signature", NAME + ".sig", MOST_SIGNATURE)):
+                if (a["name"] == name and a["browser_download_url"] == f"{RELEASES}/download/v{version}/{name}" and type(size) is int and 0 < size <= most
+                        and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+                    found[kind] = {"url": a["browser_download_url"], "size": size, "sha256": digest.partition(":")[2]}
         return found
     except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:
         logs.note(f"Looking for a new version failed: {type(e).__name__}: {e}")
@@ -67,7 +72,25 @@ def latest():
 def check(current, in_window):
     found = latest()
     return {"current": current, "version": found["version"], "notes": found["notes"], "newer": numbers(found["version"]) > numbers(current),
-            "canInstall": bool(in_window and found["url"]), "page": f"{RELEASES}/tag/v{found['version']}"}
+            "canInstall": bool(in_window and found["exe"] and found["signature"]), "signed": bool(found["signature"]), "page": f"{RELEASES}/tag/v{found['version']}"}
+
+
+def fetch(part, path):
+    """Save one file of the release, if it's exactly the one GitHub describes. state["done"] counts along."""
+    seen, size = hashlib.sha256(), 0
+    with web.urlopen(request(part["url"]), timeout=30) as reply, open(path + ".part", "wb") as f:
+        while piece := reply.read(256 * 1024):
+            if state["stop"]:
+                raise UpdateError("The update was canceled.")
+            size += len(piece)
+            state["done"] += len(piece)
+            if size > part["size"]:
+                break
+            seen.update(piece)
+            f.write(piece)
+    if size != part["size"] or seen.hexdigest() != part["sha256"]:
+        raise UpdateError("The download is damaged or incomplete, so it wasn't used. Try again.")
+    os.replace(path + ".part", path)
 
 
 def download(current, version):
@@ -77,25 +100,18 @@ def download(current, version):
     try:
         state.update(done=0, total=0, stop=False)
         found = latest()
-        if found["version"] != version or not found["url"] or not numbers(version) > numbers(current):
+        if found["version"] != version or not found["exe"] or not found["signature"] or not numbers(version) > numbers(current):
             raise UpdateError("The latest version has changed. Check for updates again.")
-        state["total"] = found["size"]
+        state["total"] = found["exe"]["size"] + found["signature"]["size"]
         shutil.rmtree(FOLDER, ignore_errors=True)
         os.makedirs(FOLDER, exist_ok=True)
-        part, seen = READY + ".part", hashlib.sha256()
         try:
-            with web.urlopen(request(found["url"]), timeout=30) as reply, open(part, "wb") as f:
-                while piece := reply.read(256 * 1024):
-                    if state["stop"]:
-                        raise UpdateError("The update was canceled.")
-                    state["done"] += len(piece)
-                    if state["done"] > found["size"]:
-                        break
-                    seen.update(piece)
-                    f.write(piece)
-            if state["done"] != found["size"] or seen.hexdigest() != found["sha256"]:
-                raise UpdateError("The download is damaged or incomplete, so it wasn't used. Try again.")
-            os.replace(part, READY)
+            fetch(found["signature"], READY + ".sig")
+            with open(READY + ".sig", "rb") as f:
+                signed = SIGNED.fullmatch(f.read())
+            if not signed or (signed[1].decode(), signed[2].decode()) != (version, found["exe"]["sha256"]):
+                raise UpdateError("The new version isn't signed the way it should be, so it wasn't downloaded. Your version is unchanged.")
+            fetch(found["exe"], READY)
         except OSError as e:
             logs.note(f"Downloading the new version failed: {type(e).__name__}: {e}")
             raise UpdateError(f"The new version couldn't be downloaded ({e}). Your version is unchanged.") from e

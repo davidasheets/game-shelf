@@ -3,6 +3,9 @@
 It packs the app, the Python that runs this, and Microsoft's WebView2 files. Those last aren't kept with the code: the
 first build downloads them from NuGet, Microsoft's package site, into webview2\\ and checks that they're the expected ones.
 Only the files named here go in, so nothing from data\\ (your games, categories, favorites) is ever included.
+
+The public keys in keys\\ go in too, and the exe only accepts updates signed with one of them (signing.py). Without them it can still be
+built, but it refuses every update, so a release is built with --release, which insists on them.
 """
 import hashlib
 import io
@@ -15,6 +18,8 @@ import sys
 import urllib.request
 import zipfile
 import zlib
+
+import signing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)
@@ -166,7 +171,29 @@ def app_version():
         return re.search(r'^VERSION = "(\d+\.\d+\.\d+)"', f.read(), re.M)[1]
 
 
+def compile_exe(exe, keys):
+    """Make the exe from the parts in build\\, accepting updates signed with these keys: {"main": pem, "spare": pem}."""
+    moduli = "".join(signing.modulus(pem) + "\n" for pem in keys.values())
+    command = [CSC, "/nologo", "/target:winexe", "/optimize", "/platform:x64", f"/out:{exe}",
+               f"/win32icon:{os.path.join(OUT, 'app.ico')}", f"/win32manifest:{os.path.join(HERE, 'app.manifest')}",
+               "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.IO.Compression.dll",
+               f"/r:{os.path.join(PARTS, CORE)}", f"/r:{os.path.join(PARTS, FORMS)}",
+               f"/resource:{os.path.join(OUT, 'payload.zip')},payload.zip", f"/resource:{os.path.join(OUT, 'version.txt')},version.txt",
+               f"/resource:{write('update-keys.txt', moduli.encode())},update-keys.txt",
+               os.path.join(OUT, "version.cs"), os.path.join(HERE, "Main.cs"), os.path.join(HERE, "Signed.cs")]
+    done = subprocess.run(command, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(done.stdout + done.stderr)
+    return done.stdout
+
+
 def main():
+    try:
+        keys = signing.public_keys()
+    except signing.SigningError as e:
+        sys.exit(str(e))
+    if not keys and "--release" in sys.argv:
+        sys.exit("There are no keys in standalone\\keys, so this version could never be updated. Make them with signing.py first.")
     fetch_parts()
     os.makedirs(OUT, exist_ok=True)
     packed = payload()
@@ -176,16 +203,14 @@ def main():
     number = app_version()
     about = (f'[assembly: System.Reflection.AssemblyVersion("{number}.0")]\n[assembly: System.Reflection.AssemblyFileVersion("{number}.0")]\n'
              f'[assembly: System.Reflection.AssemblyInformationalVersion("{number}")]\n')
-    command = [CSC, "/nologo", "/target:winexe", "/optimize", "/platform:x64", f"/out:{EXE}",
-               f"/win32icon:{write('app.ico', icon())}", f"/win32manifest:{os.path.join(HERE, 'app.manifest')}",
-               "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.IO.Compression.dll",
-               f"/r:{os.path.join(PARTS, CORE)}", f"/r:{os.path.join(PARTS, FORMS)}",
-               f"/resource:{write('payload.zip', packed)},payload.zip", f"/resource:{write('version.txt', version.encode())},version.txt",
-               write("version.cs", about.encode()), os.path.join(HERE, "Main.cs")]
-    done = subprocess.run(command, capture_output=True, text=True)
-    if done.returncode:
-        sys.exit(done.stdout + done.stderr)
-    print(done.stdout + f"Built {EXE} ({os.path.getsize(EXE) / 1e6:.1f} MB)")
+    write("app.ico", icon())
+    write("payload.zip", packed)
+    write("version.txt", version.encode())
+    write("version.cs", about.encode())
+    said = compile_exe(EXE, keys)
+    if not keys:
+        print("There are no keys in standalone\\keys yet, so this exe refuses every update.")
+    print(said + f"Built {EXE} ({os.path.getsize(EXE) / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":

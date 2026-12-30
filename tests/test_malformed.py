@@ -35,7 +35,7 @@ GOOD = {
     "game-info.json": {"gog": {"1": {"checked": 1, "features": ["single"], "tags": ["Space"], "rating": RATING}}, "steam": {"2": {"checked": 1, "rating": RATING}}},
     "giveaways.json": {"found": {"epic": {"games": [{"id": "epic:moon", "store": "epic", "title": "Moon", "link": "https://store.epicgames.com/", "image": "",
                                                      "worth": "", "steam": "", "starts": 1, "ends": 2, "endDay": ""}],
-                                          "checked": 1.5, "tried": 1.5, "problem": ""}}, "hidden": ["x"], "seen": ["y"], "daily": True},
+                                          "checked": 1.5, "tried": 1.5, "problem": ""}}, "hidden": ["x"], "seen": ["y"], "daily": True, "lunaAt": 1.5},
     "install-sizes.json": {"gog": {"1": ["build", 5]}, "epic": {"3": 6}, "checked": 1},
     "last-view.json": {"settings": {"q": ""}, "name": "All"},
     "loaders.json": {"gog:1": {"path": "C:\\x.exe", "args": ""}},
