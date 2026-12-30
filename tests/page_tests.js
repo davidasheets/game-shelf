@@ -769,6 +769,14 @@ test("DLC that is newly always free stands out for a week, or until it's hidden"
     row().querySelector("[data-claimdlc]").click();await patient(()=>row().textContent.includes("Claimed it?"));same([...claiming.keys()],["dlc:steam:5"],"Watched for");
   }finally{removeEventListener("click",stay);claiming.clear();dshow=false;api=real;lib.games=was;take(lib);showPage("games")}
 });
+test("The name of a free DLC is a link only if that opens its own page",()=>{
+  const was=lib.games,full=was.find(g=>g.title==="Full"),x=(id,name,page)=>({id,name,page,price:[0,0],priced:1700000000});
+  try{
+    lib.games=[{...full,id:"gog:901",store:"gog",title:"Old Road 2",sharedBy:"",dlc:{owned:[],total:9,unsold:0,unasked:0,unowned:[x("1","Hat","old_road_2_hat"),x("2","Map",""),x("3","Tent","old_road_2")]}}];take(lib);showPage("give");
+    same([...$("gfree").querySelectorAll(".dgroup .wgame")].map(r=>[r.querySelector("b").textContent,r.querySelector(".dname")?.href,!!r.querySelector(".wacts a")]),
+      [["Hat","https://www.gog.com/en/game/old_road_2_hat",true],["Map",undefined,true],["Tent",undefined,true]],"Its own page, only a search, and the game's page");
+  }finally{lib.games=was;take(lib);showPage("games")}
+});
 test("Always free DLC is grouped for games with two or more, and can be hidden all at once",async()=>{
   const real=api,was=lib.games,full=was.find(g=>g.title==="Full"),sent=[],x=(id,name)=>({id,name,page:"",price:[0,0],priced:1700000000});
   const game=(id,title,...all)=>({...full,id:"steam:"+id,title,sharedBy:"",dlc:{owned:[],total:9,unsold:0,unasked:0,unowned:all}});
@@ -777,6 +785,7 @@ test("Always free DLC is grouped for games with two or more, and can be hidden a
   try{
     lib.games=[game(901,"Ape",x("1","Hat"),x("2","Map")),game(902,"Bee",x("3","Wing"))];take(lib);showPage("give");
     same([top(),heads(),alone()],["Always free: 3",[["Ape","2 DLC on Steam","Hide all","Hat","Map"]],["Wing"]],"Grouped");
+    same([...$("gfree").querySelectorAll(".dgroup .dname")].map(a=>a.href),[1,2].map(n=>"https://store.steampowered.com/app/"+n),"Names in a group are links too");
     api=async(path,body)=>path==="dlc-mark"?(sent.push(body),{}):{ids:[]};
     all().click();await patient(()=>!all());
     same([top(),heads(),alone(),$("glist").querySelector("[data-dshow]").textContent],["Always free: 1 (2 hidden)",[],["Wing"],"Show hidden DLC (2)"],"Hidden");
@@ -841,7 +850,7 @@ test("Free DLC for your own games is listed with the giveaways",async()=>{
     take(lib);
     same(rows(part()[0]),["<b>Skin|For Ape on Steam|Usually $4.99|Claim|Hide","Hat|For Ape on Steam|Usually $2.00|Claim|Hide"],"Free for now");
     same([$("gfree").open,$("gfree").firstChild.textContent,rows($("gfree"))],[false,"Always free: 1",["Map|For Zoo on Steam|Claim|Hide"]],"Always free");
-    same(part()[0].querySelector(".wacts a").href,"https://store.steampowered.com/app/91","Where to");
+    same([...part()[0].querySelector(".wgame").querySelectorAll(".wname b a,.wacts a")].map(a=>[a.href,a.target,a.rel]),Array(2).fill(["https://store.steampowered.com/app/91","_blank","noopener noreferrer"]),"The name and Claim go to the same page");
     $("gfree").open=true;
     api=async(path,body)=>{if(path!=="dlc-prices")return {ids:[]};sent.push(body.ids);return {prices:{"steam:95":{price:[2,2],priced:at+9e6},"steam:93":{price:[0,3],priced:at+9e6}},problem:""}};
     const b=$("glist").querySelector("[data-gprices]");b.click();same($("glist").querySelector("[data-gprices]").disabled,true,"While updating");

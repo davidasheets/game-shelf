@@ -245,7 +245,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 .manage hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 .manage small{display:block;padding:6px 10px;color:var(--dim);overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:8px;max-width:90vw;z-index:9}
-.gdlc .wacts{padding-left:0}#give .gdlc .fresh{border-left:3px solid var(--accent);padding-left:12px}#give .gfree{position:relative;margin-top:14px}#give #gfree summary{margin:0;padding:7px 100px 7px 0}.gfree>.btn{position:absolute;top:0;right:0}.dgroup small{color:var(--dim)}.dgroup{border-top:1px solid var(--line);padding:9px 0}#give .dgroup .wgame{border-top:0;padding:3px 0 3px 18px}.dgroup .wgame b{font-size:14px;font-weight:400}.dgroup .wgame .btn{padding:3px 10px}
+.gdlc .wacts{padding-left:0}#give .gdlc .fresh{border-left:3px solid var(--accent);padding-left:12px}#give .gfree{position:relative;margin-top:14px}#give #gfree summary{margin:0;padding:7px 100px 7px 0}.gfree>.btn{position:absolute;top:0;right:0}.dgroup small{color:var(--dim)}.dname{color:inherit}.dname::after{content:" ↗"}.dgroup{border-top:1px solid var(--line);padding:9px 0}#give .dgroup .wgame{border-top:0;padding:3px 0 3px 18px}.dgroup .wgame b{font-size:14px;font-weight:400}.dgroup .wgame .btn{padding:3px 10px}
 /* The colors are the other way round here, so the green has to be too. */
 .glink{color:var(--accent);text-decoration:underline}#toast .glink{color:color-mix(in srgb,var(--accent) 45%,var(--bg))}
 #toast:not([hidden]):has(button){display:flex;gap:12px;align-items:center;padding-right:8px}#toast button{background:none;border:0;color:inherit;font-size:18px;line-height:1;width:28px;height:28px;flex:none;border-radius:6px;cursor:pointer}#toast button:hover{background:color-mix(in srgb,var(--bg) 20%,transparent)}#toast button:focus-visible{outline-color:var(--bg)}
@@ -978,7 +978,7 @@ function freeDlcPart(){
   const {known,unasked,hidden,...found}=freeDlc(),[now,fresh,always]=[found.now,found.fresh,found.always].map(all=>all.filter(x=>dshow||!x.hidden)),store=x=>STORES[x.game.store];
   const list=all=>`<div class="gdlc">${all.map(x=>row(x)).join("")}</div>`,row=(x,inGroup)=>{
     const id=x.game.store+":"+x.id,days=newDays(x),what=x.hidden?"show":days?"seen":"hide",key=esc(id);
-    return `<div class="wgame${x.hidden?" off":""}${days?" fresh":""}"><div class="wrow"><div class="wname"><b>${esc(x.name)}</b>${days?' <small class="hit" style="display:inline">New</small>':""}${inGroup===true?"":`<small>For ${gameLink(x.game)} on ${store(x)}</small>`}${x.price[1]?`<small>Usually ${usd(x.price[1])}</small>`:days?`<small>Always free. Moves to that list in ${days} ${days===1?"day":"days"}.</small>`:""}${claiming.has("dlc:"+id)?`<small>Claimed it? It leaves this list once the ${store(x)} launcher has noticed. <button class="link" data-gopen="${x.game.store}" data-key="open${key}">Open ${store(x)}</button> to speed that up.</small>`:""}</div>
+    return `<div class="wgame${x.hidden?" off":""}${days?" fresh":""}"><div class="wrow"><div class="wname"><b>${ownPage(x,x.game)?`<a class="dname" href="${esc(dlcPage(x.game.store,x))}" target="_blank" rel="noopener noreferrer" data-claimdlc="${key}" data-key="name${key}" title="Open its page on ${store(x)}">${esc(x.name)}</a>`:esc(x.name)}</b>${days?' <small class="hit" style="display:inline">New</small>':""}${inGroup===true?"":`<small>For ${gameLink(x.game)} on ${store(x)}</small>`}${x.price[1]?`<small>Usually ${usd(x.price[1])}</small>`:days?`<small>Always free. Moves to that list in ${days} ${days===1?"day":"days"}.</small>`:""}${claiming.has("dlc:"+id)?`<small>Claimed it? It leaves this list once the ${store(x)} launcher has noticed. <button class="link" data-gopen="${x.game.store}" data-key="open${key}">Open ${store(x)}</button> to speed that up.</small>`:""}</div>
      <div class="wacts"><a class="btn" href="${esc(dlcPage(x.game.store,x))}" target="_blank" rel="noopener noreferrer" data-claimdlc="${key}" data-key="claim${key}" title="Open its page on ${store(x)}" aria-label="Claim ${esc(x.name)}">Claim</a><button class="btn" data-dlc="${key}" data-what="${what}" data-key="hide${key}"${days?' title="Move it to Always free now"':""} aria-label="${x.hidden?"Show":"Hide"} ${esc(x.name)}">${x.hidden?"Unhide":"Hide"}</button></div></div></div>`};
   // Games with two or more get a heading with their DLC below it. The others stay single rows.
   const byGame=all=>{
@@ -1598,6 +1598,8 @@ function editOwn(g){
 }
 $("addOwn").onclick=()=>editOwn();
 // Steam's address is just the number. GOG and Epic use names we don't have here, so those links search the store instead.
+// Whether that is the DLC's own page, going by what's saved: not a search, and not the game's page.
+const ownPage=(x,game)=>game.store==="steam"||game.store==="gog"&&!!x.page&&sameKey(x.page.replace(/_/g," "))!==sameKey(game.title);
 const dlcPage=(store,x)=>{
   if(store==="gog"&&x.page)return `https://www.gog.com/en/game/${encodeURIComponent(x.page)}`;
   const name=encodeURIComponent(x.name.replace(/[™®©℠]/g,"").replace(/\s+/g," ").trim());
