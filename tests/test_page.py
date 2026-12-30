@@ -11,6 +11,7 @@ import time
 import unittest
 
 import app
+import addons
 import gameinfo
 import giveaways
 import online
@@ -64,6 +65,7 @@ def run_page():
     browser = None
     try:
         case.replace(gameinfo, "table", {"gog": {}, "steam": {}})
+        case.replace(addons, "table", {"steam": {}, "gog": {}})
         fill()
         case.replace(online, "ALL", {name: lambda games, name=name: f"{name}: {len(games)} games" for name in online.ALL})  # none goes online
 

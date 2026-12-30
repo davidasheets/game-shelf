@@ -20,6 +20,7 @@ FORMATS = {
     "category-info.json": 1,
     "cover-key.json": 1,
     "custom-games.json": 1,
+    "dlc-names.json": 1,
     "favorites.json": 1,
     "folder-sizes.json": 1,
     "game-info.json": 1,

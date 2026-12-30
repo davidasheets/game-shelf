@@ -66,7 +66,7 @@ class Steam(Case):
 
     def test_add_ons_belong_to_their_game(self):
         apps = {10: game_info("Game", extended={"listofdlc": "13,14"}), 13: game_info("Owned extra", "dlc", common={"parent": "10"}), 14: game_info("Other", "dlc")}
-        self.assertEqual(self.read(apps, {1: ([10, 13], {})})["10"]["dlc"], {"owned": [{"name": "Owned extra", "id": "13"}], "total": 2})
+        self.assertEqual(self.read(apps, {1: ([10, 13], {})})["10"]["dlc"], {"owned": [{"name": "Owned extra", "id": "13"}], "total": 2, "missing": ["14"]})
 
     def test_family_games_say_who_shares_them(self):
         found = self.read({10: game_info("Mine"), 11: game_info("Theirs"), 12: game_info("Both")}, {1: ([10], {}), 2: ([11], {}), 3: ([12], {}), 4: ([12], {})},
@@ -205,7 +205,7 @@ class Epic(Case):
         games = store_epic.read()
         self.assertEqual([g["title"] for g in games], ["Invented One"])
         self.assertEqual((games[0]["minutes"], games[0]["developer"], games[0]["added"]), (120, "Nobody", 1704164645))
-        self.assertEqual(games[0]["dlc"], {"owned": [{"name": "Extra level", "id": "item-Extra"}], "total": 2})
+        self.assertEqual(games[0]["dlc"], {"owned": [{"name": "Extra level", "id": "item-Extra"}], "total": 2, "missing": ["item-More"]})
         self.assertEqual(games[0]["_link"], "ns:item-One:One")
 
     def test_genres_and_features(self):
@@ -278,7 +278,7 @@ class Gog(Case):
         one = games["gog:1"]
         self.assertEqual((one["title"], one["genres"], one["developer"], one["year"], one["critics"], one["minutes"]),
                          ("Invented Realm", ["RPG"], "Nobody", 2001, 80, 30))
-        self.assertEqual(one["dlc"], {"owned": [{"name": "Extra", "id": "gog_2"}], "total": 2})
+        self.assertEqual(one["dlc"], {"owned": [{"name": "Extra", "id": "gog_2"}], "total": 2, "missing": ["gog_9"]})
         self.assertEqual(games["gog:4"]["title"], "GOG game 4")
 
     def test_only_the_account_signed_in_now_counts(self):

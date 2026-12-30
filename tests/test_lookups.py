@@ -1,7 +1,8 @@
-"""The four look-ups of "Get online information": their order, how far they are, and what the window says of each."""
+"""The five look-ups of "Get online information": their order, how far they are, and what the window says of each."""
 import threading
 import time
 
+import addons
 import app
 import gameinfo
 import online
@@ -23,6 +24,7 @@ class Lookups(AppCase):
         self.replace(online, "results", {})
         self.replace(online, "state", {"now": "", "finished": 0})
         self.replace(gameinfo, "table", {"gog": {}, "steam": {}})
+        self.replace(addons, "table", {"steam": {}, "gog": {}})
         self.replace(reviews, "table", {"checked": 0, "games": {}, "none": []})
         self.replace(sizes, "table", {"gog": {}, "epic": {}, "checked": 0})
         self.replace(saves, "table", {"checked": 0, "etag": "", "games": {}})
@@ -52,12 +54,12 @@ class Order(Lookups):
         return f"{name} done"
 
     def test_everything_goes_in_order_and_one_at_a_time(self):
-        online.start(["details", "sizes", "reviews", "saves"], list)
+        online.start(["dlc", "details", "sizes", "reviews", "saves"], list)
         now = online.status()
-        self.assertEqual((now["now"], now["waiting"], now["message"], app.snapshot()["online"]), ("saves", ["reviews", "sizes", "details"], "Downloading", True))
+        self.assertEqual((now["now"], now["waiting"], now["message"], app.snapshot()["online"]), ("saves", ["reviews", "sizes", "details", "dlc"], "Downloading", True))
         self.gate.set()
         now = self.wait()
-        self.assertEqual((self.done, now["finished"], now["message"], app.snapshot()["online"]), (["saves", "reviews", "sizes", "details"], 4, "", False))
+        self.assertEqual((self.done, now["finished"], now["message"], app.snapshot()["online"]), (["saves", "reviews", "sizes", "details", "dlc"], 5, "", False))
         self.assertEqual(now["results"]["sizes"], {"text": "sizes done", "ok": True})
 
     def test_a_second_press_adds_nothing_and_another_one_waits(self):
@@ -90,7 +92,7 @@ class Order(Lookups):
         online.start(list(online.ALL), list)
         self.assertEqual(self.wait()["results"], {
             "saves": {"text": "Not reached.", "ok": False}, "reviews": {"text": "The lookup failed (ZeroDivisionError).", "ok": False},
-            "sizes": {"text": "sizes done", "ok": True}, "details": {"text": "GOG couldn't be reached.", "ok": False}})
+            "sizes": {"text": "sizes done", "ok": True}, "details": {"text": "GOG couldn't be reached.", "ok": False}, "dlc": {"text": "dlc done", "ok": True}})
 
 
 class Real(Lookups):
@@ -111,6 +113,7 @@ class About(Lookups):
         self.assertEqual(self.about("reviews"), {"at": 0, "games": 1, "could": 1, "nothing": 0})
         self.assertEqual(self.about("sizes"), {"at": 0, "games": 1, "known": 0, "could": 1, "newer": 0, "nothing": 0})
         self.assertEqual(self.about("details"), {"at": 0, "rating": 3, "features": 1, "borrowed": 0, "nothing": 0, "waiting": 0})
+        self.assertEqual(self.about("dlc"), {"at": 0, "could": 0, "again": 0, "nothing": 0})
 
     def test_the_list_covers_games_by_number_or_title(self):
         saves.use({"checked": 1700000000.5, "etag": "", "games": {"Some Page": {"ids": ["steam:1"], "also": [], "files": []}}})

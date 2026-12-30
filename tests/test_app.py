@@ -8,6 +8,7 @@ from unittest import mock
 import app
 import custom
 import datafiles
+import addons
 import gameinfo
 import reviews
 import sizes
@@ -419,7 +420,7 @@ class Library(AppCase):
 
 class Restart(AppCase):
     def test_what_was_kept_is_there_after_a_restart(self):
-        for module, table in ((gameinfo, {"gog": {}, "steam": {}}), (reviews, {"checked": 0, "games": {}, "none": []}), (sizes, {"gog": {}, "epic": {}, "checked": 0})):
+        for module, table in ((gameinfo, {"gog": {}, "steam": {}}), (addons, {"steam": {}, "gog": {}}), (reviews, {"checked": 0, "games": {}, "none": []}), (sizes, {"gog": {}, "epic": {}, "checked": 0})):
             self.replace(module, "table", table)
         self.replace(app, "COVER_KEY", app.COVER_KEY)
         app.save_json(app.LIBRARY, app.games)

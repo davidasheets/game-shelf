@@ -52,10 +52,11 @@ h1{font-size:18px;margin:0 8px 12px}
 @media(min-width:761px){.slim #gear>div{left:62px;top:48px}}
 /* stays in the corner while the window scrolls, without taking up a line */
 #detail h2{padding-right:32px}.shut{position:sticky;top:0;height:0;z-index:3;text-align:right}.shut .btn{width:34px;height:34px;padding:0;margin:-8px -8px 0 0}
-.dlc{margin:12px 0 0}.dlc summary{cursor:pointer;font-weight:600}.dlc ul{margin:6px 0 0;padding-left:22px;max-height:220px;overflow:auto}.dlc small{display:block;margin-top:6px;color:var(--dim)}.dlc a{color:inherit}p.dlc{color:var(--dim)}
+.dlc{margin:12px 0 0}.dlc summary{cursor:pointer;font-weight:600}.dlc ul{margin:6px 0 0;padding-left:22px;max-height:220px;overflow:auto}.dlc small{display:block;margin-top:6px;color:var(--dim)}.dlc a{color:inherit}.cost{color:var(--dim);margin-left:4px}.dlc .dlc{margin-left:14px}
+#compare h3{margin:18px 0 4px}#compare h4{margin:0 0 4px}#compare ul{margin:0;padding-left:18px}#compare a{color:inherit}#compare small{color:var(--dim)}#compare .both{columns:2 300px;column-gap:24px}#compare .each li small{display:block}#compare .each{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 24px}#compare table{width:100%;border-collapse:collapse}#compare th,#compare td{text-align:left;padding:4px 14px 4px 0;border-bottom:1px solid var(--line);vertical-align:top}#compare s{color:var(--dim)}#compare .acts{position:sticky;bottom:-20px;background:var(--panel);margin:14px 0 -20px;padding:10px 0 20px}p.dlc{color:var(--dim)}
 .leave{flex:1 0 100%;color:var(--dim)}.leave progress,.busy progress{display:block;width:100%;height:8px;margin-top:4px;accent-color:var(--accent)}
 .busy{margin:0 8px 8px;color:var(--dim)}.busy:empty{display:none}
-.leave,#leaveBusy>div{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-left:4px solid var(--accent);border-radius:6px;padding:8px 10px;color:var(--text)}#leaveBusy{margin:0 0 8px}#leaveBusy>div+div{margin-top:6px}
+.leave,#leaveBusy>button{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-left:4px solid var(--accent);border-radius:6px;padding:8px 10px;color:var(--text)}#leaveBusy{margin:0 0 8px}#leaveBusy>button+button{margin-top:6px}#leaveBusy>button{display:block;width:100%;text-align:left;font:inherit}#leaveBusy>button:hover,#stripBusy>button:hover{border-color:var(--accent)}#stripBusy>button{width:44px;padding:5px 2px;border-radius:6px;font:inherit;font-size:12px;color:inherit;background:none;border:1px solid transparent}
 #size{width:88px;accent-color:var(--accent)}
 .warn{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;background:var(--panel)}
 .warn span{flex:1 1 300px}
@@ -138,7 +139,8 @@ header{display:grid;gap:10px;padding:12px 20px;border-bottom:1px solid var(--lin
 .search input:placeholder-shown+button{display:none}
 header label{display:flex;align-items:center;gap:6px;color:var(--dim)}
 header select{color:var(--text);max-width:170px}
-#scroll{overflow:auto;flex:1;padding:12px 20px 80px}
+/* contain: without it, each letter typed in the search box lays out every game again. */
+#scroll{contain:strict;overflow:auto;flex:1;padding:12px 20px 80px}
 #info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;color:var(--dim);min-height:34px}
 .err{color:var(--bad);margin:0 0 8px}
 #jump{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
@@ -243,6 +245,9 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 .manage hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 .manage small{display:block;padding:6px 10px;color:var(--dim);overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:8px;max-width:90vw;z-index:9}
+.gdlc{margin:6px 0;padding-left:20px}.gdlc li{margin:6px 0;overflow-wrap:anywhere}.gdlc a:not(.glink){color:inherit}.gdlc small{color:var(--dim)}
+/* The colors are the other way round here, so the green has to be too. */
+.glink{color:var(--accent);text-decoration:underline}#toast .glink{color:color-mix(in srgb,var(--accent) 45%,var(--bg))}
 #toast:not([hidden]):has(button){display:flex;gap:12px;align-items:center;padding-right:8px}#toast button{background:none;border:0;color:inherit;font-size:18px;line-height:1;width:28px;height:28px;flex:none;border-radius:6px;cursor:pointer}#toast button:hover{background:color-mix(in srgb,var(--bg) 20%,transparent)}#toast button:focus-visible{outline-color:var(--bg)}
 #update .news{max-height:min(340px,40vh);overflow:auto;margin:12px 0;padding:4px 14px 10px;background:var(--bg);border-radius:8px;overflow-wrap:anywhere}#update .news h3{font-size:14px;margin:12px 0 6px}#update .news p{margin:8px 0}#update .news ul{margin:6px 0;padding-left:20px}#update .news li{margin:5px 0}#update a:not(.btn){color:var(--accent)}
 #prefs label{display:block;margin-top:16px;font-weight:600}#prefs select{display:block;font-weight:400;margin-top:6px;max-width:100%}#prefs small{display:block;margin-top:5px;font-weight:400;color:var(--dim)}
@@ -317,7 +322,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <div class="wtop"><h2>Giveaways</h2><small id="gwhen" class="meta"></small><button class="btn" id="gcheck">Check now</button></div>
   <div id="gnote" role="status"></div><div id="glist"></div>
   <p class="wline" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label><input type="checkbox" id="gdaily"> Look for new giveaways each day while Game-Shelf is open</label></p>
-  <p class="meta" style="margin:0">From Epic's and Steam's own lists, and <a href="https://www.gamerpower.com/" target="_blank" rel="noopener">GamerPower</a> for GOG and other shops. Nothing about you or your games is sent to them. Claiming happens on the shop's own site, signed in to your account there.</p>
+  <p class="meta" style="margin:0">From Epic's and Steam's own lists, and <a href="https://www.gamerpower.com/" target="_blank" rel="noopener">GamerPower</a> for GOG and other shops. Looking for giveaways sends nothing about you or your games. Claiming happens on the shop's own site, signed in to your account there.</p>
  </section>
 </main>
 <div id="bulk" hidden></div>
@@ -326,6 +331,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 <dialog id="offers" aria-labelledby="oftitle" style="width:min(680px,94vw)"></dialog>
 <dialog id="licenses" aria-labelledby="abtitle"></dialog>
 <dialog id="lookups" aria-labelledby="lutitle"></dialog>
+<dialog id="compare" aria-labelledby="cmtitle" style="width:min(860px,94vw)"></dialog>
 <dialog id="prefs" aria-labelledby="pftitle" style="width:min(520px,94vw)"></dialog>
 <dialog id="winto" aria-labelledby="wititle" style="width:min(560px,94vw)"></dialog>
 <dialog id="update" aria-labelledby="uptitle" style="width:min(560px,94vw)"></dialog>
@@ -353,8 +359,9 @@ const plainTitle=t=>t.replace(/^(the|a|an)\s+/i,"");
 // and whether they end in "Edition". This evens that out, but keeps words like Deluxe or Definitive.
 // The symbols must go first: normalizing turns ™ into the letters "TM".
 const ROMAN={ii:"2",iii:"3",iv:"4",v:"5",vi:"6",vii:"7",viii:"8",ix:"9"};
-const sameKey=t=>(t.replace(/[™®©℠'’]|\((19|20)\d\d\)/g,"").replace(/&/g," and ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").match(/[\p{L}\p{N}]+/gu)||[])
-  .filter(w=>!["the","a","an","edition"].includes(w)).map(w=>w==="goty"?"gameofyear":Object.hasOwn(ROMAN,w)?ROMAN[w]:w).join("");
+const keyWords=t=>(t.replace(/[™®©℠'’]|\((19|20)\d\d\)/g,"").replace(/&/g," and ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").match(/[\p{L}\p{N}]+/gu)||[])
+  .filter(w=>!["the","a","an","edition"].includes(w)).map(w=>w==="goty"?"gameofyear":Object.hasOwn(ROMAN,w)?ROMAN[w]:w);
+const sameKey=t=>keyWords(t).join("");
 const bytes=n=>n==null?"":n>=1e12?(n/1e12).toFixed(2)+" TB":n>=1e9?(n/1e9).toFixed(1)+" GB":Math.max(1,Math.round(n/1e6))+" MB";
 const hours=m=>!m?"":m<60?m+" min":(m/60).toFixed(m<600?1:0)+" h";
 const day=t=>t?new Date(t*1000).toLocaleDateString(undefined,{dateStyle:"medium"}):"";
@@ -405,7 +412,8 @@ const gb=n=>n==null?null:Math.round(n/1e8)/10,played=m=>m==null?null:m<60?m/60:M
 const NO_DRIVE="No known drive";  // it isn't installed, or the store doesn't say where
 const HERE={__proto__:null,in:"Installed",out:"Not installed",dup:"In several stores",gone:"Not available",hid:"Hidden"};
 const KINDS={__proto__:null,
-  store:{name:"Store",of:g=>g.stores,label:v=>STORES[v],all:()=>Object.keys(STORES).filter(k=>lib.errors[k]||listed().some(g=>g.store===k))},
+  // "Is all of" looks at every copy of the game, also those with an entry of their own, but not at ones a store no longer lists.
+  store:{name:"Store",many:"Is all of",of:g=>g.stores,every:g=>copies.get(g.id).filter(c=>g.gone||!c.gone).map(c=>c.store),label:v=>STORES[v],all:()=>Object.keys(STORES).filter(k=>lib.errors[k]||listed().some(g=>g.store===k))},
   status:{name:"On this PC",many:1,of:g=>[g.installed?"in":g.gone?"":"out",g.several?"dup":"",g.gone?"gone":"",g.hid?"hid":""].filter(Boolean),label:v=>HERE[v],all:()=>["in","out","dup",...["gone","hid"].filter(v=>entries.some(g=>v==="hid"?g.hid:g.gone&&(!g.hid||hiddenShown())))]},
   cats:{name:"My categories",many:1,of:g=>g.cats.length?g.allCats:[...g.allCats,UNFILED],label:v=>v===UNFILED?"No category":v+cameFrom(v),all:()=>[...shownCats(),UNFILED]},
   genres:{name:"Genre",many:1,of:g=>g.genres.length?g.genres:[""],label:v=>v||"No genre"},
@@ -444,7 +452,7 @@ const used=f=>f.on?f.on.length>0:f.when?f.when!=="any":(f.lo!==""||f.hi!=="")&&!
 function fits(f,g){
   if(!used(f))return true;
   const kind=KINDS[f.k];
-  if(f.on){const has=kind.of(g),n=f.on.filter(v=>has.includes(v)).length;return f.mode==="none"?!n:f.mode==="all"?n===f.on.length:n>0}
+  if(f.on){const has=(f.mode==="all"&&kind.every||kind.of)(g),n=f.on.filter(v=>has.includes(v)).length;return f.mode==="none"?!n:f.mode==="all"?n===f.on.length:n>0}
   if(f.when){
     const at=kind.date(g);
     if(f.when==="none")return kind.never?kind.never(g):!at;
@@ -540,9 +548,21 @@ async function api(path,body){
   return data;
 }
 const setting=k=>lib.settings?.[k]??SETTINGS[k].choices[0][0];
+// A message can be a text, or a list of texts and games. A game's name is a link to its window, if it has one.
+const entryWith=id=>entries.find(g=>g.all.some(c=>c.id===id));
+function openCopy(id){const g=entryWith(id);if(g)openGame(g.id);return !!g}
+const gameLink=g=>entryWith(g.id)?`<a href="#" class="glink" data-game="${esc(g.id)}">${esc(g.title)}</a>`:esc(g.title);
+const withCommas=games=>games.flatMap((g,i)=>i?[", ",g]:[g]);
+document.addEventListener("click",e=>{
+  const link=e.target.closest?.("[data-game]");
+  if(!link)return;
+  e.preventDefault();
+  if(openCopy(link.dataset.game)&&$("toast").contains(link))$("toast").hidden=true;
+});
 function toast(text){
   const time=setting("messages"),box=$("toast");
-  box.textContent=text;box.hidden=false;clearTimeout(toastTimer);
+  const says=document.createElement("span");says.innerHTML=[].concat(text).map(x=>x?.id?gameLink(x):esc(x)).join("");
+  box.replaceChildren(says);box.hidden=false;clearTimeout(toastTimer);
   if(time!=="stay")return void(toastTimer=setTimeout(()=>box.hidden=true,time*1000));
   const close=document.createElement("button");close.textContent="×";close.title="Close";close.setAttribute("aria-label","Close message");close.onclick=()=>box.hidden=true;box.append(close);
 }
@@ -649,10 +669,13 @@ const woff=w=>w.deals.length&&wbest(w).usual>wbest(w).price?Math.round((1-wbest(
 const ago=t=>{const m=Math.max(0,(Date.now()/1000-t)/60),n=(v,u)=>`${v} ${u}${v===1?"":"s"} ago`;return m<1?"just now":m<60?n(Math.floor(m),"minute"):m<1440?n(Math.floor(m/60),"hour"):n(Math.floor(m/1440),"day")};
 const checkedAt=t=>`${new Date(t*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})} (${ago(t)})`;
 // Where a wished-for game is already owned. A copy someone else shares doesn't count.
-function ownedIn(title,steam){
-  const k=sameKey(title),has=lib.games.filter(g=>g.store in SHOPS&&!g.gone&&!g.sharedBy&&(steam&&g.id==="steam:"+steam||k&&g.key===k));
-  return [...new Set(has.map(g=>STORES[g.store]))].join(" and ");
+function ownedCopies(title,steam){
+  const k=sameKey(title);
+  return lib.games.filter(g=>g.store in SHOPS&&!g.gone&&!g.sharedBy&&(steam&&g.id==="steam:"+steam||k&&g.key===k));
 }
+const ownedIn=(title,steam)=>[...new Set(ownedCopies(title,steam).map(g=>STORES[g.store]))].join(" and ");
+// A text about a wished or given away game that links to your own copy of it.
+const ownLink=(text,x,store)=>{const has=ownedCopies(x.title,x.steam),c=has.find(c=>c.store===store)||has[0];return c?gameLink({id:c.id,title:text}):esc(text)};
 function showPage(to){
   if(to===page)return;
   if(page==="games"){gamesTop=$("scroll").scrollTop;if(selecting){selecting=false;picked.clear();render(true);gamesTop=$("scroll").scrollTop}}
@@ -668,10 +691,11 @@ const wstatus=w=>wreached(w)?'<small class="hit">At your price</small>':w.want==
 const unseenOwned=()=>ownedWishes().filter(([w])=>!w.ownSeen); // without those the warning was closed for
 const ownedWishes=()=>wish.games.map(w=>[w,ownedIn(w.title,w.steam)]).filter(([,own])=>own);
 const onLists=w=>w.from?.length?`on your ${listOf(w.from.map(s=>STORES[s]))} wishlist${w.from.length>1?"s":""}`:"";
-const ownedLines=(all,most=5)=>all.slice(0,most).map(([w,own])=>`${w.title} (owned on ${own}${onLists(w)&&", "+onLists(w)})`).concat(all.length>most?[`${(all.length-most).toLocaleString()} more`]:[]);
+// As HTML, since the names are links.
+const ownedLines=(all,most=5)=>all.slice(0,most).map(([w,own])=>ownLink(w.title,w)+esc(` (owned on ${own}${onLists(w)&&", "+onLists(w)})`)).concat(all.length>most?[`${(all.length-most).toLocaleString()} more`]:[]);
 function ownedNote(){
   const all=lib?unseenOwned():[];
-  return all.length?`<p class="warn"><span>You already own ${all.length===1?"a game":all.length.toLocaleString()+" games"} on your wishlist: ${esc(listOf(ownedLines(all,3)))}.</span>${all.length>1&&wsort!=="own"?'<button class="btn" data-wown>Show them first</button>':""}<button class="drop" data-wownx title="Close. It comes back only for other games, or if you add these again." aria-label="Close this warning">×</button></p>`:"";
+  return all.length?`<p class="warn"><span>You already own ${all.length===1?"a game":all.length.toLocaleString()+" games"} on your wishlist: ${listOf(ownedLines(all,3))}.</span>${all.length>1&&wsort!=="own"?'<button class="btn" data-wown>Show them first</button>':""}<button class="drop" data-wownx title="Close. It comes back only for other games, or if you add these again." aria-label="Close this warning">×</button></p>`:"";
 }
 function drawWishTop(){
   const hits=wish.games.filter(wreached);
@@ -682,7 +706,7 @@ function drawWishTop(){
 function drawFound(){
   $("wfound").innerHTML=wfound===null?"":wbusy==="search"?'<p class="wbox">Searching…</p>':`<div class="wbox">${wfound.map(g=>{
     const own=ownedIn(g.title,g.steam),on=wish.games.some(w=>w.ids.some(i=>g.ids.includes(i)));
-    return `<div class="wline"><span>${esc(g.title)}${own?` <small>You own this on ${esc(own)}</small>`:""}</span><small>${g.cheapest==null?"":"from "+usd(g.cheapest)}</small>${on?"<small>On your list</small>":`<button class="btn" data-wadd="${g.id}">${own?"Add anyway":"Add"}</button>`}</div>`}).join("")||"<p>CheapShark has no game with that title.</p>"}<div class="wline"><span></span><button class="link" data-wclose>Close</button></div></div>`;
+    return `<div class="wline"><span>${esc(g.title)}${own?` <small>${ownLink("You own this on "+own,g)}</small>`:""}</span><small>${g.cheapest==null?"":"from "+usd(g.cheapest)}</small>${on?"<small>On your list</small>":`<button class="btn" data-wadd="${g.id}">${own?"Add anyway":"Add"}</button>`}</div>`}).join("")||"<p>CheapShark has no game with that title.</p>"}<div class="wline"><span></span><button class="link" data-wclose>Close</button></div></div>`;
 }
 // The columns: [name, what it's sorted by, whether the highest comes first at the first press, width]. Games without a value come after the
 // others, and those without a price at the very end.
@@ -739,7 +763,7 @@ function drawWish(){
   $("wlist").innerHTML=(wish.games.length?wishHead():"")+([...wish.games].sort(order).map(w=>{
     const b=wbest(w),shop=wishPage(w),own=ownedIn(w.title,w.steam),open=wopen===w.id&&w.deals.length>0,busy=wbusy===w.id||wbusy==="all"&&wasked.has(w.id);
     return `<div class="wgame"><div class="wrow"><div class="wpic">${w.thumb?`<img alt="" loading="lazy" src="${esc(w.thumb)}">`:""}</div>
-     <div class="wname"><b>${esc(w.title)}</b><small>${w.low?`Lowest ever ${usd(w.low[0])}${w.low[1]?", "+new Date(w.low[1]*1000).toLocaleDateString(undefined,{month:"short",year:"numeric"}):""}`:priceAt(w)?"":"Not checked yet"}</small>${w.from?.length?`<small>${esc(onLists(w).replace("on","On"))}</small>`:""}${own?`<small class="hit">You own this on ${esc(own)}. <button class="link" data-wdrop="${w.id}" data-key="own${w.id}">Take it off the list</button></small>`:""}</div>
+     <div class="wname"><b>${esc(w.title)}</b><small>${w.low?`Lowest ever ${usd(w.low[0])}${w.low[1]?", "+new Date(w.low[1]*1000).toLocaleDateString(undefined,{month:"short",year:"numeric"}):""}`:priceAt(w)?"":"Not checked yet"}</small>${w.from?.length?`<small>${esc(onLists(w).replace("on","On"))}</small>`:""}${own?`<small class="hit">${ownLink("You own this on "+own,w)}. <button class="link" data-wdrop="${w.id}" data-key="own${w.id}">Take it off the list</button></small>`:""}</div>
      <div class="wcell cusual">${b?.usual!=null?usd(b.usual):"–"}</div>
      <div class="wcell wprice ccheap">${b?`<b>${usd(b.price)}</b>`:`<small>${!priceAt(w)?"No price yet":w.ids.length?"No shop has it now":w.gogAt?"GOG has no price for it":"Not found at CheapShark"}</small>`}</div>
      <div class="wcell coff">${woff(w)?woff(w)+"%":"–"}</div>
@@ -802,7 +826,7 @@ $("wbring").onclick=attempt(async()=>{
       }catch(e){says(s,e.message)}
     }
     const own=unseenOwned();
-    d.querySelector("[data-own]").innerHTML=own.length?`<p class="warn"><span>You already own ${own.length===1?"one of them":own.length.toLocaleString()+" of them"}: ${esc(listOf(ownedLines(own,8)))}.</span></p>`:"";
+    d.querySelector("[data-own]").innerHTML=own.length?`<p class="warn"><span>You already own ${own.length===1?"one of them":own.length.toLocaleString()+" of them"}: ${listOf(ownedLines(own,8))}.</span></p>`:"";
     busy=go.disabled=false;go.textContent="Bring in again";
   };
   d.showModal();
@@ -875,7 +899,7 @@ setInterval(()=>{for(const e of $("wlist").querySelectorAll("[data-checked]"))e.
 setInterval(()=>{if(wish.daily)askWish({action:"list"}).then(now=>{if(now.due&&!wbusy){wish=now;dailyWish()}}).catch(()=>{})},36e5);
 
 // ---- giveaways: what each shop is giving away now, looked up once a day
-let give={games:[],hidden:[],seen:[],lunaAt:0,daily:false,due:false,checked:0,problems:[]},gbusy=false,gfresh=new Set(),gshow=false,gother=false;
+let give={games:[],hidden:[],seen:[],lunaAt:0,daily:false,due:false,checked:0,problems:[]},gbusy=false,gfresh=new Set(),gshow=false,gother=false,gfree=false,dlcBusy="";
 const GIVERS=[["epic","Epic"],["steam","Steam"],["gog","GOG"],["luna","Amazon Luna"]];
 const askGive=body=>api("giveaways",body);
 // Games whose Claim button was pressed. The store's launcher has to notice the claim before Game-Shelf can, so look again for an hour.
@@ -927,6 +951,28 @@ function awaitTurn(){
     if(page==="give"&&unseen().length)seenGive();
   },Math.min((next-now)*1000+50,36e5));
 }
+// DLC you don't own that is free, for games of your own. It comes from the saved names and prices, so nothing is asked here.
+function freeDlc(){
+  const found=new Map(),hid=new Set(entries.filter(g=>g.hid).flatMap(g=>g.all.map(c=>c.id)));
+  let known=[];
+  for(const g of lib.games){
+    if(g.gone||g.sharedBy||hid.has(g.id))continue;
+    for(const x of g.dlc?.unowned||[]){known.push({id:g.store+":"+x.id,priced:x.priced});if(x.price&&x.price[0]===0)found.set(g.store+":"+x.id,{...x,game:g})}
+  }
+  known=[...new Map(known.map(x=>[x.id,x])).values()];
+  const all=[...found.values()].sort((a,b)=>collator.compare(a.game.title,b.game.title)||collator.compare(a.name,b.name));
+  return {known,now:all.filter(x=>x.price[1]>0),always:all.filter(x=>!x.price[1])};
+}
+function freeDlcPart(){
+  if(!lib)return "";
+  const {known,now,always}=freeDlc(),store=x=>STORES[x.game.store];
+  const list=all=>`<ul class="gdlc">${all.map(x=>`<li><a href="${esc(dlcPage(x.game.store,x))}" target="_blank" rel="noopener noreferrer" data-key="dlc${esc(x.game.store+x.id)}">${esc(x.name)} ↗</a> <small>for ${gameLink(x.game)} on ${store(x)}${x.price[1]?`, usually ${usd(x.price[1])}`:""}</small></li>`).join("")}</ul>`;
+  return "<h3>Free DLC for your games</h3>"+(!known.length?'<p class="meta">Game-Shelf first needs the names and prices of DLC you don\'t own. <button class="link" data-glook data-key="glook">Get online information</button></p>'
+    :(now.length?list(now):'<p class="meta">No DLC that usually costs money was free when prices were last updated.</p>')
+    +(always.length?`<details id="gfree"${gfree?" open":""}><summary data-key="gfree">Always free (${always.length.toLocaleString()})</summary>${list(always)}</details>`:"")
+    +`<p class="meta">${pricedOn(known)} <button class="link" data-gprices data-key="gprices"${dlcBusy?" disabled":""}>${dlcBusy||"Update prices"}</button></p>`)
+    +'<p class="meta">Steam and GOG only: Epic doesn\'t name DLC you don\'t own. Updating sends the numbers of these DLC to Steam and GOG, and nothing about you.</p>';
+}
 function drawGive(){
   awaitTurn();
   const live=give.games.filter(g=>!g.ends||g.ends>Date.now()/1000),hid=new Set(give.hidden),claim=toClaim(),news=page==="give"?0:newGive().length;
@@ -939,15 +985,16 @@ function drawGive(){
     // The picture opens the same page as Claim. Keys and screen readers have that button, so they skip the picture.
     const pic=`<a class="wpic" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" title="Open where it's free${STORES[g.store]?", on "+STORES[g.store]:""}"${soon(g)||got?"":` data-claim="${esc(g.id)}"`}>${g.image?`<img alt="" loading="lazy" src="${esc(g.image)}">`:""}</a>`;
     return `<div class="wgame${off||got?" off":""}"><div class="wrow">${pic}
-     <div class="wname"><b>${esc(g.title)}</b>${gfresh.has(g.id)&&!got&&!off?' <small class="hit" style="display:inline">New</small>':""}<small>${giveEnds(g)}</small><small>${[mainShop(g)?"":esc(g.store),g.worth?"Usually "+esc(g.worth):""].filter(Boolean).join(" · ")}</small>${got?`<small class="hit">Already in your ${STORES[g.store]} library</small>`:own?`<small class="hit">You own this on ${esc(own)}</small>`:""}${claiming.has(g.id)&&!got?`<small>Claimed it? It shows here once the ${STORES[g.store]} launcher has noticed. <button class="link" data-gopen="${g.store}" data-key="open${esc(g.id)}">Open ${STORES[g.store]}</button> to speed that up.</small>`:""}</div>
+     <div class="wname"><b>${esc(g.title)}</b>${gfresh.has(g.id)&&!got&&!off?' <small class="hit" style="display:inline">New</small>':""}<small>${giveEnds(g)}</small><small>${[mainShop(g)?"":esc(g.store),g.worth?"Usually "+esc(g.worth):""].filter(Boolean).join(" · ")}</small>${got?`<small class="hit">${ownLink(`Already in your ${STORES[g.store]} library`,g,g.store)}</small>`:own?`<small class="hit">${ownLink("You own this on "+own,g)}</small>`:""}${claiming.has(g.id)&&!got?`<small>Claimed it? It shows here once the ${STORES[g.store]} launcher has noticed. <button class="link" data-gopen="${g.store}" data-key="open${esc(g.id)}">Open ${STORES[g.store]}</button> to speed that up.</small>`:""}</div>
      <div class="wacts">${soon(g)&&!got?`<span class="meta">${giveStarts(g)}</span>`:""}${soon(g)||got?"":`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" data-claim="${esc(g.id)}" data-key="claim${esc(g.id)}" aria-label="Claim ${esc(g.title)}">Claim</a>`}${soon(g)?"":`<a class="btn" href="${esc(shop.url)}" target="_blank" rel="noopener noreferrer" data-key="shop${esc(g.id)}" title="${esc(shop.how)}" aria-label="Open ${esc(g.title)} on ${STORES[shopStore()]}">Open on ${STORES[shopStore()]}</a>`}${soon(g)?"":`<button class="btn" data-ghide="${esc(g.id)}" data-on="${off?"":1}" data-key="hide${esc(g.id)}" aria-label="${off?"Show":"Hide"} ${esc(g.title)}">${off?"Unhide":"Hide"}</button>`}</div></div></div>`};
   const end=g=>g.ends||(g.endDay?Date.parse(g.endDay)/1000+86400:Infinity),rank=g=>gotIt(g)?2:soon(g)?1:0,order=(a,b)=>rank(a)-rank(b)||(end(a)===end(b)?0:end(a)-end(b))||collator.compare(a.title,b.title);
   const seen=live.filter(g=>gshow||!hid.has(g.id)).sort(order),none=give.checked?"Nothing free here right now.":gbusy?"Looking…":"Not checked yet.";
-  gother=$("gother")?.open??gother;
+  gother=$("gother")?.open??gother;gfree=$("gfree")?.open??gfree;
   const at=document.activeElement,key=$("glist").contains(at)?at.dataset.key:null;
   $("glist").innerHTML=GIVERS.map(([k,name])=>{
     const some=seen.filter(g=>g.store===k);
     return `<h3>${name}</h3>${some.map(row).join("")}${k==="luna"?'<p>Prime members get free games here each month. Game-Shelf can\'t read Amazon\'s list, so look there now and then. <a class="btn" style="color:inherit;margin-left:6px" href="https://luna.amazon.com/claims/home" target="_blank" rel="noopener noreferrer" data-key="luna">Open Luna\'s free games</a></p>'+`<p class="meta">${lunaLooked()}</p>`:some.length?"":`<p class="meta">${none}</p>`}`}).join("")
+   +freeDlcPart()
    +(n=>n.length?`<details id="gother"${gother?" open":""}><summary data-key="other">Other shops (${n.length})</summary>${n.map(row).join("")}</details>`:"")(seen.filter(g=>!mainShop(g)))
    +(n=>n?`<p><button class="link" data-gshow data-key="show">${gshow?"Leave out hidden":`Show hidden (${n})`}</button></p>`:"")(live.filter(g=>hid.has(g.id)).length);
   $("gnote").innerHTML=give.problems.length?`<p class="warn"><span>${esc(give.problems.join(" "))} ${give.games.length?"Showing what was found before. ":""}</span></p>`:"";
@@ -984,6 +1031,13 @@ $("glist").addEventListener("click",attempt(async e=>{
   if(c){const g=give.games.find(g=>g.id===c.dataset.claim);if(g&&STORES[g.store]){claiming.set(g.id,Date.now()+36e5);setTimeout(drawGive)}return}
   if(!b)return;
   if(b.dataset.gopen)return void await api("store",{store:b.dataset.gopen,action:"open"});
+  if("glook" in b.dataset)return $("online").click();
+  if("gprices" in b.dataset){
+    if(dlcBusy)return;
+    const ids=freeDlc().known.map(x=>x.id),say=n=>{dlcBusy=`Updating… ${n.toLocaleString()} of ${ids.length.toLocaleString()}`;drawGive()};
+    try{for(let n=0;n<ids.length;n+=500){say(n);if(!await updateDlcPrices(ids.slice(n,n+500)))break}}finally{dlcBusy="";drawGive()}
+    return;
+  }
   if("gshow" in b.dataset){gshow=!gshow;return drawGive()}
   if(b.dataset.ghide){give=await askGive({action:b.dataset.on?"hide":"show",id:b.dataset.ghide});drawGive()}
 }));
@@ -997,7 +1051,7 @@ setInterval(async()=>{
     lastRefresh=Date.now();take(await api("refresh",{}));
     const got=give.games.filter(g=>claiming.has(g.id)&&gotIt(g));
     for(const g of got)claiming.delete(g.id);
-    if(got.length){drawGive();toast(`${got.map(g=>g.title).join(", ")} ${got.length===1?"is":"are"} in your ${[...new Set(got.map(g=>STORES[g.store]))].join(" and ")} library now.`)}
+    if(got.length){drawGive();toast([...withCommas(got.map(g=>ownedCopies(g.title,g.steam).find(c=>c.store===g.store)||g)),` ${got.length===1?"is":"are"} in your ${[...new Set(got.map(g=>STORES[g.store]))].join(" and ")} library now.`])}
   }catch{}finally{watching=false}
 },20000);
 const lookGive=()=>askGive({action:"list"}).then(now=>{if(gbusy)return;give=now;drawGive();if(give.due)checkGive("daily-check")}).catch(()=>{});
@@ -1254,6 +1308,9 @@ function render(keep){
 }
 // The first screen is drawn at once. The rest follows in small steps, so the page stays responsive.
 let filling;
+// How long to wait after a letter before filtering. Drawing the rest waits too, or letters would show up late in a large library.
+const PAUSE=350;
+const holdFill=()=>{clearTimeout(filling);filling=setTimeout(fill,PAUSE)};
 function fill(){if(drawn<items.length){draw(200);filling=setTimeout(fill,0)}}
 function drawRest(){clearTimeout(filling);draw(items.length)}
 function draw(count){
@@ -1291,7 +1348,7 @@ function boxHtml(f){
       note=total<=limit?"":want&&!hits?`<small class="meta">Nothing found</small>`:total<=100?(want&&hits<=limit?"":`<button class="link" data-whole="${k}" data-key="w${k}">${whole[k]?"Show fewer":`Show all ${hits}`}</button>`):hits>limit?`<small class="meta">${(hits-limit).toLocaleString()} more. Type to find one.</small>`:"";
     }
     vals=[...f.on.filter(v=>!vals.includes(v)),...vals];
-    body=`<select data-mode="${k}" data-key="m${k}" aria-label="${kind.name}: how to match">${[["any","Is any of"],...(kind.many?[["all","Has all of"]]:[]),["none","Is none of"]].map(([v,t])=>`<option value="${v}"${f.mode===v?" selected":""}>${t}</option>`).join("")}</select>`
+    body=`<select data-mode="${k}" data-key="m${k}" aria-label="${kind.name}: how to match">${[["any","Is any of"],...(kind.many?[["all",kind.many===1?"Has all of":kind.many]]:[]),["none","Is none of"]].map(([v,t])=>`<option value="${v}"${f.mode===v?" selected":""}>${t}</option>`).join("")}</select>`
      +(kind.all||all.size<=12?"":`<input type="text" data-find="${k}" data-key="f${k}" value="${esc(finding[k]||"")}" placeholder="Find" autocomplete="off" aria-label="Find in ${kind.name}">`)
      +`<div data-live="o${k}">${vals.map(v=>`<label class="opt" title="${esc(kind.label(v))}"><input type="checkbox" data-tick="${k}" data-key="t${k} ${esc(v)}" value="${esc(v)}"${f.on.includes(v)?" checked":""}><span>${esc(kind.label(v))}</span><span>${count(v)}</span></label>`).join("")}${note}</div>`;
   }else if(f.when)body=`<select data-when="${k}" data-key="d${k}" aria-label="${kind.name}">${Object.entries(WHEN).map(([v,t])=>`<option value="${v}"${f.when===v?" selected":""}>${v==="none"?kind.none:t}</option>`).join("")}</select>`;
@@ -1490,7 +1547,7 @@ function editOwn(g){
       take(data);d.close();
       const at=entries.find(x=>x.all.some(o=>o.id===data.id));
       if(at)openGame(at.id);
-      toast(g?`Saved ${body.title.trim()}.`:`Added ${body.title.trim()}.${at?"":" It's hidden by the filters you have on."}`);
+      toast([g?"Saved ":"Added ",{id:data.id,title:body.title.trim()},g||at?".":". It's hidden by the filters you have on."]);
     }catch(e){wrong(e.message);b.disabled=false}
   };
   sizing();showCovers();d.showModal();(g?f.title:f.program).focus();
@@ -1498,13 +1555,108 @@ function editOwn(g){
 $("addOwn").onclick=()=>editOwn();
 // Steam's address is just the number. GOG and Epic use names we don't have here, so those links search the store instead.
 const dlcPage=(store,x)=>{
+  if(store==="gog"&&x.page)return `https://www.gog.com/en/game/${encodeURIComponent(x.page)}`;
   const name=encodeURIComponent(x.name.replace(/[™®©℠]/g,"").replace(/\s+/g," ").trim());
   return store==="steam"?`https://store.steampowered.com/app/${encodeURIComponent(x.id)}`:store==="gog"?`https://www.gog.com/en/games?query=${name}`:`https://store.epicgames.com/en-US/browse?q=${name}&sortBy=relevancy&sortDir=DESC`;
 };
+const storeAndSharer=c=>STORES[c.store]+(c.sharedBy?` (family share from ${c.sharedBy})`:"");
+// ---- comparing the DLC of a game's copies
+const DLC_STORES=["steam","gog","epic"];  // the others say nothing about DLC
+const dlcCopies=id=>(copies.get(id)||[]).filter(c=>!c.gone&&DLC_STORES.includes(c.store)).sort((a,b)=>DLC_STORES.indexOf(a.store)-DLC_STORES.indexOf(b.store));
+const comparable=id=>dlcCopies(id).length>1&&dlcCopies(id).some(c=>c.dlc);
+// The words of a DLC's name without its game's. A name may also start with only the end of the title: "Civilization 6" for "Sid Meier's Civilization 6".
+function dlcWords(name,games){
+  const words=keyWords(name),at=(part,from)=>part.every((w,i)=>words[from+i]===w);
+  for(const title of games.map(keyWords).filter(t=>t.length).sort((a,b)=>b.length-a.length)){
+    let from=words.findIndex((_,i)=>at(title,i)),size=title.length;
+    if(from<0)for(let cut=1;title.length-cut>1&&from<0;cut++)if(at(title.slice(cut),0)){from=0;size=title.length-cut}
+    if(from>=0){const rest=[...words.slice(0,from),...words.slice(from+size)];return rest.length?rest:words}
+  }
+  return words;
+}
+// Stores word names differently, so they're compared three times, each time more loosely.
+const LOOSE=new Set(["dlc","pack","bundle"]),LOOSER=new Set([...LOOSE,"expansion","content","story","species","digital","original","official","upgrade","addon","add","on","legacy"]);
+const loosely=(words,drop)=>{const left=words.filter(w=>!drop.has(w)).map(w=>w==="ost"?"soundtrack":w.length>3?w.replace(/s$/,""):w);return (left.length?left:words).sort().join(" ")};
+const DLC_KEYS=[words=>words.join(""),words=>loosely(words,LOOSE),words=>loosely(words,LOOSER)];
+// [{name, in: {store: {id, page, owned}}}]. Two things in one store are never taken for the same one, so when it isn't clear which is meant, none are joined.
+function matchDlc(all){
+  const games=all.map(c=>c.title);
+  let rows=all.flatMap(c=>!c.dlc?[]:[...c.dlc.owned.filter(x=>x.name).map(x=>[x,true]),...(c.dlc.unowned||[]).map(x=>[x,false])]
+    .map(([x,owned])=>({name:x.name,words:dlcWords(x.name,games),in:{[c.store]:{...x,owned}}})));
+  for(const key of DLC_KEYS){
+    const by=new Map(),out=[];
+    for(const r of rows){const k=key([...r.words]);by.set(k,[...(by.get(k)||[]),r])}
+    for(const same of by.values()){
+      const stores=same.flatMap(r=>Object.keys(r.in));
+      if(new Set(stores).size<stores.length)out.push(...same);
+      else out.push({...same[0],in:Object.assign({},...same.map(r=>r.in))});
+    }
+    rows=out;
+  }
+  return rows.sort((a,b)=>collator.compare(a.name,b.name));
+}
+function compareDlc(id){
+  const d=$("compare"),g=byId.get(id),all=dlcCopies(id),rows=matchDlc(all),owned=r=>all.filter(c=>r.in[c.store]?.owned),n=x=>x.toLocaleString();
+  const link=(c,x,text)=>`<a href="${esc(dlcPage(c.store,x))}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`;
+  const both=rows.filter(r=>owned(r).length>1),none=rows.filter(r=>!owned(r).length),sellers=all.filter(c=>c.store in DLC_NAMED&&c.dlc);
+  const elsewhere=r=>all.filter(c=>r.in[c.store]&&!r.in[c.store].owned).map(c=>`<small>${link(c,r.in[c.store],`${STORES[c.store]} sells it too`)}${dlcCost(r.in[c.store])&&`, ${dlcCost(r.in[c.store])}`}</small>`).join("");
+  const best=r=>{const known=sellers.map(c=>r.in[c.store]?.price?.[0]).filter(p=>p!=null);return known.length>1&&new Set(known).size>1?Math.min(...known):null};
+  const left=all.flatMap(c=>{
+    if(!c.dlc)return [];
+    const {unsold=0,unasked=0,total,owned:have}=c.dlc,name=STORES[c.store];
+    if(!(c.store in DLC_NAMED))return total>have.length?[`${name} has ${n(total-have.length)} more that you don't own there, but doesn't give their names. ${link(c,{name:c.title},`Search the ${name} store`)}`]:[];
+    return [unsold&&`${n(unsold)} more on ${name} ${unsold===1?"isn't":"aren't"} for sale.`,unasked&&`${n(unasked)} more on ${name} ${unasked===1?"hasn't":"haven't"} been looked up yet. <button class="link" data-names>Get online information</button>`].filter(Boolean);
+  });
+  const sold=sellers.flatMap(c=>(c.dlc.unowned||[]).map(x=>[c.store+":"+x.id,x]));
+  d.dataset.id=id;
+  d.innerHTML=`<h2 id="cmtitle">DLC of ${esc(g.title)}</h2><p class="meta" style="margin:0">Matched by name, so this is only a guide. Stores name and bundle DLC differently: what one lists by itself can be part of the game, or of other DLC, in another.</p>
+   <h3>Owned in ${all.length===2?"both stores":"more than one store"} (${n(both.length)})</h3>${both.length?`<ul class="both">${both.map(r=>`<li>${esc(r.name)}${all.length>2?`<small> · ${owned(r).map(c=>STORES[c.store]).join(", ")}</small>`:""}</li>`).join("")}</ul>`:'<p class="meta">None</p>'}
+   <h3>Owned in one store only</h3><div class="each">${all.map(c=>{
+     const only=rows.filter(r=>owned(r).length===1&&r.in[c.store]?.owned);
+     return `<section><h4>${esc(storeAndSharer(c))} (${n(only.length)})</h4>${!c.dlc?`<small>${STORES[c.store]} lists no DLC for this game.</small>`:only.length?`<ul>${only.map(r=>`<li>${link(c,r.in[c.store],esc(r.in[c.store].name))}${elsewhere(r)}</li>`).join("")}</ul>`:'<small>None</small>'}</section>`}).join("")}</div>
+   <h3>Not owned in any store (${n(none.length)})</h3>${none.length?`<table><thead><tr><th>DLC</th>${sellers.map(c=>`<th>${STORES[c.store]}</th>`).join("")}</tr></thead><tbody>${none.map(r=>`<tr><td>${esc(r.name)}</td>${sellers.map(c=>{const x=r.in[c.store];return `<td>${x?`<span${best(r)!==null&&x.price?.[0]===best(r)?' class="hit"':""}>${dlcCost(x)}</span> ${link(c,x,"View")}`:"<small>Not listed</small>"}</td>`}).join("")}</tr>`).join("")}</tbody></table>`:'<p class="meta">None that we have a name for</p>'}
+   ${left.map(t=>`<p class="meta" style="margin:6px 0 0">${t}</p>`).join("")}
+   ${sold.length?`<p class="meta" role="status" style="margin:10px 0 0">${pricedOn(sold.map(([,x])=>x))}</p>`:""}
+   <div class="acts">${sold.length?`<button class="btn" data-prices title="Asks ${listOf(sellers.map(c=>STORES[c.store]))} in US dollars. Only the DLC's numbers are sent.">Update prices</button>`:""}<button class="btn" data-close style="margin-left:auto">Close</button></div>`;
+  d.asks=sold.map(([i])=>i);
+  if(!d.open){d.showModal();d.scrollTop=0}
+}
+$("compare").addEventListener("click",attempt(async e=>{
+  const d=$("compare"),b=e.target;
+  if(b===d||"close" in b.dataset)return d.close();
+  if("names" in b.dataset){d.close();$("detail").close();return $("online").click()}
+  if(!("prices" in b.dataset))return;
+  const id=d.dataset.id,at=()=>d.open&&d.dataset.id===id;
+  b.disabled=true;b.textContent="Updating…";
+  try{await updateDlcPrices(d.asks);if(at()){const top=d.scrollTop;compareDlc(id);d.scrollTop=top;d.querySelector("[data-prices]").focus({preventScroll:true})}}
+  catch(e){if(at())compareDlc(id);throw e}
+}));
+const DLC_NAMED={steam:1,gog:1};  // see addons.py
+const dlcCost=x=>x.price?`${x.price[1]>x.price[0]?`<s>${usd(x.price[1])}</s> `:""}${usd(x.price[0])}`:"";
+// When they were asked for last: the oldest of them, so it never looks newer than it is.
+const pricedOn=all=>{const times=all.map(x=>x.priced||0);return Math.min(...times)?`Prices in US dollars, last updated ${day(Math.min(...times))}.`:Math.max(...times)?"Prices in US dollars. Some haven't been looked up yet.":"Prices haven't been looked up yet."};
+const dlcLinks=(store,all)=>`<ul>${all.map(x=>x.name?`<li><a href="${esc(dlcPage(store,x))}" target="_blank" rel="noopener noreferrer">${esc(x.name)} ↗</a>${dlcCost(x)&&` <span class="cost">${dlcCost(x)}</span>`}</li>`:`<li>${esc(x)}</li>`).join("")}</ul>`;
+// What is known of the DLC someone doesn't own: names only once they were looked up, and never Epic's.
+const unownedBox=c=>`<div data-unowned="${esc(c.id)}">${unownedDlc(c)}</div>`;
+// Asks for the prices of these, such as "steam:12", and shows them in the game's window too, without closing what's open there.
+async function updateDlcPrices(ids){
+  const {prices,problem}=await api("dlc-prices",{ids});
+  for(const g of lib.games)for(const x of g.dlc?.unowned||[])if(Object.hasOwn(prices,g.store+":"+x.id))Object.assign(x,prices[g.store+":"+x.id]);
+  for(const box of $("detail").querySelectorAll("[data-unowned]")){const c=lib.games.find(g=>g.id===box.dataset.unowned);if(c?.dlc)box.innerHTML=unownedDlc(c)}
+  if(problem)toast(problem);
+  return !problem;
+}
+function unownedDlc(c){
+  const {unowned,unsold,unasked}=c.dlc,some=n=>n.toLocaleString(),name=STORES[c.store];
+  if(!(c.store in DLC_NAMED))return `<small>${name} doesn't give their names. <a href="${esc(dlcPage(c.store,{name:c.title}))}" target="_blank" rel="noopener noreferrer">Search the ${name} store for this game ↗</a></small>`;
+  return (unowned.length?dlcLinks(c.store,unowned)+`<small>${pricedOn(unowned)} <button class="link" data-act="prices" data-copy="${esc(c.id)}">Update prices</button></small>`:"")
+   +(unsold?`<small>${unowned.length?`${some(unsold)} more ${unsold===1?"isn't":"aren't"} for sale.`:unsold===1?"It isn't for sale.":`None of ${unasked?`the ${some(unsold)} looked up`:"them"} are for sale.`}</small>`:"")
+   +(unasked?`<small>${unowned.length||unsold?`${some(unasked)} more ${unasked===1?"hasn't":"haven't"} been looked up yet.`:"Their names haven't been looked up yet."} <button class="link" data-act="online">Get online information</button></small>`:"");
+}
 function openGame(id){
   const g=byId.get(id),d=$("detail");
   if(!g)return;
-  const also=copies.get(id).filter(c=>!c.gone&&!g.all.some(o=>o.id===c.id)).map(c=>STORES[c.store]).join(", "),anyHere=g.all.some(c=>c.installed);
+  const also=copies.get(id).filter(c=>!c.gone&&!g.all.some(o=>o.id===c.id)).map(storeAndSharer).join(", "),anyHere=g.all.some(c=>c.installed);
   const facts=[["Genre",g.genres.join(", ")],["Features",g.features.join(", ")],["Tags",g.tags.join(", ")],["Age rating",ratingText(g.rating)],["Developer",g.developer],["Publisher",g.publisher!==g.developer&&g.publisher],["Released",g.year],["Steam reviews",FIELDS.reviews.show(g)],["Critic score",g.critics&&`${g.critics} (from ${g.criticsBy})`],...(S.time==="store"&&g.store!=="custom"?TIMES.map(k=>[`Time on ${STORES[FIELDS[k].timeOf]}`,FIELDS[k].show(g)]):[["Time played",hours(g.minutes)]]),["Last played",day(g.lastPlayed)],["Bought date",day(g.added)],...g.all.filter(c=>c.installed).flatMap(c=>[["Installed",c.installedAt],["Last updated",c.updatedAt]].filter(d=>d[1]).map(([n,t])=>[n+(g.all.filter(o=>o.installed).length>1?` (${STORES[c.store]})`:""),new Date(t*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})])),["Also on",also],...g.all.filter(c=>c.sharedBy).map(c=>["Shared by",c.sharedBy+(g.all.length>1?` (${STORES[c.store]})`:"")]),["Size on disk",g.installed&&bytes(g.size)],...g.all.filter(c=>!c.installed&&!c.gone&&c.installSize).map(c=>["Install size"+(g.all.length>1?` (${STORES[c.store]})`:""),"About "+bytes(c.installSize)]),...g.all.filter(c=>c.path).map(c=>["Folder",c.path])].filter(f=>f[1]);
   const actions=g.all.map((c,i)=>{
     const id=esc(c.id),name=STORES[c.store],item=(act,label,title="")=>`<button class="row" data-act="${act}" data-copy="${id}"${title&&` title="${esc(title)}"`}>${label}</button>`;
@@ -1525,9 +1677,12 @@ function openGame(id){
    <dl>${facts.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
    ${actions}</div></div>
    ${g.all.filter(c=>c.dlc).map(c=>{
-     const {owned,total}=c.dlc,label=`DLC${g.all.length>1?` on ${STORES[c.store]}`:""}: ${owned.length.toLocaleString()} of ${total.toLocaleString()} owned`;
-     return owned.length?`<details class="dlc"><summary>${label}</summary><ul>${owned.map(x=>x.name?`<li><a href="${esc(dlcPage(c.store,x))}" target="_blank" rel="noopener noreferrer">${esc(x.name)} ↗</a></li>`:`<li>${esc(x)}</li>`).join("")}</ul>${c.store==="steam"?"":`<small>These links search the ${STORES[c.store]} store for the name.</small>`}</details>`:`<p class="dlc">${label}</p>`;
+     const {owned,total}=c.dlc,rest=total-owned.length,label=`DLC${g.all.length>1?` on ${STORES[c.store]}`:""}: ${owned.length.toLocaleString()} of ${total.toLocaleString()} owned`;
+     const mine=owned.length?dlcLinks(c.store,owned)+(c.store==="steam"?"":`<small>These links search the ${STORES[c.store]} store for the name.</small>`):"";
+     // The ones you don't own open by themselves, under yours. With none of yours, they're the only list.
+     return `<details class="dlc"><summary>${label}</summary>${mine}${!rest?"":mine?`<details class="dlc"><summary>Unowned DLC (${rest.toLocaleString()})</summary>${unownedBox(c)}</details>`:unownedBox(c)}</details>`;
    }).join("")}
+   ${comparable(id)?`<button class="btn" data-act="compare" style="margin-top:10px">Compare DLC between stores</button>`:""}
    ${g.summary?`<p>${esc(g.summary)}</p>`:""}
    <div class="mine"><label>My status <select data-note="progress">${progressOptions(g.progress)}</select></label><label>My score <select data-note="score">${scoreOptions(g.score)}</select></label></div>
    <h3 style="margin:18px 0 0">My categories</h3><div class="cats">${shownCats().map(n=>`<label><input type="checkbox" value="${esc(n)}"${g.cats.includes(n)?" checked":""}> ${esc(n)}</label>`).join("")}</div>
@@ -1590,10 +1745,19 @@ $("detail").addEventListener("click",attempt(async e=>{
   if(e.target.closest(".manage .row"))closeManage();
   if(!act)return;
   if(act==="close")return $("detail").close();
+  if(act==="prices"){
+    const id=hit.dataset.copy,c=lib.games.find(g=>g.id===id),box=hit.closest("[data-unowned]");
+    hit.disabled=true;hit.textContent="Updating…";
+    try{await updateDlcPrices(c.dlc.unowned.map(x=>c.store+":"+x.id));box.querySelector('[data-act="prices"]').focus({preventScroll:true})}
+    finally{hit.disabled=false;hit.textContent="Update prices"}
+    return;
+  }
+  if(act==="compare")return compareDlc(entry.id);
+  if(act==="online"){$("detail").close();return $("online").click()}
   if(act==="hide"){
     const on=!entry.hid;
     await note([entry.id],{hidden:on});
-    toast(on?`Hid ${entry.title}. ${HOW_TO_SHOW}`:`${entry.title} is listed again.`);
+    toast(on?["Hid ",entry,". "+HOW_TO_SHOW]:[entry," is listed again."]);
     return on?$("detail").close():openGame(entry.id);
   }
   if(act==="newcat"){
@@ -1689,8 +1853,8 @@ $("side").addEventListener("change",e=>{
 let filterTyping;
 $("side").addEventListener("input",e=>{
   const t=e.target,d=t.dataset;
-  if(d.end){const f=boxOf(d.box);f[d.end]=t.value!==""&&+t.value>=0?String(+t.value):"";clearTimeout(filterTyping);filterTyping=setTimeout(render,250)}
-  if(d.find){finding[d.find]=t.value;renderSide()}
+  if(d.end){const f=boxOf(d.box);f[d.end]=t.value!==""&&+t.value>=0?String(+t.value):"";clearTimeout(filterTyping);filterTyping=setTimeout(render,PAUSE);holdFill()}
+  if(d.find){holdFill();finding[d.find]=t.value;renderSide()}
 });
 $("side").addEventListener("keydown",e=>{if(e.key==="Escape"&&adding){adding=false;renderSide();focusSide("add")}});
 $("group").onchange=e=>{S.group=e.target.value;render()};
@@ -1717,7 +1881,10 @@ $("time").onchange=e=>{S=allowed(clean({...S,time:e.target.value}));buildEntries
 $("shared").onchange=e=>{S.shared=e.target.checked;picked.clear();buildEntries();render()};
 $("combine").onchange=e=>{S.combine=e.target.checked;picked.clear();buildEntries();render()};
 
-let typing;$("q").oninput=e=>{clearTimeout(typing);typing=setTimeout(()=>{S.q=e.target.value;query=S.q.trim().toLowerCase();render()},150)};
+let typing=0;
+function search(){clearTimeout(typing);typing=0;if($("q").value!==S.q){S.q=$("q").value;query=S.q.trim().toLowerCase();render();holdFill()}}
+$("q").oninput=()=>{clearTimeout(typing);typing=setTimeout(search,PAUSE);holdFill()};
+$("q").onkeydown=e=>{if(e.key==="Enter"&&typing)search()};
 $("clear").onclick=()=>{clearTimeout(typing);$("q").value=S.q=query="";render();$("q").focus()};
 $("views").onclick=e=>{const v=e.target.dataset.view;if(v&&v!==S.view){S.view=v;render()}};
 $("select").onclick=()=>{selecting=!selecting;picked.clear();render(true)};
@@ -2059,7 +2226,7 @@ $("export").onclick=attempt(async()=>{
   finally{b.disabled=false}
 });
 const reload=attempt(async()=>{lastRefresh=Date.now();due=true;take(await api("refresh",{}))});
-// ---- Get online information: four look-ups that only run when asked. The server does them one after the other, see online.py
+// ---- Get online information: five look-ups that only run when asked. The server does them one after the other, see online.py
 const count=(n,one="game")=>`${n.toLocaleString()} ${one}${n===1?"":"s"}`;
 const LOOKUPS={
   saves:{name:"Refresh PCGamingWiki save information",sends:"Nothing about you or your games.",
@@ -2076,6 +2243,10 @@ const LOOKUPS={
     gets:"From GOG, age ratings, features and tags. From Steam, age ratings, and the publisher, release year and tags of Epic games. It takes a minute or two the first time, and later only asks about new games and ones last looked up over half a year ago.",
     fills:a=>[a.rating&&`Age ratings for up to ${count(a.rating)}.`,a.features&&`Features and tags for up to ${count(a.features,"GOG game")}.`,a.borrowed&&`Publisher, release year and tags for up to ${count(a.borrowed,"Epic game")}.`],
     also:(a,all)=>[a.nothing&&`${count(a.nothing)} looked up before, without an age rating.`,a.waiting&&`${count(a.waiting)} can't be looked up yet, because no Steam number is known.${all.reviews.at?"":" Get Steam reviews first to find more of them."}`]},
+  dlc:{name:"Get names and prices of DLC you don't own",sends:"To Steam and GOG: their own numbers for that DLC, and no titles.",
+    gets:"From Steam and GOG, the names, the prices in US dollars, and which are for sale. It takes about a minute the first time, and later only asks about new DLC and what was last looked up over a month ago. Epic doesn't give names.",
+    fills:a=>[a.could&&`Names and prices for up to ${a.could.toLocaleString()} DLC, in the windows of their games.`,a.again&&`News about ${a.again.toLocaleString()} DLC last looked up over a month ago.`],
+    also:a=>[a.nothing&&`${a.nothing.toLocaleString()} looked up before ${a.nothing===1?"isn't":"aren't"} for sale.`]},
 };
 const fetched=at=>at===null?"Date not known":!at?"Never":new Date(at*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"});
 let online=null; // what the server said last, with "about" from when the window was drawn
@@ -2086,7 +2257,7 @@ function drawLookups(){
    +Object.entries(LOOKUPS).map(([k,x])=>{
     const found=x.fills(about[k]).filter(Boolean),fills=[...(found.length?found:["Nothing new."]),...x.also(about[k],about).filter(Boolean)];
     return `<section aria-label="${esc(x.name)}"><button class="btn" data-get="${k}">${esc(x.name)}</button><dl><dt>Sends</dt><dd>${esc(x.sends)}</dd><dt>Downloads</dt><dd>${esc(x.gets)}</dd><dt>Last fetched</dt><dd>${fetched(about[k].at)}</dd><dt>Could fill in</dt><dd>${fills.map(esc).join("<br>")}</dd></dl><p role="status" data-said="${k}"></p></section>`}).join("")
-   +`<div class="acts"><button class="btn main" data-get="all" title="All four, in this order">Get everything</button><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
+   +`<div class="acts"><button class="btn main" data-get="all" title="All five, in this order">Get everything</button><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
   showLookups();
   if(focus)d.querySelector(`[data-get="${focus}"]:not(:disabled),[data-close]`).focus();
 }
@@ -2163,11 +2334,25 @@ function showLeaving(){
     const x=leaving.get(row.dataset.leaving),y=coming.get(row.dataset.leaving);
     row.hidden=!x&&!y;row.innerHTML=x?line(x,false):y?inLine(y,false):"";
   }
-  const small=(x,text,part)=>`<div title="${text.replace(/<.*/,"")}"><span>${part==null?"…":part+"%"}</span><progress max="100"${part==null?"":` value="${part}"`} aria-label="${esc(x.game.title)}"></progress></div>`;
-  $("stripBusy").innerHTML=[...leaving.values()].map(x=>small(x,line(x,true),null)).join("")
-    +[...coming.values()].map(x=>small(x,inLine(x,true),x.begun&&x.part!==null?Math.min(99,Math.floor((x.part||0)*100)):null)).join("");
-  $("leaveBusy").innerHTML=[...leaving.values()].map(x=>`<div>${line(x,true)}</div>`).join("")+[...coming.values()].map(x=>`<div>${inLine(x,true)}</div>`).join("");
+  const small=(x,part)=>`<span>${part==null?"…":part+"%"}</span><progress max="100"${part==null?"":` value="${part}"`} aria-label="${esc(x.game.title)}"></progress>`;
+  const all=[...[...leaving.values()].map(x=>[x,line(x,true),null]),...[...coming.values()].map(x=>[x,inLine(x,true),x.begun&&x.part!==null?Math.min(99,Math.floor((x.part||0)*100)):null])];
+  busyButtons($("stripBusy"),all.map(([x,text,part])=>[x,small(x,part),`${plain(text)} Click to show the game.`]));
+  busyButtons($("leaveBusy"),all.map(([x,text])=>[x,text,"Show the game"]));
 }
+// The buttons stay while what they say changes every second, or a click in between would be lost.
+const plain=html=>{const t=document.createElement("template");t.innerHTML=html;return t.content.textContent};
+function busyButtons(box,all){
+  while(box.children.length>all.length)box.lastElementChild.remove();
+  all.forEach(([x,html,title],i)=>{
+    const b=box.children[i]||box.appendChild(document.createElement("button"));
+    b.dataset.busy=x.game.id;if(b.title!==title)b.title=title;
+    if(b.shown!==html)b.innerHTML=b.shown=html;
+  });
+}
+for(const box of [$("stripBusy"),$("leaveBusy")])box.addEventListener("click",e=>{
+  const id=e.target.closest("[data-busy]")?.dataset.busy;
+  if(id)openCopy(id);
+});
 let looking=false;
 setInterval(async()=>{
   if(looking||!lib)return;
@@ -2189,7 +2374,7 @@ setInterval(async()=>{
     const data=await api("refresh",{});
     if($("detail").open&&shown&&$("detail").dataset.id===shown.id&&shown.all.some(c=>done.includes(c.id))){closeManage();$("detail").close()}
     take(data);
-    if(left.length)toast(`${left.map(g=>g.title).join(", ")} was uninstalled.`);
+    if(left.length)toast([...withCommas(left),` ${left.length===1?"was":"were"} uninstalled.`]);
   }catch{}finally{looking=false}
 },2000);
 // The same for installs, including ones started in the store itself or before Game-Shelf was opened.
@@ -2221,14 +2406,14 @@ setInterval(async()=>{
     // The store stopped working on it: finished in a moment, or cancelled.
     for(const [id,x] of coming)if(x.begun&&!(id in progress)&&!done.includes(id))x.until=Math.min(x.until,Date.now()+30000);
     if(!done.length){showLeaving();return}
-    const names=lib.games.filter(g=>done.includes(g.id)).map(g=>g.title);
+    const here=lib.games.filter(g=>done.includes(g.id));
     for(const id of done){coming.delete(id);settled.add(id)}
     showLeaving();
     lastRefresh=Date.now();
     const data=await api("refresh",{});
     if($("detail").open&&shown&&$("detail").dataset.id===shown.id&&shown.all.some(c=>done.includes(c.id))){closeManage();$("detail").close()}
     take(data);
-    toast(`${names.join(", ")} ${names.length===1?"is":"are"} installed.`);
+    toast([...withCommas(here),` ${here.length===1?"is":"are"} installed.`]);
   }catch{}finally{expecting=false}
 },1000);
 // Refresh when the user comes back, and now and then if they chose that, but not in the middle of something.

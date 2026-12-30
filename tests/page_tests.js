@@ -197,6 +197,37 @@ test("Messages stay as long as was chosen",()=>{
   same(times,[5000,10000],"Times");
   $("toast").querySelector("button").click();same($("toast").hidden,true,"Closed");$("toast").textContent="";
 });
+test("Clicking what is being installed opens that game, and a click isn't lost while the numbers change",()=>{
+  const full=lib.games.find(g=>g.title==="Full"),bare=lib.games.find(g=>g.title==="Bare");
+  try{
+    coming.clear();leaving.clear();
+    coming.set(full.id,{game:full,until:Infinity,begun:true,part:.1,total:1e9});leaving.set(bare.id,{game:bare,until:Infinity,part:.5});showLeaving();
+    const [first,second]=$("leaveBusy").children;
+    same([$("leaveBusy").children.length,first.tagName,first.dataset.busy,second.dataset.busy],[2,"BUTTON",bare.id,full.id],"Buttons");
+    second.focus();coming.get(full.id).part=.2;showLeaving();
+    same([$("leaveBusy").children[1]===second,document.activeElement===second,second.textContent.includes("20%")],[true,true,true],"The same button");
+    second.querySelector("progress").click();same([$("detail").open,byId.get($("detail").dataset.id).title],[true,"Full"],"Installing");$("detail").close();
+    first.click();same(byId.get($("detail").dataset.id).title,"Bare","Uninstalling");$("detail").close();
+    $("stripBusy").lastElementChild.click();same(byId.get($("detail").dataset.id).title,"Full","With the left panel folded");$("detail").close();
+    leaving.clear();showLeaving();same([$("leaveBusy").children.length,$("leaveBusy").firstChild.dataset.busy],[1,full.id],"One left");
+  }finally{coming.clear();leaving.clear();showLeaving();if($("detail").open)$("detail").close()}
+});
+test("Names of installed and uninstalled games are links that open the game",()=>{
+  const g=t=>lib.games.find(g=>g.title===t),links=()=>[...$("toast").querySelectorAll("a")].map(a=>a.textContent),light=c=>{const p=document.createElement("canvas").getContext("2d");p.fillStyle=c;p.fillRect(0,0,1,1);const v=[...p.getImageData(0,0,1,1).data].slice(0,3).map(n=>(n/=255)<=.04045?n/12.92:((n+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]};
+  const messages=lib.settings;
+  try{
+    for(const v of ["5","stay"]){
+      lib.settings={messages:v};
+      toast([...withCommas([g("Full"),{id:"steam:none",title:"<b>Left"},g("Bare")])," are installed."]);
+      same([$("toast").firstChild.textContent,links()],["Full, <b>Left, Bare are installed.",["Full","Bare"]],"One that isn't in the library is only a name");
+      const a=$("toast").querySelector("a"),[x,y]=[getComputedStyle(a).color,getComputedStyle($("toast")).backgroundColor].map(light),contrast=(Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+      if(contrast<4.5||!getComputedStyle(a).textDecorationLine.includes("underline"))throw Error("Hard to read: "+contrast);
+      $("toast").querySelectorAll("a")[1].click();
+      same([$("detail").open,byId.get($("detail").dataset.id).title,$("toast").hidden,location.hash],[true,"Bare",true,""],"Opened");$("detail").close();
+    }
+    toast("Just <i>text");same([$("toast").textContent.replace("×",""),links()],["Just <i>text",[]],"Text");
+  }finally{lib.settings=messages;$("toast").hidden=true;if($("detail").open)$("detail").close()}
+});
 test("New installs are looked for as often as was chosen",()=>{
   const now=Date.now;let time=now();Date.now=()=>time;
   const looks=(seconds,busy=0)=>{let n=0;for(let i=0;i<seconds;i++){time+=1000;n+=timeToLook(busy)}return n};
@@ -244,7 +275,7 @@ test("Store wishlists are brought in, with a warning about games already owned",
     same($("wnote").textContent,"You already own a game on your wishlist: Full (owned on Steam, on your GOG and Steam wishlists).×","On the page");
     same(seen(),["Another","Full","Lent"],"By title");
     same($("wlist").querySelectorAll(".wgame")[1].textContent.includes("On your GOG and Steam wishlists"),true,"Where it's from");
-    same(ownedLines([[games[0],"Epic"],[{...games[1],from:[]},"GOG"]]),["Another (owned on Epic, on your Steam wishlist)","Full (owned on GOG)"],"One added by hand is on no store's wishlist");
+    same(ownedLines([[games[0],"Epic"],[{...games[1],from:[]},"GOG"]]).map(t=>t.replace(/<[^>]*>/g,"")),["Another (owned on Epic, on your Steam wishlist)","Full (owned on GOG)"],"One added by hand is on no store's wishlist");
     const says=more=>{wish={...wish,games:[{...games[0],...more}]};drawWish();return $("wlist").querySelector(".wprice").textContent};
     same([says({}),says({checked:5}),says({checked:5,ids:["1"]}),says({gogAt:5}),says({gogAt:5,checked:4,deals:[{store:"GOG",price:3,usual:6,link:"https://www.gog.com/game/x"}]})],["No price yet","Not found at CheapShark","No shop has it now","GOG has no price for it","$3.00"],"Without a price");
     const deal=link=>[{store:"GOG",price:3,usual:6,link}],shark="https://www.cheapshark.com/redirect?dealID=x",gog="https://www.gog.com/game/x";
@@ -596,6 +627,23 @@ test("A game can be found by what it has all of",()=>{
   pickIn(sideBox("features").querySelector("[data-mode]"),"all");same(titles(),["Full"],"Both");
   clearBoxes();openBox("tags");tick("tags","Dark");same(titles(),["Full"],"Tag");
 });
+test("Stores: \"Is all of\" finds the games that are in every store ticked",async()=>{
+  const was=[lib.games,S.combine],full=lib.games.find(g=>g.title==="Full"),other=["gog","epic"].find(s=>s!==full.store);
+  const twin=change=>{lib.games=[...was[0],{...full,id:other+":77",store:other,installed:false,path:null,size:null,...change}];take(lib)};
+  const shown=()=>{drawRest();return [...$("list").querySelectorAll(".game")].map(b=>byId.get(b.dataset.id)).map(g=>g.title+" "+g.stores.length).sort()};
+  const mode=()=>sideBox("store").querySelector("[data-mode]");
+  try{
+    S.combine=true;twin({});openBox("store");
+    same([...mode().options].map(o=>o.textContent),["Is any of","Is all of","Is none of"],"Choices");
+    tick("store",STORES[full.store]);tick("store",STORES[other]);
+    if(titles().length<2)throw Error("Only one game is in either store, so this tests nothing");
+    pickIn(mode(),"all");same(shown(),["Full 2"],"Shown once");
+    await saveView("Both");clearBoxes();render();openView("Both");twin({});same([mode().value,shown()],["all",["Full 2"]],"Saved view");
+    S.combine=false;take(lib);same(shown(),["Full 1","Full 1"],"Each copy by itself");
+    S.combine=true;twin({installed:true});same(shown(),["Full 1","Full 1"],"Both installed");
+    twin({gone:true});same(shown(),[],"One no longer in its store");
+  }finally{[lib.games,S.combine]=was;clearBoxes();take(lib)}
+});
 test("A tag written another way in a saved view still works",()=>{
   S=clean({filters:[{k:"tags",mode:"any",on:["turn-based"]}]});take(lib);
   same([boxOf("tags").on,titles()],[["Turn-Based"],["Full"]],"Tag");
@@ -619,8 +667,202 @@ test("A game's window shows its features, tags and age rating",()=>{
   const facts=Object.fromEntries([...$("detail").querySelectorAll("dt")].map(t=>[t.textContent,t.nextElementSibling.textContent]));$("detail").close();
   same([facts.Features,facts.Tags,facts["Age rating"]],["Single-player, Achievements","Turn-Based, Dark","ESRB Teen"],"Facts");
 });
+// ---- DLC in a game's window
+const dlcSeen=(title,dlc)=>{  // what each section says from the top, and the addresses of its links
+  Object.assign(lib.games.find(g=>g.title===title),{dlc});take(lib);openGame(entries.find(g=>g.title===title).id);
+  const text=box=>[...box.children].flatMap(c=>c.matches("div")?text(c):[c]).map(c=>!c.matches?c:c.matches("details")?[c.firstElementChild.textContent,c.open,...text(c)]:c.matches("ul")?[...c.querySelectorAll("a")].map(a=>a.textContent+a.href):c.matches("summary")?null:c.textContent).filter(Boolean);
+  return [...$("detail").children].filter(c=>c.matches(".dlc")).map(c=>[c.firstElementChild.textContent,c.open,...text(c)]);
+};
+const steamPage=n=>`https://store.steampowered.com/app/${n}`,moreDlc={unowned:[],unsold:0,unasked:0};
+test("Unowned DLC opens by itself, under the DLC you own",()=>{
+  same(dlcSeen("Full",{...moreDlc,owned:[{name:"Mine",id:"7"}],total:1204,unowned:[{name:"<b>Other",id:"8",page:""}],unsold:2,unasked:1200}),
+    [["DLC: 1 of 1,204 owned",false,["Mine ↗"+steamPage(7)],["Unowned DLC (1,203)",false,["<b>Other ↗"+steamPage(8)],"Prices haven't been looked up yet. Update prices","2 more aren't for sale.","1,200 more haven't been looked up yet. Get online information"]]],"Steam");
+});
+test("Unowned DLC shows its prices with their date, and Update prices gets new ones without closing the list",async()=>{
+  const real=api,at=1700000000,x=(name,id,price,priced=at)=>({name,id,page:"",price,priced}),sent=[];
+  const says=()=>[...$("detail").querySelectorAll("[data-unowned] li,[data-unowned] small")].map(e=>e.textContent),date=t=>`Prices in US dollars, last updated ${day(t)}. Update prices`;
+  dlcSeen("Full",{...moreDlc,owned:[{name:"Mine",id:"7"}],total:4,unowned:[x("Air","8",[4.5,9]),x("Bay","9",[0,0]),x("Sea","10",null,at+9e5)]});
+  same(says(),["Air ↗ $9.00 $4.50","Bay ↗ Free","Sea ↗",date(at)],"Before, with the oldest date");
+  for(const s of $("detail").querySelectorAll("details"))s.open=true;
+  try{
+    api=async(path,body)=>{if(path!=="dlc-prices")return {ids:[]};sent.push(body.ids);return {prices:{"steam:8":{price:[3,9],priced:at+9e6},"steam:9":{price:null,priced:at+9e6},"steam:10":{price:[1,1],priced:at+8e6}},problem:"Half of it"}};
+    $("detail").querySelector('[data-act="prices"]').click();
+    for(let i=0;i<80&&!says()[0].includes("3.00");i++)await new Promise(r=>setTimeout(r,25));
+    same([sent,says(),$("toast").textContent],[[["steam:8","steam:9","steam:10"]],["Air ↗ $9.00 $3.00","Bay ↗","Sea ↗ $1.00",date(at+8e6)],"Half of it"],"After");
+    same([...$("detail").querySelectorAll("details")].map(s=>s.open),[true,true],"Still open");
+    api=async(path)=>{if(path==="dlc-prices")throw Error("No answer");return {ids:[]}};
+    const b=$("detail").querySelector('[data-act="prices"]');b.click();
+    for(let i=0;i<80&&$("toast").textContent!=="No answer";i++)await new Promise(r=>setTimeout(r,25));
+    same([b.disabled,b.textContent,says()[0]],[false,"Update prices","Air ↗ $9.00 $3.00"],"After a problem");
+  }finally{api=real;$("detail").close()}
+});
+test("Without DLC of your own the unowned ones are the only list, and without unowned ones yours is",()=>{
+  same(dlcSeen("Bare",{...moreDlc,owned:[],total:3,unowned:[{name:"Moon",id:"8",page:"moon_pack"},{name:"Sun",id:"9",page:""}],unsold:1}),
+    [["DLC: 0 of 3 owned",false,["Moon ↗https://www.gog.com/en/game/moon_pack","Sun ↗https://www.gog.com/en/games?query=Sun"],"Prices haven't been looked up yet. Update prices","1 more isn't for sale."]],"None owned");
+  same(dlcSeen("Full",{...moreDlc,owned:[{name:"Mine",id:"7"}],total:1}),[["DLC: 1 of 1 owned",false,["Mine ↗"+steamPage(7)]]],"All owned");
+  same(dlcSeen("Full",{...moreDlc,owned:[],total:2,unsold:2}),[["DLC: 0 of 2 owned",false,"None of them are for sale."]],"None for sale");
+});
+test("DLC names that weren't looked up lead to Get online information, and Epic's to a search",async()=>{
+  const real=api,none={...moreDlc,owned:[],total:2,unasked:2};
+  same(dlcSeen("Tucked",none),[["DLC: 0 of 2 owned",false,"Epic doesn't give their names. Search the Epic store for this game ↗"]],"Epic");
+  if(!/^https:\/\/store\.epicgames\.com\/en-US\/browse\?q=Tucked&/.test($("detail").querySelector(".dlc a").href))throw Error($("detail").querySelector(".dlc a").href);
+  same(dlcSeen("Full",none),[["DLC: 0 of 2 owned",false,"Their names haven't been looked up yet. Get online information"]],"Steam");
+  try{
+    api=async()=>nowOnline({about:ABOUT_ONLINE});
+    $("detail").querySelector('[data-act="online"]').click();
+    for(let i=0;i<80&&!$("lookups").open;i++)await new Promise(r=>setTimeout(r,25));
+    same([$("detail").open,$("lookups").open],[false,true],"Windows");
+  }finally{api=real;$("lookups").close();online=null}
+});
+// ---- typing in the search box
+test("The list is laid out by itself, so typing in a large library stays quick",()=>{
+  same(getComputedStyle($("scroll")).contain,"strict","Kept apart");
+  const seen=()=>{const b=$("scroll").getBoundingClientRect();return [b.x,b.y,b.width,b.height,$("scroll").scrollHeight,$("scroll").scrollWidth]};
+  for(const view of ["covers","rows"]){
+    S.view=view;render();const apart=seen();$("scroll").style.contain="none";const usual=seen();$("scroll").style.contain="";
+    same(apart,usual,"Looks the same, "+view);if(!apart[2]||!apart[3])throw Error("No room for the list");
+  }
+  S.view="covers";render();
+});
+test("The list is filtered once, after a pause in typing, or right away with Enter",async()=>{
+  const q=$("q"),wait=ms=>new Promise(r=>setTimeout(r,ms)),put=text=>{q.value=text;q.dispatchEvent(new Event("input",{bubbles:true}))},real=api;
+  try{
+    api=async()=>({ids:[]});
+    for(const t of ["b","ba","bar"]){put(t);await wait(60)}
+    same([S.q,titles()],["",ALL],"While typing");
+    for(let i=0;i<80&&S.q!=="bar";i++)await wait(25);
+    same([S.q,titles()],["bar",["Bare"]],"After a pause");
+    put("full");same(titles(),["Bare"],"Not yet");
+    q.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));same([S.q,titles()],["full",["Full"]],"Enter");
+    put("bar");$("clear").click();await wait(PAUSE+100);same([S.q,q.value,titles()],["","",ALL],"Cleared before the pause was over");
+  }finally{api=real;clearTimeout(typing)}
+});
+test("Drawing the rest of the list waits while someone types, and goes on by itself",async()=>{
+  const was=lib.games,full=was.find(g=>g.title==="Full"),wait=ms=>new Promise(r=>setTimeout(r,ms)),count=()=>$("list").querySelectorAll(".game").length;
+  try{
+    lib.games=Array.from({length:900},(_,i)=>({...full,id:"steam:9"+i,title:"Many "+i,installed:false,path:null}));take(lib);
+    const first=count();if(first>=900)throw Error("Everything was drawn at once, so this tests nothing");
+    $("q").value=S.q;$("q").dispatchEvent(new Event("input",{bubbles:true}));
+    await wait(120);same(count(),first,"While typing");
+    for(let i=0;i<120&&count()<900;i++)await wait(25);
+    same(count(),900,"Afterwards");
+  }finally{clearTimeout(typing);clearTimeout(filling);lib.games=was;take(lib)}
+});
+// ---- game names as links
+test("Your own copies are links on the wishlist, among giveaways and in messages",async()=>{
+  const real=[askWish,window.fetch],was=[wish,give,gfresh],full=lib.games.find(g=>g.title==="Full"),w=(id,title)=>({id,title,steam:"",ids:[],image:"",added:1,want:null,low:null,deals:[],checked:0,told:false,from:["steam"],gogAt:0});
+  const opens=(box,text,label)=>{const a=[...box.querySelectorAll("a.glink")].find(a=>a.textContent===text);if(!a)throw Error(label+": no link in "+box.textContent);a.click();same([$("detail").open,byId.get($("detail").dataset.id)?.title],[true,"Full"],label);$("detail").close()};
+  try{
+    wish={games:[w("1","Full"),w("2","<b>Nowhere")],daily:false,due:false};showPage("wish");drawWish();
+    opens($("wnote"),"Full","Warning");opens($("wlist"),"You own this on "+STORES[full.store],"Row");
+    same([$("wnote").querySelectorAll(".glink").length,$("wlist").querySelectorAll(".glink").length],[1,1],"Only what you own");
+    const gift=(id,store,title)=>({id,store,title,link:"https://free.example/"+id,image:"",worth:"",steam:"",starts:null,ends:null,endDay:""}),other=["steam","gog","epic"].find(s=>s!==full.store);
+    window.fetch=async(url,o)=>url==="/api/giveaways"?new Response(JSON.stringify(give)):real[1](url,o);
+    give={games:[gift("a",full.store,"Full"),gift("b",other,"Full")],hidden:[],seen:["a","b"],daily:false,due:false,checked:1,problems:[]};showPage("give");
+    opens($("glist"),`Already in your ${STORES[full.store]} library`,"Claimed");opens($("glist"),"You own this on "+STORES[full.store],"Owned elsewhere");
+    toast(["Hid ",entries.find(g=>g.title==="Full"),". "+HOW_TO_SHOW]);opens($("toast"),"Full","Message");
+  }finally{[askWish,window.fetch]=real;[wish,give,gfresh]=was;$("toast").hidden=true;showPage("games");drawGive()}
+});
+// ---- free DLC
+test("Free DLC for your own games is listed with the giveaways",async()=>{
+  const real=api,was=lib.games,full=was.find(g=>g.title==="Full"),at=1700000000,sent=[];
+  const x=(id,name,price)=>({id,name,page:"",price,priced:at}),dlc=unowned=>({owned:[],total:9,unsold:0,unasked:0,unowned});
+  const copy=(id,title,unowned,more={})=>({...full,id:"steam:"+id,title,sharedBy:"",gone:false,dlc:dlc(unowned),...more});
+  const part=()=>{const h=[...$("glist").querySelectorAll("h3")].find(h=>h.textContent==="Free DLC for your games"),out=[];for(let e=h.nextElementSibling;e&&e.tagName!=="H3"&&e.id!=="gother";e=e.nextElementSibling)out.push(e);return out},rows=l=>[...l.querySelectorAll("li")].map(e=>e.textContent);
+  try{
+    lib.games=[{...full,dlc:undefined}];take(lib);showPage("give");
+    same([part()[0].textContent.startsWith("Game-Shelf first needs the names"),!!part()[0].querySelector("[data-glook]")],[true,true],"Nothing looked up");
+    lib.games=[copy(901,"Zoo",[x("91","<b>Skin",[0,4.99]),x("92","Map",[0,0]),x("93","Paid",[3,3]),x("94","Unknown",null)]),copy(902,"Ape",[x("95","Hat",[0,2]),x("91","<b>Skin",[0,4.99])]),
+      copy(903,"Lent",[x("96","Theirs",[0,5])],{sharedBy:"Sam"}),copy(904,"Left",[x("97","Old",[0,5])],{gone:true})];
+    take(lib);
+    same(rows(part()[0]),["<b>Skin ↗ for Ape on Steam, usually $4.99","Hat ↗ for Ape on Steam, usually $2.00"],"Free for now");
+    same([part()[1].open,part()[1].firstChild.textContent,rows(part()[1])],[false,"Always free (1)",["Map ↗ for Zoo on Steam"]],"Always free");
+    same(part()[0].querySelector("a").href,"https://store.steampowered.com/app/91","Where to");
+    part()[1].open=true;
+    api=async(path,body)=>{if(path!=="dlc-prices")return {ids:[]};sent.push(body.ids);return {prices:{"steam:95":{price:[2,2],priced:at+9e6},"steam:93":{price:[0,3],priced:at+9e6}},problem:""}};
+    const b=$("glist").querySelector("[data-gprices]");b.click();same($("glist").querySelector("[data-gprices]").disabled,true,"While updating");
+    await patient(()=>!$("glist").querySelector("[data-gprices]").disabled);
+    same([sent.map(s=>[...s].sort()),rows(part()[0]),part()[1].open],[[["steam:91","steam:92","steam:93","steam:94","steam:95"]],["<b>Skin ↗ for Ape on Steam, usually $4.99","Paid ↗ for Zoo on Steam, usually $3.00"],true],"Updated");
+  }finally{api=real;lib.games=was;take(lib);showPage("games")}
+});
+// ---- comparing the DLC of a game's copies
+const twoStores=(run,...dlcs)=>{  // Full on Steam, then on GOG and Epic, with this DLC
+  const was=[lib.games,S.combine],full=lib.games.find(g=>g.title==="Full");
+  const back=()=>{[lib.games,S.combine]=was;if($("compare").open)$("compare").close();$("detail").close();take(lib)};
+  const own=(...names)=>names.map(n=>({name:n,id:n.replace(/\W/g,"")})),sold=(...names)=>own(...names).map(x=>({...x,page:""}));
+  S.combine=true;
+  lib.games=[...was[0].filter(g=>g!==full),...dlcs.map((dlc,i)=>({...full,installed:false,path:null,id:["steam:1","gog:77","epic:77"][i],store:["steam","gog","epic"][i],dlc:dlc&&{...moreDlc,...dlc(own,sold)}}))];take(lib);
+  let out;try{out=run(entries.find(g=>g.title==="Full").id)}catch(e){back();throw e}
+  return out?.finally?out.finally(back):back();
+};
+const matched=(...stores)=>matchDlc(stores.map(([store,title,owned,unowned=[]])=>({store,title,dlc:{owned:owned.map(name=>({name,id:name})),unowned:unowned.map(name=>({name,id:name}))}})))
+  .map(r=>Object.entries(r.in).map(([s,x])=>`${s}${x.owned?"+":"-"}${x.name}`).join(" = "));
+test("DLC is matched between stores however they word it",()=>{
+  const pair=(a,b,title="Star Land II",other=title)=>matched(["steam",title,[a]],["gog",other,[],[b]]).length===1;
+  for(const [a,b,...more] of [["Star Land II: Moon","Star Land™ II - Moon"],["Star Land II - Moon DLC","Moon"],["Star Land II: Emote Pack","Star Land II - Emotes Pack"],["Star Land II: Moon","Star Land II: Moon Story Pack"],
+    ["Expansion - Star Land II: Moon","Star Land II: Moon Expansion Pack"],["Star Land II: Moon","Star Land II: Moon Pack (Legacy)"],["Star Land II Soundtrack","Star Land II - Digital OST"],["Land II : Moon & Sun","Big Star's Land II: Moon and Sun","Big Star's Land II"],["Moon","Star Land 2: Moon","Star Land","Star Land 2"]])
+    if(!pair(a,b,...more))throw Error(`Not matched: ${a} / ${b}`);
+  for(const [a,b] of [["Star Land II: Season Pass","Star Land II: Season Pass 2"],["Star Land II: Moon","Star Land II: Moon Base"],["Star Land II: Expansion Pack","Star Land II: Content Pack"].map((x,i)=>i?x+" Sun":x+" Moon")])
+    if(pair(a,b))throw Error(`Matched: ${a} / ${b}`);
+});
+test("Two DLC of one store are never taken for one, and what's unclear isn't joined",()=>{
+  same(matched(["steam","Full",["Content Pack - Full: Moon"]],["gog","Full",["Expansion - Full: Moon"],["Content Pack - Full: Moon"]],["epic","Full",["Full: Moon Expansion Pack"]]).sort(),
+    ["gog+Expansion - Full: Moon = epic+Full: Moon Expansion Pack","steam+Content Pack - Full: Moon = gog-Content Pack - Full: Moon"],"By their kind");
+  same(matched(["steam","Full",["Full: Moon Pack","Full: Moon Content"]],["gog","Full",["Full: Moon Story"]]).length,3,"Unclear");
+  same(matched(["steam","Full",["Moon","Moon"]],["gog","Full",["Moon"]]).length,3,"Twice in one store");
+  same(matched(["steam","Full",["Full"]],["gog","Full",["The"]]).length,2,"Nothing left of the name");
+});
+const compared=()=>[...$("compare").querySelectorAll("h3,h4,li,tbody tr,p.meta:not([role]),.each small")].slice(1).map(x=>x.innerText.replace(/\s+/g," ").trim());
+test("Compare DLC shows what is in both stores, in one, and in none",()=>twoStores(async id=>{
+  openGame(id);$("detail").querySelector('[data-act="compare"]').click();await new Promise(r=>setTimeout(r));
+  same($("compare").open,true,"Open");
+  same(compared(),["Owned in both stores (1)","Full: Moon","Owned in one store only","Steam (1)","Full: Sun ↗ GOG sells it too ↗","GOG sells it too ↗","GOG (1)","Full - <i>Star ↗",
+    "Not owned in any store (2)","Full: Mars View ↗ View ↗","Full: Venus Not listed View ↗","2 more on Steam aren't for sale.","1 more on GOG hasn't been looked up yet. Get online information"],"All of it");
+  const real=api,sent=[],prices=()=>[...$("compare").querySelectorAll("td:not(:first-child),li small")].map(x=>x.innerText.replace(/\s+/g," ").trim()+(x.querySelector(".hit")?" *":""));
+  try{
+    api=async(path,body)=>{if(path!=="dlc-prices")return {};sent.push([path,body.ids]);return {prices:Object.fromEntries(Object.entries({"steam:FullMars":[4,8],"gog:FullMars":[5,5],"gog:FullVenus":[0,0],"gog:FullSun":[2.5,2.5]}).map(([i,price])=>[i,{price,priced:17e8}])),problem:""}};
+    $("compare").querySelector("[data-prices]").click();
+    for(let i=0;i<80&&!$("compare").querySelector(".hit");i++)await new Promise(r=>setTimeout(r,25));
+    same(sent.map(([p,ids])=>[p,ids.sort()]),[["dlc-prices",["gog:FullMars","gog:FullSun","gog:FullVenus","steam:FullMars"]]],"Asked, without what you own");
+    same(prices(),["GOG sells it too ↗, $2.50","$8.00 $4.00 View ↗ *","$5.00 View ↗","Not listed","Free View ↗"],"Prices");
+    same($("compare").querySelector("[role=status]").textContent,`Prices in US dollars, last updated ${day(17e8)}.`,"Date");
+    if(!$("detail").textContent.includes(`last updated ${day(17e8)}`))throw Error("The game's window behind it has the old prices");
+    api=async(path,body)=>{if(path!=="dlc-prices")return {};throw Error("No answer")};
+    $("compare").querySelector("[data-prices]").click();
+    for(let i=0;i<80&&$("toast").textContent!=="No answer";i++)await new Promise(r=>setTimeout(r,25));
+    same([$("compare").querySelector("[data-prices]").disabled,$("compare").open],[false,true],"After a problem");
+  }finally{api=real}
+  $("compare").querySelector("[data-close]").click();same([$("compare").open,$("detail").open],[false,true],"Back to the game");
+},(own,sold)=>({owned:own("Full: Moon","Full: Sun"),total:5,unowned:sold("Full: Mars"),unsold:2}),(own,sold)=>({owned:own("Full - Moon DLC","Full - <i>Star"),total:6,unowned:sold("Full: Sun","Full: Mars","Full: Venus"),unasked:1})));
+test("Compare DLC with three stores, or one without a list",()=>{
+  twoStores(id=>{
+    compareDlc(id);
+    same(compared(),["Owned in more than one store (2)","Moon · Steam, GOG, Epic","Sun · GOG, Epic","Owned in one store only","Steam (0)","None","GOG (0)","None","Epic (0)","None","Not owned in any store (0)","None that we have a name for",
+      "Epic has 3 more that you don't own there, but doesn't give their names. Search the Epic store ↗"],"Three");
+    same($("compare").querySelector("[data-prices]"),null,"Nothing to price");
+  },own=>({owned:own("Moon"),total:1}),own=>({owned:own("Moon","Sun"),total:2}),own=>({owned:own("Moon","Sun"),total:5,unasked:3}));
+  twoStores(id=>{compareDlc(id);same(compared().filter(t=>/lists no|^GOG/.test(t)),["GOG (0)","GOG lists no DLC for this game."],"No list")},own=>({owned:own("Moon"),total:1}),null);
+});
+test("Compare DLC is only offered for a game with DLC in several stores",()=>{
+  const offered=id=>{openGame(id);return !!$("detail").querySelector('[data-act="compare"]')};
+  twoStores(id=>same(offered(id),true,"Two"),own=>({owned:own("Moon"),total:1}),null);
+  twoStores(id=>same(offered(id),false,"Without DLC"),null,null);
+  twoStores(id=>same(offered(id),false,"One store"),own=>({owned:own("Moon"),total:1}));
+});
+test("Also on says which copy is a family share, and whose",()=>{
+  const was=[lib.games,S.combine],full=lib.games.find(g=>g.title==="Full"),also=()=>{
+    openGame(entries.find(g=>g.title==="Full"&&g.store==="steam").id);
+    return [...$("detail").querySelectorAll("dt")].find(t=>t.textContent==="Also on")?.nextElementSibling.textContent;
+  };
+  try{
+    S.combine=false;
+    lib.games=[...was[0],{...full,id:"gog:77",store:"gog"},{...full,id:"epic:77",store:"epic",sharedBy:"Sam & <i>Co"}];take(lib);
+    same(also(),"GOG, Epic (family share from Sam & <i>Co)","Separate");
+    S.combine=true;take(lib);same(also(),"GOG, Epic (family share from Sam & <i>Co)","All installed");
+  }finally{[lib.games,S.combine]=was;$("detail").close();take(lib)}
+});
 const ABOUT_ONLINE={saves:{at:1700000000,games:1200,covered:1000},reviews:{at:0,games:9,could:1500,nothing:0},sizes:{at:null,games:9,known:2,could:1,newer:3,nothing:4},
-  details:{at:0,rating:3000,features:5,borrowed:6,nothing:0,waiting:7}};
+  details:{at:0,rating:3000,features:5,borrowed:6,nothing:0,waiting:7},dlc:{at:0,could:4000,again:5,nothing:1}};
 const nowOnline=more=>({now:"",waiting:[],finished:0,results:{},message:"",done:0,total:0,...more});
 const cardOf=k=>[...$("lookups").querySelector(`[data-get="${k}"]`).closest("section").querySelectorAll("dd")].map(d=>d.innerText);
 test("Get online information says what each look-up sends, downloads and could fill in",async()=>{
@@ -628,17 +870,18 @@ test("Get online information says what each look-up sends, downloads and could f
   try{
     api=async()=>nowOnline({about});
     await $("online").onclick();
-    same([...$("lookups").querySelectorAll("section button")].map(b=>[b.dataset.get,b.disabled]),[["saves",false],["reviews",false],["sizes",false],["details",false]],"Buttons");
+    same([...$("lookups").querySelectorAll("section button")].map(b=>[b.dataset.get,b.disabled]),[["saves",false],["reviews",false],["sizes",false],["details",false],["dlc",false]],"Buttons");
     if(cardOf("saves")[2]!==new Date(17e11).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}))throw Error("Date: "+cardOf("saves")[2]);
     same(["reviews","sizes"].map(k=>cardOf(k).slice(2)),[["Never","Reviews for up to 1,500 games."],["Date not known","Install sizes for up to 1 game.\nNewer sizes for 3 games.\nGOG has no size for 4 games."]],"Counts");
     same(cardOf("details")[3].split("\n"),["Age ratings for up to 3,000 games.","Features and tags for up to 5 GOG games.","Publisher, release year and tags for up to 6 Epic games.",
       "7 games can't be looked up yet, because no Steam number is known. Get Steam reviews first to find more of them."],"Details");
+    same(cardOf("dlc")[3].split("\n"),["Names and prices for up to 4,000 DLC, in the windows of their games.","News about 5 DLC last looked up over a month ago.","1 looked up before isn't for sale."],"DLC");
     about={...ABOUT_ONLINE,saves:{at:0,games:9,covered:0},sizes:{at:5,games:9,known:9,could:0,newer:0,nothing:0}};
     $("lookups").close();await $("online").onclick();
     same([cardOf("sizes")[3],$("lookups").querySelector('[data-get="reviews"]').disabled,$("lookups").querySelector('[data-said="reviews"]').textContent.includes("first")],["Nothing new.",true,true],"Without the list");
   }finally{api=real;$("lookups").close();online=null}
 });
-test("Get everything asks for all four, shows how far they are and says how each ended",async()=>{
+test("Get everything asks for all five, shows how far they are and says how each ended",async()=>{
   const real=api,sent=[],text=k=>$("lookups").querySelector(`[data-said="${k}"]`).textContent;
   const later=[nowOnline({now:"reviews",waiting:["sizes"],finished:1,results:{saves:{text:"List here",ok:true}},message:"Getting reviews",done:1,total:4}),nowOnline({finished:3,results:{saves:{text:"List here",ok:true},reviews:{text:"No answer",ok:false}}})];
   try{
@@ -654,7 +897,7 @@ test("Get everything asks for all four, shows how far they are and says how each
     $("lookups").close();
     for(let i=0;i<80&&followingOnline;i++)await new Promise(r=>setTimeout(r,25));
   }finally{api=real;if($("lookups").open)$("lookups").close();online=null}
-  same([sent,$("toast").textContent,$("onlineBusy").textContent],[["online about","online start saves,reviews,sizes,details","online","library","online about","online","library"],"No answer",""],"Finished");
+  same([sent,$("toast").textContent,$("onlineBusy").textContent],[["online about","online start saves,reviews,sizes,details,dlc","online","library","online about","online","library"],"No answer",""],"Finished");
 });
 
 // ---- names in another spelling
@@ -844,16 +1087,16 @@ test("Every choice in every menu is accepted, and still chosen afterwards",()=>{
   for(const value of [...$("wsort").options].map(o=>o.value)){pickIn($("wsort"),value);same($("wsort").value,value,"wsort")}
 });
 test("Get everything works with the real server",async()=>{  // which has made-up look-ups, see test_page.py
-  const said=()=>["saves","reviews","sizes","details"].map(k=>$("lookups").querySelector(`[data-said="${k}"]`).textContent);
+  const said=()=>["saves","reviews","sizes","details","dlc"].map(k=>$("lookups").querySelector(`[data-said="${k}"]`).textContent);
   try{
     await $("online").onclick();
-    for(const k of ["saves","reviews","sizes","details"])if(/undefined|NaN/.test(cardOf(k).join()))throw Error(`${k}: ${cardOf(k)}`);
+    for(const k of ["saves","reviews","sizes","details","dlc"])if(/undefined|NaN/.test(cardOf(k).join()))throw Error(`${k}: ${cardOf(k)}`);
     same(cardOf("sizes")[2],"Never","GOG sizes");
     const names=about=>Object.keys(about).sort().map(k=>[k,Object.keys(about[k]).sort()]);
     same(names((await api("online",{about:true})).about),names(ABOUT_ONLINE),"What the server counts");
     $("lookups").querySelector('[data-get="all"]').click();
     for(let i=0;i<200&&!(said().every(Boolean)&&!followingOnline&&!$("onlineBusy").textContent);i++)await new Promise(r=>setTimeout(r,25));
-    same(said(),["saves: 4 games","reviews: 4 games","sizes: 4 games","details: 4 games"],"Answers");
+    same(said(),["saves: 4 games","reviews: 4 games","sizes: 4 games","details: 4 games","dlc: 4 games"],"Answers");
   }finally{$("lookups").close();online=null}
 });
 // ---- keeping your place
@@ -901,7 +1144,7 @@ test("The left side folds away, stays that way and shows what matters",roomy(asy
     same([seen($("side")),seen($("pages")),seen($("split")),seen($("fold")),seen($("gear")),seen($("stripFilters"))],[false,false,false,true,true,false],"What's there");
     boxOf("store").on=["steam"];render();same([seen($("stripFilters")),$("stripFilters").textContent],[true,"1filter"],"A filter is on");
     coming.set("steam:1",{game:byId.get("steam:1"),begun:true,part:.285,until:Date.now()+9e5});showLeaving();
-    same([$("stripBusy").textContent,$("stripBusy").firstChild.title,seen($("stripBusy").firstChild)],["28%","Steam Installing Full… 28%",true],"An install");
+    same([$("stripBusy").textContent,$("stripBusy").firstChild.title.replace(" Click to show the game.",""),seen($("stripBusy").firstChild)],["28%","Steam Installing Full… 28%",true],"An install");
     coming.clear();showLeaving();same($("stripBusy").textContent,"","Finished");
     $("gear").open=true;const menu=$("gear").querySelector("div").getBoundingClientRect();
     same([menu.left>=sideNow(),menu.right<=innerWidth,menu.bottom<=innerHeight,menu.width>200],[true,true,true,true],"The settings menu fits");

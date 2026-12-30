@@ -15,6 +15,7 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import addons
 import custom
 import datafiles
 import deals
@@ -839,6 +840,7 @@ def snapshot():
             public["title"] = title_of(g)
             reviews.add_to(public)
             gameinfo.add_to(public)
+            addons.add_to(public)
             public["loader"] = chosen_loaders.get(g["id"])
             listed.append(public)
         install_sizes.add_to(listed)
@@ -1048,6 +1050,8 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("start"):
                     online.start(body["start"], listed_games)
                 return self.reply(200, {**online.status(), **({"about": online.about(listed_games())} if body.get("about") else {})})
+            elif self.path == "/api/dlc-prices":
+                return self.reply(200, addons.update_prices((body.get("ids") or [])[:1000]))
             elif self.path == "/api/folder-sizes":
                 return self.reply(200, wait_for_sizes())
             elif self.path == "/api/custom":
@@ -1199,6 +1203,7 @@ def load_everything():
     reviews.load()
     install_sizes.load()
     gameinfo.load()
+    addons.load()
     deals.load()
     giveaways.load()
     custom.load()

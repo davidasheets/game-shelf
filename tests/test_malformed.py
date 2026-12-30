@@ -5,6 +5,7 @@ import json
 import os
 from unittest import mock
 
+import addons
 import app
 import custom
 import datafiles
@@ -22,7 +23,7 @@ from .test_app import AppCase
 WRONG = (None, 5, -1.5, True, "x", [], {}, [None], [[]], {"a": None}, {"a": {}})
 RATING = {"board": "PEGI", "name": "12+", "age": 12}
 GAME = {**stores.make_game("gog", "1", "Moon", genres=["Puzzle"], tags=["Space"], developer="Me", year=2020, minutes=5, added=9, path="C:\\Moon", size=7),
-        "dlc": {"owned": [{"name": "More", "id": "2"}], "total": 3}, "ageRating": RATING}
+        "dlc": {"owned": [{"name": "More", "id": "2"}], "total": 3, "missing": ["gog_8", "gog_9"]}, "ageRating": RATING}
 GOOD = {
     "library.json": {"gog:1": GAME, "steam:2": stores.make_game("steam", "2", "Sun")},
     "categories.json": {"Mine": ["gog:1"], "Other": []},
@@ -30,6 +31,8 @@ GOOD = {
                            "importedNotes": {"Steam": {"hidden": ["steam:2"], "scores": []}}, "epicNames": {"a": "b"}},
     "cover-key.json": {"key": "x" * 32},
     "custom-games.json": {"c1": {**custom.blank(), "title": "Own", "genres": ["Puzzle"]}, "c2": {**custom.blank(), "title": "Two"}},
+    "dlc-names.json": {"steam": {"7": {"checked": 1, "name": "Extra", "sold": True, "page": "", "price": None, "priced": 1}},
+                       "gog": {"8": {"checked": 1, "name": "Extra", "sold": True, "page": "extra", "price": [1.5, 3], "priced": 1}}},
     "favorites.json": {"games": ["gog:1"]},
     "folder-sizes.json": {"C:\\Moon": 7},
     "game-info.json": {"gog": {"1": {"checked": 1, "features": ["single"], "tags": ["Space"], "rating": RATING}}, "steam": {"2": {"checked": 1, "rating": RATING}}},
@@ -78,7 +81,7 @@ def fits(value, like):
 class Malformed(AppCase):
     def setUp(self):
         super().setUp()
-        for module, name in ((reviews, "table"), (sizes, "table"), (gameinfo, "table"), (saves, "table"), (saves, "by_id"), (saves, "by_title"),
+        for module, name in ((reviews, "table"), (sizes, "table"), (gameinfo, "table"), (addons, "table"), (saves, "table"), (saves, "by_id"), (saves, "by_title"),
                              (saves, "read"), (saves, "ready"), (app, "COVER_KEY"), (app, "sharing_checked")):
             self.replace(module, name, getattr(module, name))
         for change in (mock.patch.dict(deals.settings), mock.patch.dict(giveaways.marks), mock.patch.dict(giveaways.found), mock.patch.dict(stores.chosen_folders),
@@ -101,6 +104,7 @@ class Malformed(AppCase):
         reviews.table = {"checked": 0, "games": {}, "none": []}
         sizes.table = {"gog": {}, "epic": {}, "checked": 0}
         gameinfo.table = {"gog": {}, "steam": {}}
+        addons.table = {"steam": {}, "gog": {}}
         saves.table, saves.by_id, saves.by_title, saves.read = {"checked": 0, "etag": "", "games": {}}, {}, {}, False
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             app.load_everything()
@@ -121,6 +125,8 @@ class Malformed(AppCase):
             for field in ("genres", "tags", "features"):
                 self.assertTrue(datafiles.are_texts(game[field]), field)
             self.assertTrue(all(isinstance(d["name"], str) for d in (game["dlc"] or {"owned": []})["owned"]))
+            for d in (game["dlc"] or {"unowned": []})["unowned"]:
+                self.assertTrue(isinstance(d["name"], str) and datafiles.is_number(d["priced"]) and (d["price"] is None or addons.is_price(d["price"])), d)
         for wish in sent["deals"]["games"]:
             self.assertTrue(all(fits(wish[k], v) for k, v in GOOD["wishlist.json"]["games"][0].items() if k in wish), wish)
 

@@ -146,7 +146,8 @@ def from_file(game, number):
 
     def dlc(d):
         return (isinstance(d, dict) and datafiles.is_number(d.get("total")) and isinstance(d.get("owned"), list)
-                and all(isinstance(o, dict) and isinstance(o.get("name"), str) and isinstance(o.get("id"), str) for o in d["owned"]))
+                and all(isinstance(o, dict) and isinstance(o.get("name"), str) and isinstance(o.get("id"), str) for o in d["owned"])
+                and datafiles.are_texts(d.get("missing", [])))  # not there before the names could be looked up
 
     return fits(game, make_game(game["store"], number, game["title"]), dlc=datafiles.or_none(dlc), ageRating=datafiles.or_none(is_rating),
                 path=some_text, sharedBy=some_text, _cover=some_text, _coverUrl=some_text)

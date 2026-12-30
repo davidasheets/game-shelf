@@ -39,7 +39,7 @@ def make_game(store, app_id, title, **extra):
         "developer": "", "publisher": "", "year": None, "minutes": 0, "lastPlayed": None,
         "added": None, "installed": False, "installedAt": None, "updatedAt": None,
         "reviews": None, "reviewLevel": None, "critics": None, "path": None, "size": None, "installSize": None, "summary": "",
-        "dlc": None,  # {"owned": [{"name", "id"}], "total": how many the store lists}, or None if it lists none
+        "dlc": None,  # {"owned": [{"name", "id"}], "total": how many the store lists, "missing": [ids of those not owned]}, or None if it lists none
         "sharedBy": None,  # who shares it, for games that are only there through Steam Families
         "gone": False,  # known from before, but its store no longer lists it
         # Used only by the server, never sent to the page:
@@ -58,7 +58,7 @@ def dlc_list(owned, listed):
     """owned: {id: name} of the add-ons the user has. listed: ids of all the store knows of."""
     total = len(set(listed) | set(owned))
     return {"owned": sorted(({"name": n.strip(), "id": str(i)} for i, n in owned.items()), key=lambda d: d["name"].casefold()),
-            "total": total} if total else None
+            "total": total, "missing": sorted({str(i) for i in listed} - {str(i) for i in owned})} if total else None
 
 
 def iso_to_unix(text):

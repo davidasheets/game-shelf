@@ -1,10 +1,11 @@
-"""What the page's "Get online information" window offers: four look-ups that run only when the user asks, one after the other.
+"""What the page's "Get online information" window offers: five look-ups that run only when the user asks, one after the other.
 
-Each has its own file: saves.py (the PCGamingWiki list), reviews.py, sizes.py and gameinfo.py, with about(games) for what the
+Each has its own file: saves.py (the PCGamingWiki list), reviews.py, sizes.py, gameinfo.py and addons.py, with about(games) for what the
 window says. Here are their order and how far they are.
 """
 import threading
 
+import addons
 import gameinfo
 import logs
 import reviews
@@ -27,8 +28,9 @@ def get_reviews(games):
 
 
 # In the order "Get everything" takes: reviews need the list, and the details need the Steam numbers that reviews find.
-ALL = {"saves": get_saves, "reviews": get_reviews, "sizes": lambda games: sizes.look_up(games), "details": lambda games: gameinfo.look_up(games)}
-PROGRESS = {"reviews": reviews, "sizes": sizes, "details": gameinfo}  # each has its own state
+ALL = {"saves": get_saves, "reviews": get_reviews, "sizes": lambda games: sizes.look_up(games), "details": lambda games: gameinfo.look_up(games),
+       "dlc": lambda games: addons.look_up(games)}
+PROGRESS = {"reviews": reviews, "sizes": sizes, "details": gameinfo, "dlc": addons}  # each has its own state
 
 lock = threading.Lock()
 waiting = []
@@ -82,4 +84,5 @@ def status():
 
 def about(games):
     """{look-up: what the window says about it}. "at" is when it was fetched last: 0 for never, None if that isn't known."""
-    return {"saves": saves.about(games), "reviews": reviews.about(games), "sizes": sizes.about(games), "details": gameinfo.about(games)}
+    return {"saves": saves.about(games), "reviews": reviews.about(games), "sizes": sizes.about(games), "details": gameinfo.about(games),
+            "dlc": addons.about(games)}

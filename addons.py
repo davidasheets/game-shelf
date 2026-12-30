@@ -1,0 +1,178 @@
+"""The names and prices of DLC the user doesn't own.
+
+The launchers only keep the numbers of those. Steam and GOG tell anyone both, and are sent nothing but the numbers.
+Epic has no public address for it. It's only looked up when the user asks.
+"""
+import json
+import os
+import re
+import threading
+import time
+import urllib.parse
+
+import datafiles
+import gogshop
+import reviews
+import sizes
+from store_common import tidy
+
+FILE = os.path.join(
+    os.environ.get("GAME_SHELF_DATA") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"), "dlc-names.json")
+NAMES = "https://api.gog.com/products?ids="
+BATCH = {"steam": 100, "gog": 50}
+KEPT = 30 * 86400  # ask again after a month: things come on sale and go
+
+lock = threading.Lock()
+table = {"steam": {}, "gog": {}}  # {number: {"checked", "name": "" if the store knows none, "sold", "page": the end of its address at GOG,
+# "price": [now, usually] in US dollars or None, "priced": when that was}}
+state = {"done": 0, "total": 0, "message": "", "error": ""}
+
+
+def load():
+    try:
+        data = datafiles.load(FILE)
+        for store in table:
+            if isinstance(data.get(store), dict):
+                table[store] = {n: datafiles.fitted(found, {"checked": 0, "name": "", "sold": False, "page": "", "price": None, "priced": 0}, price=datafiles.or_none(is_price))
+                                for n, found in data[store].items() if isinstance(found, dict)}
+    except (OSError, ValueError, AttributeError):
+        pass  # never fetched, or damaged: the button fetches it again
+
+
+def is_price(value):
+    return isinstance(value, list) and len(value) == 2 and all(map(datafiles.is_number, value))
+
+
+def missing(game):
+    """The store's numbers of the game's DLC that isn't owned."""
+    return [i.removeprefix("gog_") for i in (game["dlc"] or {}).get("missing") or []]
+
+
+def add_to(public):
+    """What the page gets: "unowned" are the ones for sale, "unsold" counts the others, and "unasked" those not looked up yet."""
+    if not public["dlc"]:
+        return
+    owned, total = public["dlc"]["owned"], public["dlc"]["total"]
+    known = table.get(public["store"], {})
+    found = [(i, known[i]) for i in missing(public) if i in known]
+    listed = [{"name": f["name"], "id": i, "page": f["page"], "price": f["price"], "priced": f["priced"]} for i, f in found if f["name"] and f["sold"]]
+    public["dlc"] = {"owned": owned, "total": total, "unowned": sorted(listed, key=lambda d: d["name"].casefold()),
+                     "unsold": len(found) - len(listed), "unasked": max(total - len(owned) - len(found), 0)}
+
+
+def steam_items(numbers):
+    """What Steam says about these, without the ones it doesn't show."""
+    query = {"ids": [{"appid": int(n)} for n in numbers], "context": {"language": "english", "country_code": "US"}, "data_request": {}}
+    reply = reviews.fetch(reviews.ITEMS + urllib.parse.urlencode({"input_json": json.dumps(query, separators=(",", ":"))}))
+    items = (reply.get("response") or {}).get("store_items")
+    if not isinstance(items, list):
+        raise reviews.LookupFailed("Steam's answer wasn't understood.")
+    return [i for i in items if i.get("appid") and i.get("visible")]
+
+
+def steam_price(item):
+    offer = item.get("best_purchase_option") or {}
+    now = int(offer.get("final_price_in_cents") or 0)
+    usual = int(offer.get("original_price_in_cents") or now)
+    if usual:  # also when it's free for now
+        return [now / 100, usual / 100]
+    return [0, 0] if item.get("is_free") else None
+
+
+def ask_steam(numbers):
+    return {str(i["appid"]): {"name": tidy(i.get("name")), "sold": bool(i.get("best_purchase_option") or i.get("is_free") or i.get("is_coming_soon")), "page": "",
+                              "price": steam_price(i)} for i in steam_items(numbers)}
+
+
+def steam_prices(numbers):
+    return {str(i["appid"]): steam_price(i) for at in range(0, len(numbers), BATCH["steam"]) for i in steam_items(numbers[at:at + BATCH["steam"]])}
+
+
+def update_prices(ids):
+    """Get today's prices for "steam:12" and the like, and keep them. Only for DLC whose name was looked up."""
+    out, problems, now = {}, [], int(time.time())
+    for store, ask in (("steam", steam_prices), ("gog", lambda numbers: gogshop.prices(numbers))):
+        numbers = sorted({i.partition(":")[2] for i in ids if isinstance(i, str) and re.fullmatch(store + r":\d{1,12}", i, re.A)
+                          and i.partition(":")[2] in table[store]}, key=int)
+        if not numbers:
+            continue
+        try:
+            found = ask(numbers)
+            new = {n: {"price": list(found[n]) if found.get(n) else None, "priced": now} for n in numbers}
+            table[store] = {**table[store], **{n: {**table[store][n], **p} for n, p in new.items()}}
+            out.update({f"{store}:{n}": p for n, p in new.items()})
+        except (reviews.LookupFailed, gogshop.GogError) as e:
+            problems.append(str(e))
+        except (ValueError, TypeError, AttributeError, LookupError):
+            problems.append(f"{STORE_NAMES[store]}'s answer wasn't understood.")
+    if out:
+        datafiles.save(FILE, table, indent=0)
+    return {"prices": out, "problem": " ".join(problems)}
+
+
+def ask_gog(numbers):
+    items = sizes.fetch(NAMES + urllib.parse.quote(",".join(numbers)))
+    if not isinstance(items, list):
+        raise sizes.LookupFailed("GOG's answer wasn't understood.")
+    try:
+        prices = gogshop.prices(numbers)  # what isn't for sale has none
+    except gogshop.GogError as e:
+        raise sizes.LookupFailed(str(e)) from e
+    found = {}
+    for i in items:
+        number, page = str(i["id"]), str(i.get("slug") or "")
+        found[number] = {"name": tidy(i.get("title")), "sold": number in prices, "page": page if re.fullmatch(r"\w+", page, re.A) else "",
+                         "price": list(prices[number]) if number in prices else None}
+    return found
+
+
+ASK = {"steam": ask_steam, "gog": ask_gog}
+STORE_NAMES = {"steam": "Steam", "gog": "GOG"}
+
+
+def wanted(games):
+    """{store: numbers of all the DLC the user's games there have and the user doesn't}"""
+    return {store: {n for g in games if g["store"] == store and not g["gone"] for n in missing(g) if n.isdigit()} for store in ASK}
+
+
+def due(store, numbers):
+    now = time.time()
+    return sorted((n for n in numbers if not 0 <= now - table[store].get(n, {}).get("checked", 0) < KEPT), key=int)
+
+
+def about(games):
+    """For the window that offers this look-up. Counts DLC, not games."""
+    out = {"at": max((f["checked"] for found in table.values() for f in found.values()), default=0), "could": 0, "again": 0, "nothing": 0}
+    for store, numbers in wanted(games).items():
+        new = sum(n not in table[store] for n in numbers)
+        out["could"] += new
+        out["again"] += len(due(store, numbers)) - new
+        out["nothing"] += sum(n in table[store] and not (table[store][n]["name"] and table[store][n]["sold"]) for n in numbers)
+    return out
+
+
+def look_up(games):
+    """Returns (what was found, what went wrong). What did arrive is kept, so trying again goes on from there."""
+    every = wanted(games)
+    batches = {store: [ask[i:i + BATCH[store]] for i in range(0, len(ask), BATCH[store])] for store, ask in ((s, due(s, every[s])) for s in ASK)}
+    problems = []
+    with lock:
+        state.update(done=0, total=sum(map(len, batches.values())))
+    for store, ask in batches.items():
+        state["message"] = f"Getting {STORE_NAMES[store]} DLC names"
+        try:
+            for batch in ask:
+                answers, now = ASK[store](batch), int(time.time())
+                table[store] = {**table[store], **{n: {"checked": now, "priced": now, **answers.get(n, {"name": "", "sold": False, "page": "", "price": None})} for n in batch}}
+                state["done"] += 1
+        except (reviews.LookupFailed, sizes.LookupFailed) as e:
+            problems.append(str(e))
+        except (ValueError, TypeError, AttributeError, LookupError):
+            problems.append(f"{STORE_NAMES[store]}'s answer wasn't understood.")
+    if any(batches.values()):
+        datafiles.save(FILE, table, indent=0)
+    known = [table[store][n] for store in ASK for n in every[store] if n in table[store]]
+    sold = sum(bool(f["name"] and f["sold"]) for f in known)
+    if not any(every.values()):
+        return "Your Steam and GOG games have no DLC that you don't own.", ""
+    return f"Names are known for {sold:,} DLC you don't own. Another {len(known) - sold:,} aren't for sale.", " ".join(problems)
