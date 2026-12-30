@@ -158,6 +158,10 @@ test("An install that wasn't started here shows up by itself, and is noticed whe
   }finally{api=real;coming.clear();settled.clear();showLeaving()}
 });
 
+test("Sizes from 5 GB up are in whole GB",()=>{
+  same([null,3e5,75e7,1e9,4.94e9,4.96e9,5e9,5.4e9,5.5e9,87.6e9,999.4e9,999.6e9,1.254e12].map(bytes),["","1 MB","750 MB","1.0 GB","4.9 GB","5 GB","5 GB","5 GB","6 GB","88 GB","999 GB","1.00 TB","1.25 TB"],"Shown");
+});
+
 // ---- the Settings window
 const choose=async(k,v)=>{const box=$("prefs").querySelector(`[data-setting="${k}"]`);await press({click:()=>{if(SETTINGS[k].tick)return void(box.checked!==(v===SETTINGS[k].tick)?box.click():box.dispatchEvent(new Event("change",{bubbles:true})));box.value=v;box.dispatchEvent(new Event("change",{bubbles:true}))}},()=>lib.settings[k]===v)};
 test("Every choice in Settings can be made and is kept",async()=>{

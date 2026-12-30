@@ -364,7 +364,8 @@ const ROMAN={ii:"2",iii:"3",iv:"4",v:"5",vi:"6",vii:"7",viii:"8",ix:"9"};
 const keyWords=t=>(t.replace(/[™®©℠'’]|\((19|20)\d\d\)/g,"").replace(/&/g," and ").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").match(/[\p{L}\p{N}]+/gu)||[])
   .filter(w=>!["the","a","an","edition"].includes(w)).map(w=>w==="goty"?"gameofyear":Object.hasOwn(ROMAN,w)?ROMAN[w]:w);
 const sameKey=t=>keyWords(t).join("");
-const bytes=n=>n==null?"":n>=1e12?(n/1e12).toFixed(2)+" TB":n>=1e9?(n/1e9).toFixed(1)+" GB":Math.max(1,Math.round(n/1e6))+" MB";
+// Whole GB from 5 GB up. The limits are a little lower, so nothing shows as "5.0 GB" or "1000 GB".
+const bytes=n=>n==null?"":n>=999.5e9?(n/1e12).toFixed(2)+" TB":n>=4.95e9?Math.round(n/1e9)+" GB":n>=1e9?(n/1e9).toFixed(1)+" GB":Math.max(1,Math.round(n/1e6))+" MB";
 const hours=m=>!m?"":m<60?m+" min":(m/60).toFixed(m<600?1:0)+" h";
 const day=t=>t?new Date(t*1000).toLocaleDateString(undefined,{dateStyle:"medium"}):"";
 // Everything that can be a column, a line over a cover, or a sort. "sort" gives null when unknown; those always go last.
