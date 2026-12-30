@@ -18,7 +18,7 @@ CATEGORIES = "Steam"
 HIDDEN = "hidden"  # the id of the collection Steam keeps hidden games in
 OPEN = "steam://open/main"
 PAGE = {"name": "Steam", "time": True, "sells": True,
-        "gives": ["cats", "own", "added", "installedAt", "updatedAt", "lastPlayed", "year", "genres", "features", "tags", "rating", "reviews", "critics", "developer", "publisher", "installSize"],
+        "gives": ["cats", "own", "added", "installedAt", "updatedAt", "lastPlayed", "year", "genres", "features", "tags", "rating", "reviews", "critics", "developer", "publisher", "installSize", "dlc", "dlcOwned", "dlcUnowned"],
         "folderHelp": "Paste the path of the folder Steam is in, such as D:\\Steam."}
 
 

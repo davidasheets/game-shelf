@@ -24,7 +24,9 @@ KEPT = 30 * 86400  # ask again after a month: things come on sale and go
 
 lock = threading.Lock()
 table = {"steam": {}, "gog": {}}  # {number: {"checked", "name": "" if the store knows none, "sold", "page": the end of its address at GOG,
-# "price": [now, usually] in US dollars or None, "priced": when that was}}
+# "price": [now, usually] in US dollars or None, "priced": when that was, "new": when it turned out to be always free, or 0,
+# "hidden": if the user hid it among the free ones}}
+whole = set()  # the stores of which all was looked up once. Before that, everything is new, so nothing is called new
 state = {"done": 0, "total": 0, "message": "", "error": ""}
 
 
@@ -33,14 +35,50 @@ def load():
         data = datafiles.load(FILE)
         for store in table:
             if isinstance(data.get(store), dict):
-                table[store] = {n: datafiles.fitted(found, {"checked": 0, "name": "", "sold": False, "page": "", "price": None, "priced": 0}, price=datafiles.or_none(is_price))
+                table[store] = {n: datafiles.fitted(found, {"checked": 0, "name": "", "sold": False, "page": "", "price": None, "priced": 0, "new": 0, "hidden": False}, price=datafiles.or_none(is_price))
                                 for n, found in data[store].items() if isinstance(found, dict)}
+        kept = data.get("whole")
+        whole.clear()
+        whole.update(s for s in table if isinstance(kept, list) and s in kept)
     except (OSError, ValueError, AttributeError):
         pass  # never fetched, or damaged: the button fetches it again
 
 
+def save():
+    datafiles.save(FILE, {**table, "whole": sorted(whole)}, indent=0)
+
+
 def is_price(value):
     return isinstance(value, list) and len(value) == 2 and all(map(datafiles.is_number, value))
+
+
+def always_free(price):
+    return bool(price) and not price[0] and not price[1]
+
+
+def new_since(before, price, now, first=False):
+    """When it turned out to be always free, for the page to point out. 0 if it isn't, or if that's no news."""
+    if not always_free(price) or (first if before is None else not before["priced"]):
+        return 0
+    return before["new"] if before and always_free(before["price"]) else now
+
+
+def news(before, found, now, first=False):
+    """The "new" and "hidden" of what was found. Hiding lasts until it costs money again."""
+    hidden = bool(before and before["hidden"]) and not (found["price"] and found["price"][0])
+    return {"new": 0 if hidden else new_since(before, found["price"], now, first), "hidden": hidden}
+
+
+MARKS = {"seen": {"new": 0}, "hide": {"new": 0, "hidden": True}, "show": {"hidden": False}}
+
+
+def mark(ids, what):
+    """What the user did with free DLC, such as "steam:12": saw that it's new, hid it or shows it again."""
+    for store, _, number in (i.partition(":") for i in ids if isinstance(i, str)):
+        if number in table.get(store, {}):
+            table[store] = {**table[store], number: {**table[store][number], **MARKS[what]}}
+    save()
+    return {}
 
 
 def missing(game):
@@ -55,7 +93,7 @@ def add_to(public):
     owned, total = public["dlc"]["owned"], public["dlc"]["total"]
     known = table.get(public["store"], {})
     found = [(i, known[i]) for i in missing(public) if i in known]
-    listed = [{"name": f["name"], "id": i, "page": f["page"], "price": f["price"], "priced": f["priced"]} for i, f in found if f["name"] and f["sold"]]
+    listed = [{"name": f["name"], "id": i, "page": f["page"], "price": f["price"], "priced": f["priced"], **{k: f[k] for k in ("new", "hidden") if f[k]}} for i, f in found if f["name"] and f["sold"]]
     public["dlc"] = {"owned": owned, "total": total, "unowned": sorted(listed, key=lambda d: d["name"].casefold()),
                      "unsold": len(found) - len(listed), "unasked": max(total - len(owned) - len(found), 0)}
 
@@ -99,6 +137,8 @@ def update_prices(ids):
         try:
             found = ask(numbers)
             new = {n: {"price": list(found[n]) if found.get(n) else None, "priced": now} for n in numbers}
+            for n, p in new.items():
+                p.update(news(table[store][n], p, now))
             table[store] = {**table[store], **{n: {**table[store][n], **p} for n, p in new.items()}}
             out.update({f"{store}:{n}": p for n, p in new.items()})
         except (reviews.LookupFailed, gogshop.GogError) as e:
@@ -106,7 +146,7 @@ def update_prices(ids):
         except (ValueError, TypeError, AttributeError, LookupError):
             problems.append(f"{STORE_NAMES[store]}'s answer wasn't understood.")
     if out:
-        datafiles.save(FILE, table, indent=0)
+        save()
     return {"prices": out, "problem": " ".join(problems)}
 
 
@@ -135,6 +175,10 @@ def wanted(games):
     return {store: {n for g in games if g["store"] == store and not g["gone"] for n in missing(g) if n.isdigit()} for store in ASK}
 
 
+def finished(every):
+    return {store for store, numbers in every.items() if numbers and all(n in table[store] for n in numbers)}
+
+
 def due(store, numbers):
     now = time.time()
     return sorted((n for n in numbers if not 0 <= now - table[store].get(n, {}).get("checked", 0) < KEPT), key=int)
@@ -156,6 +200,8 @@ def look_up(games):
     every = wanted(games)
     batches = {store: [ask[i:i + BATCH[store]] for i in range(0, len(ask), BATCH[store])] for store, ask in ((s, due(s, every[s])) for s in ASK)}
     problems = []
+    whole.update(finished(every))
+    first = set(ASK) - whole
     with lock:
         state.update(done=0, total=sum(map(len, batches.values())))
     for store, ask in batches.items():
@@ -163,14 +209,18 @@ def look_up(games):
         try:
             for batch in ask:
                 answers, now = ASK[store](batch), int(time.time())
-                table[store] = {**table[store], **{n: {"checked": now, "priced": now, **answers.get(n, {"name": "", "sold": False, "page": "", "price": None})} for n in batch}}
+                found = {n: {"checked": now, "priced": now, **answers.get(n, {"name": "", "sold": False, "page": "", "price": None})} for n in batch}
+                for n, f in found.items():
+                    f.update(news(table[store].get(n), f, now, store in first))
+                table[store] = {**table[store], **found}
                 state["done"] += 1
         except (reviews.LookupFailed, sizes.LookupFailed) as e:
             problems.append(str(e))
         except (ValueError, TypeError, AttributeError, LookupError):
             problems.append(f"{STORE_NAMES[store]}'s answer wasn't understood.")
-    if any(batches.values()):
-        datafiles.save(FILE, table, indent=0)
+    whole.update(finished(every))
+    if any(batches.values()) or first & whole:
+        save()
     known = [table[store][n] for store in ASK for n in every[store] if n in table[store]]
     sold = sum(bool(f["name"] and f["sold"]) for f in known)
     if not any(every.values()):

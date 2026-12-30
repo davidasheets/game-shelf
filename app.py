@@ -1052,6 +1052,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {**online.status(), **({"about": online.about(listed_games())} if body.get("about") else {})})
             elif self.path == "/api/dlc-prices":
                 return self.reply(200, addons.update_prices((body.get("ids") or [])[:1000]))
+            elif self.path == "/api/dlc-mark":
+                return self.reply(200, addons.mark((body.get("ids") or [])[:1000], body.get("what")))
             elif self.path == "/api/folder-sizes":
                 return self.reply(200, wait_for_sizes())
             elif self.path == "/api/custom":

@@ -13,7 +13,7 @@ MARK = os.path.join("cache", "prod", "account")
 CATEGORIES = "Epic"
 OPEN = "com.epicgames.launcher://"
 PAGE = {"name": "Epic", "time": True, "sells": True,
-        "gives": ["cats", "added", "installedAt", "updatedAt", "lastPlayed", "genres", "features", "developer", "installSize"],
+        "gives": ["cats", "added", "installedAt", "updatedAt", "lastPlayed", "genres", "features", "developer", "installSize", "dlc", "dlcOwned", "dlcUnowned"],
         "fromSteam": ["year", "tags", "publisher"],
         "folderHelp": "Paste the path of the Epic launcher's data folder. It's normally com.epicgames.eglv2 inside your AppData\\Local folder, "
                       "even when the launcher is on another drive.",

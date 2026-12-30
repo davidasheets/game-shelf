@@ -245,7 +245,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 .manage hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 .manage small{display:block;padding:6px 10px;color:var(--dim);overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:8px;max-width:90vw;z-index:9}
-.gdlc{margin:6px 0;padding-left:20px}.gdlc li{margin:6px 0;overflow-wrap:anywhere}.gdlc a:not(.glink){color:inherit}.gdlc small{color:var(--dim)}
+.gdlc .wacts{padding-left:0}#give .gdlc .fresh{border-left:3px solid var(--accent);padding-left:12px}#give .gfree{position:relative;margin-top:14px}#give #gfree summary{margin:0;padding:7px 100px 7px 0}.gfree>.btn{position:absolute;top:0;right:0}.dgroup small{color:var(--dim)}.dgroup{border-top:1px solid var(--line);padding:9px 0}#give .dgroup .wgame{border-top:0;padding:3px 0 3px 18px}.dgroup .wgame b{font-size:14px;font-weight:400}.dgroup .wgame .btn{padding:3px 10px}
 /* The colors are the other way round here, so the green has to be too. */
 .glink{color:var(--accent);text-decoration:underline}#toast .glink{color:color-mix(in srgb,var(--accent) 45%,var(--bg))}
 #toast:not([hidden]):has(button){display:flex;gap:12px;align-items:center;padding-right:8px}#toast button{background:none;border:0;color:inherit;font-size:18px;line-height:1;width:28px;height:28px;flex:none;border-radius:6px;cursor:pointer}#toast button:hover{background:color-mix(in srgb,var(--bg) 20%,transparent)}#toast button:focus-visible{outline-color:var(--bg)}
@@ -392,6 +392,9 @@ const FIELDS={__proto__:null,
   updatedAt:{name:"Last updated",width:"118px",min:118,num:1,first:-1,sort:g=>g.updatedAt,show:g=>day(g.updatedAt),over:v=>"Updated "+v},
   added:{name:"Bought date",width:"114px",min:114,num:1,first:-1,sort:g=>g.added,show:g=>day(g.added),over:v=>"Bought "+v},
   ...Object.fromEntries(TIMED.map(s=>[s+"Time",{name:STORES[s]+" time",timeOf:s}])),
+  dlc:{name:"DLC",hint:"If you own the game in several stores, this is for the copy with the most DLC owned.",width:"92px",min:92,num:1,first:-1,sort:g=>g.dlcs?.total??null,show:g=>g.dlcs?`${g.dlcs.owned.toLocaleString()} of ${g.dlcs.total.toLocaleString()}`:"",over:v=>`DLC: ${v} owned`},
+  dlcOwned:{name:"Owned DLC",hint:"If you own the game in several stores, this is for the copy with the most DLC owned.",width:"108px",min:108,num:1,first:-1,sort:g=>g.dlcs?.owned??null,show:g=>g.dlcs?g.dlcs.owned.toLocaleString():"",over:v=>v+" DLC owned"},
+  dlcUnowned:{name:"Unowned DLC",hint:"If you own the game in several stores, this is for the copy with the most DLC owned.",width:"122px",min:122,num:1,first:-1,sort:g=>g.dlcs?.unowned??null,show:g=>g.dlcs?g.dlcs.unowned.toLocaleString():"",over:v=>v+" DLC not owned"},
   installSize:{name:"Size",hint:"Space used on this PC. For games that aren't installed, ~ is about how much they need.",width:"100px",min:100,num:1,first:-1,sort:g=>g.installSize,show:g=>g.installSize?(g.onDisk?"":"~")+bytes(g.installSize):"",over:(v,g)=>v+(g.installed?" on disk":" to install")},
 };
 // The per-store times stand in for "Time played" when that is set to "Per store".
@@ -434,6 +437,9 @@ const KINDS={__proto__:null,
   reviews:{name:"Steam reviews",unit:"%",num:g=>g.reviews||null},
   critics:{name:"Critic score",unit:"",num:g=>g.critics||null},
   installSize:{name:"Size",unit:"GB",num:g=>gb(g.installSize||null)},
+  dlc:{name:"DLC",of:g=>[g.dlcs?"yes":g.dlcKnown?"no":""],label:v=>v==="yes"?"Has DLC":v?"No DLC":"Not known",all:()=>["yes","no",...entries.some(g=>!g.dlcKnown)?[""]:[]]},
+  dlcOwned:{name:"Owned DLC",unit:"",num:g=>g.dlcs?.owned??null,without:"Also those without DLC"},
+  dlcUnowned:{name:"Unowned DLC",unit:"",num:g=>g.dlcs?.unowned??null,without:"Also those without DLC"},
   lastPlayed:{name:"Last played",date:g=>g.lastPlayed,none:"Never played",never:g=>!g.lastPlayed&&!g.minutes},
   added:{name:"Bought date",date:g=>g.added,none:"Date unknown"},
   installedAt:{name:"Install date",date:g=>g.installedAt,none:"Not installed or unknown"},
@@ -441,7 +447,7 @@ const KINDS={__proto__:null,
 };
 // The groups in "Add filter", the sort menus and View options; the Group menu has the same ones. The boxes on the left follow the same order.
 const SECTIONS={Location:["store","status","drive","own"],Date:["added","installedAt","updatedAt","lastPlayed","year"],Time:["minutes",...TIMES],
-  Categories:["cats","fav","progress","genres","features","tags","rating","score","reviews","critics"],Creators:["developer","publisher"],Size:["installSize"]};
+  Categories:["cats","fav","progress","genres","features","tags","rating","score","reviews","critics"],Creators:["developer","publisher"],Size:["installSize"],DLC:["dlc","dlcOwned","dlcUnowned"]};
 const ORDER=Object.values(SECTIONS).flat();
 const fieldGroups=Object.entries(SECTIONS).map(([name,all])=>[name,all.map(k=>k==="status"?"installed":k).filter(k=>k in FIELDS)]);
 const WHEN={__proto__:null,any:"Any time",d30:"In the last 30 days",y1:"In the last year",o1:"Over 1 year ago",o5:"Over 5 years ago",none:""};
@@ -899,7 +905,7 @@ setInterval(()=>{for(const e of $("wlist").querySelectorAll("[data-checked]"))e.
 setInterval(()=>{if(wish.daily)askWish({action:"list"}).then(now=>{if(now.due&&!wbusy){wish=now;dailyWish()}}).catch(()=>{})},36e5);
 
 // ---- giveaways: what each shop is giving away now, looked up once a day
-let give={games:[],hidden:[],seen:[],lunaAt:0,daily:false,due:false,checked:0,problems:[]},gbusy=false,gfresh=new Set(),gshow=false,gother=false,gfree=false,dlcBusy="";
+let give={games:[],hidden:[],seen:[],lunaAt:0,daily:false,due:false,checked:0,problems:[]},gbusy=false,gfresh=new Set(),gshow=false,gother=false,gfree=false,dshow=false,dlcBusy="";
 const GIVERS=[["epic","Epic"],["steam","Steam"],["gog","GOG"],["luna","Amazon Luna"]];
 const askGive=body=>api("giveaways",body);
 // Games whose Claim button was pressed. The store's launcher has to notice the claim before Game-Shelf can, so look again for an hour.
@@ -951,6 +957,8 @@ function awaitTurn(){
     if(page==="give"&&unseen().length)seenGive();
   },Math.min((next-now)*1000+50,36e5));
 }
+// DLC that turned out to be always free is pointed out for a week, unless you hide it: how many days are left.
+const newDays=x=>x.new&&!x.price?.[1]?Math.max(0,Math.ceil(7-(Date.now()/1000-x.new)/86400)):0;
 // DLC you don't own that is free, for games of your own. It comes from the saved names and prices, so nothing is asked here.
 function freeDlc(){
   const found=new Map(),hid=new Set(entries.filter(g=>g.hid).flatMap(g=>g.all.map(c=>c.id)));
@@ -960,17 +968,32 @@ function freeDlc(){
     for(const x of g.dlc?.unowned||[]){known.push({id:g.store+":"+x.id,priced:x.priced});if(x.price&&x.price[0]===0)found.set(g.store+":"+x.id,{...x,game:g})}
   }
   known=[...new Map(known.map(x=>[x.id,x])).values()];
-  const all=[...found.values()].sort((a,b)=>collator.compare(a.game.title,b.game.title)||collator.compare(a.name,b.name));
-  return {known,now:all.filter(x=>x.price[1]>0),always:all.filter(x=>!x.price[1])};
+  const all=[...found.values()].sort((a,b)=>collator.compare(a.game.title,b.game.title)||collator.compare(a.name,b.name)),free=all.filter(x=>!x.price[1]);
+  const unasked=lib.games.reduce((n,g)=>n+(g.gone||g.sharedBy||hid.has(g.id)||!(g.store in DLC_NAMED)?0:g.dlc?.unasked||0),0);
+  const hidden=all.filter(x=>x.hidden).length;
+  return {known,unasked,hidden,now:all.filter(x=>x.price[1]>0),fresh:free.filter(newDays),always:free.filter(x=>!newDays(x))};
 }
 function freeDlcPart(){
   if(!lib)return "";
-  const {known,now,always}=freeDlc(),store=x=>STORES[x.game.store];
-  const list=all=>`<ul class="gdlc">${all.map(x=>`<li><a href="${esc(dlcPage(x.game.store,x))}" target="_blank" rel="noopener noreferrer" data-key="dlc${esc(x.game.store+x.id)}">${esc(x.name)} ↗</a> <small>for ${gameLink(x.game)} on ${store(x)}${x.price[1]?`, usually ${usd(x.price[1])}`:""}</small></li>`).join("")}</ul>`;
+  const {known,unasked,hidden,...found}=freeDlc(),[now,fresh,always]=[found.now,found.fresh,found.always].map(all=>all.filter(x=>dshow||!x.hidden)),store=x=>STORES[x.game.store];
+  const list=all=>`<div class="gdlc">${all.map(x=>row(x)).join("")}</div>`,row=(x,inGroup)=>{
+    const id=x.game.store+":"+x.id,days=newDays(x),what=x.hidden?"show":days?"seen":"hide",key=esc(id);
+    return `<div class="wgame${x.hidden?" off":""}${days?" fresh":""}"><div class="wrow"><div class="wname"><b>${esc(x.name)}</b>${days?' <small class="hit" style="display:inline">New</small>':""}${inGroup===true?"":`<small>For ${gameLink(x.game)} on ${store(x)}</small>`}${x.price[1]?`<small>Usually ${usd(x.price[1])}</small>`:days?`<small>Always free. Moves to that list in ${days} ${days===1?"day":"days"}.</small>`:""}${claiming.has("dlc:"+id)?`<small>Claimed it? It leaves this list once the ${store(x)} launcher has noticed. <button class="link" data-gopen="${x.game.store}" data-key="open${key}">Open ${store(x)}</button> to speed that up.</small>`:""}</div>
+     <div class="wacts"><a class="btn" href="${esc(dlcPage(x.game.store,x))}" target="_blank" rel="noopener noreferrer" data-claimdlc="${key}" data-key="claim${key}" title="Open its page on ${store(x)}" aria-label="Claim ${esc(x.name)}">Claim</a><button class="btn" data-dlc="${key}" data-what="${what}" data-key="hide${key}"${days?' title="Move it to Always free now"':""} aria-label="${x.hidden?"Show":"Hide"} ${esc(x.name)}">${x.hidden?"Unhide":"Hide"}</button></div></div></div>`};
+  // Games with two or more get a heading with their DLC below it. The others stay single rows.
+  const byGame=all=>{
+    const games=new Map();
+    for(const x of all)games.set(x.game.id,[...games.get(x.game.id)||[],x]);
+    return `<div class="gdlc">${[...games.values()].map(some=>{
+      const {game}=some[0],off=some.every(x=>x.hidden),key=esc(game.id);
+      return some.length<2?row(some[0]):`<div class="dgroup"><div class="wrow"><div class="wname"><b>${gameLink(game)}</b><small>${some.length} DLC on ${store(some[0])}</small></div><div class="wacts"><button class="btn" data-dlcall="${key}" data-what="${off?"show":"hide"}" data-key="all${key}" aria-label="${off?"Unhide":"Hide"} all DLC of ${esc(game.title)}">${off?"Unhide all":"Hide all"}</button></div></div>${some.map(x=>row(x,true)).join("")}</div>`}).join("")}</div>`};
+  const away=found.always.filter(x=>x.hidden).length;
   return "<h3>Free DLC for your games</h3>"+(!known.length?'<p class="meta">Game-Shelf first needs the names and prices of DLC you don\'t own. <button class="link" data-glook data-key="glook">Get online information</button></p>'
     :(now.length?list(now):'<p class="meta">No DLC that usually costs money was free when prices were last updated.</p>')
-    +(always.length?`<details id="gfree"${gfree?" open":""}><summary data-key="gfree">Always free (${always.length.toLocaleString()})</summary>${list(always)}</details>`:"")
-    +`<p class="meta">${pricedOn(known)} <button class="link" data-gprices data-key="gprices"${dlcBusy?" disabled":""}>${dlcBusy||"Update prices"}</button></p>`)
+    +(fresh.length?list(fresh):"")
+    +(found.always.length?`<div class="gfree"><details id="gfree"${gfree?" open":""}><summary data-key="gfree">Always free: ${(found.always.length-away).toLocaleString()}${away?` (${away.toLocaleString()} hidden)`:""}</summary>${byGame(always)}</details><button class="btn" data-dlcall="" data-what="${away<found.always.length?"hide":"show"}" data-key="allfree" aria-label="${away<found.always.length?"Hide":"Unhide"} all always free DLC">${away<found.always.length?"Hide all":"Unhide all"}</button></div>`:"")
+    +(hidden?`<p><button class="link" data-dshow data-key="dshow">${dshow?"Leave out hidden DLC":`Show hidden DLC (${hidden.toLocaleString()})`}</button></p>`:"")
+    +`<p class="meta">${pricedOn(known)} <button class="link" data-gprices data-key="gprices"${dlcBusy?" disabled":""}>${dlcBusy||"Update prices"}</button></p>`+(unasked?`<p class="meta">${unasked.toLocaleString()} DLC ${unasked===1?"hasn't":"haven't"} been looked up yet, so free ones may be missing here. <button class="link" data-glook data-key="glook">Get online information</button></p>`:""))
     +'<p class="meta">Steam and GOG only: Epic doesn\'t name DLC you don\'t own. Updating sends the numbers of these DLC to Steam and GOG, and nothing about you.</p>';
 }
 function drawGive(){
@@ -1029,8 +1052,17 @@ $("glist").addEventListener("click",attempt(async e=>{
   const c=e.target.closest("[data-claim]"),b=e.target.closest("button");
   if(e.target.closest('[data-key="luna"]')){give=await askGive({action:"luna"});return drawGive()}
   if(c){const g=give.games.find(g=>g.id===c.dataset.claim);if(g&&STORES[g.store]){claiming.set(g.id,Date.now()+36e5);setTimeout(drawGive)}return}
+  const d=e.target.closest("[data-claimdlc]");
+  if(d){claiming.set("dlc:"+d.dataset.claimdlc,Date.now()+36e5);return void setTimeout(drawGive)}
   if(!b)return;
   if(b.dataset.gopen)return void await api("store",{store:b.dataset.gopen,action:"open"});
+  if("dshow" in b.dataset){dshow=!dshow;return drawGive()}
+  if(b.dataset.dlc||"dlcall" in b.dataset){
+    const {dlc:one,dlcall:game,what}=b.dataset,ids=one?[one]:freeDlc().always.filter(x=>!game||x.game.id===game).map(x=>x.game.store+":"+x.id);
+    for(let n=0;n<ids.length;n+=1000)await api("dlc-mark",{ids:ids.slice(n,n+1000),what});
+    for(const g of lib.games)for(const x of g.dlc?.unowned||[])if(ids.includes(g.store+":"+x.id))Object.assign(x,what==="show"?{hidden:false}:{new:0,hidden:what==="hide"});
+    return drawGive();
+  }
   if("glook" in b.dataset)return $("online").click();
   if("gprices" in b.dataset){
     if(dlcBusy)return;
@@ -1051,6 +1083,10 @@ setInterval(async()=>{
     lastRefresh=Date.now();take(await api("refresh",{}));
     const got=give.games.filter(g=>claiming.has(g.id)&&gotIt(g));
     for(const g of got)claiming.delete(g.id);
+    for(const g of lib.games)for(const x of g.dlc?.owned||[]){
+      const id=`dlc:${g.store}:${String(x.id).replace(/^gog_/,"")}`;
+      if(!g.sharedBy&&claiming.delete(id)){drawGive();toast([x.name+", for ",g,`, is in your ${STORES[g.store]} library now.`])}
+    }
     if(got.length){drawGive();toast([...withCommas(got.map(g=>ownedCopies(g.title,g.steam).find(c=>c.store===g.store)||g)),` ${got.length===1?"is":"are"} in your ${[...new Set(got.map(g=>STORES[g.store]))].join(" and ")} library now.`])}
   }catch{}finally{watching=false}
 },20000);
@@ -1121,13 +1157,19 @@ function noted(all){
   return {hid:!!first("hidden"),progress:first("progress")||"",score:first("score")||null};
 }
 const note=async(ids,change)=>take(await api("details",{ids:[...new Set(ids.flatMap(id=>(copies.get(id)||[{id}]).map(c=>c.id)))],...change}));
+// How much DLC a game has. Stores list and bundle it differently, so copies aren't added up: the one with the most owned counts, then the one missing the least.
+function dlcOf(all){
+  const there=all.filter(c=>all[0].gone||!c.gone),own=there.filter(c=>!c.sharedBy),asked=(own.length?own:there).filter(c=>DLC_STORES.includes(c.store));
+  const dlcs=asked.filter(c=>c.dlc).map(({dlc:d})=>({owned:d.owned.length,total:d.total,unowned:d.total-d.owned.length})).sort((a,b)=>b.owned-a.owned||a.unowned-b.unowned)[0]||null;
+  return {dlcs,dlcKnown:asked.length>0};
+}
 function buildEntries(){
   const first=preferred(),order=[first,...Object.keys(STORES).filter(s=>s!==first)],sets=matchCopies();
   entries=(S.combine?sets.flatMap(set=>splitInstalled(set,order)):listed().map(g=>[g])).map(set=>{
     const all=[...set].sort((a,b)=>a.gone-b.gone||!!a.sharedBy-!!b.sharedBy||order.indexOf(a.store)-order.indexOf(b.store)),g=all[0],here=all.filter(c=>c.installed);
     const first=k=>all.map(c=>c[k]).find(Boolean)||null,most=k=>Math.max(...all.map(c=>c[k]||0))||null,every=f=>[...new Set(all.flatMap(f))];
     return {...g,all,stores:all.map(c=>c.store),installed:here.length>0,size:here.some(c=>c.size!=null)?here.reduce((n,c)=>n+(c.size||0),0):null,
-      minutes:(S.time==="total"?copies.get(g.id):all).reduce((n,c)=>n+c.minutes,0),times:Object.fromEntries(all.map(c=>[c.store,c.minutes])),lastPlayed:most("lastPlayed"),...reviewsOf(copies.get(g.id)),...criticsOf(all),...room(all),installedAt:most("installedAt"),updatedAt:most("updatedAt"),added:Math.min(...all.map(c=>c.added||Infinity))===Infinity?null:Math.min(...all.map(c=>c.added||Infinity)),
+      minutes:(S.time==="total"?copies.get(g.id):all).reduce((n,c)=>n+c.minutes,0),times:Object.fromEntries(all.map(c=>[c.store,c.minutes])),lastPlayed:most("lastPlayed"),...reviewsOf(copies.get(g.id)),...criticsOf(all),...room(all),...dlcOf(all),installedAt:most("installedAt"),updatedAt:most("updatedAt"),added:Math.min(...all.map(c=>c.added||Infinity))===Infinity?null:Math.min(...all.map(c=>c.added||Infinity)),
       year:first("year"),developer:first("developer")||"",publisher:first("publisher")||"",summary:first("summary")||"",
       genres:every(c=>c.genres).sort(collator.compare),features:every(c=>c.features),tags:every(c=>c.tags),rating:ageRating(copies.get(g.id)),allCats:every(c=>catsOf.get(c.id)||[]),cats:every(c=>catsOf.get(c.id)||[]).filter(n=>!lib.hidden.includes(n)).sort(collator.compare),several:copies.get(g.id).filter(c=>!c.gone&&!c.sharedBy).length>1,gone:g.gone,fav:copies.get(g.id).some(c=>favs.has(c.id)),...noted(copies.get(g.id)),drive:driveOf(here.find(c=>c.path)?.path)};
   });
@@ -1195,6 +1237,8 @@ function sortGroup(g,field){
     case"drive":return g.drive||NO_DRIVE;
     case"minutes":return playedGroup(g);
     case"installSize":return roomGroup(g.installSize);
+    case"dlc":return g.dlcs?"Has DLC":g.dlcKnown?"No DLC":"DLC not known";
+    case"dlcOwned":case"dlcUnowned":{const n=KINDS[field].num(g);return n==null?"No DLC":n?n<=5?"1 to 5":n<=20?"6 to 20":"More than 20":"None"}
     case"lastPlayed":case"added":return dateGroup(g[field]);
     case"installedAt":case"updatedAt":return g.installed?dateGroup(g[field]):"Not installed";
   }
@@ -1353,7 +1397,7 @@ function boxHtml(f){
      +`<div data-live="o${k}">${vals.map(v=>`<label class="opt" title="${esc(kind.label(v))}"><input type="checkbox" data-tick="${k}" data-key="t${k} ${esc(v)}" value="${esc(v)}"${f.on.includes(v)?" checked":""}><span>${esc(kind.label(v))}</span><span>${count(v)}</span></label>`).join("")}${note}</div>`;
   }else if(f.when)body=`<select data-when="${k}" data-key="d${k}" aria-label="${kind.name}">${Object.entries(WHEN).map(([v,t])=>`<option value="${v}"${f.when===v?" selected":""}>${v==="none"?kind.none:t}</option>`).join("")}</select>`;
   else body=`<div class="range">${["lo","hi"].map(e=>`<input type="number" min="0" step="any" data-end="${e}" data-box="${k}" data-key="${e}${k}" value="${f[e]}" placeholder="Any"${backwards(f)?` aria-invalid="true" title="The first number is higher than the second"`:""} aria-label="${kind.name}, ${e==="lo"?"from":"to"}${kind.unit&&" ("+kind.unit+")"}">`).join("<span>to</span>")}${kind.unit&&`<span>${kind.unit}</span>`}</div>`
-   +(kind.full?"":`<label class="opt"><input type="checkbox" data-blank="${k}" data-key="b${k}"${f.blank?" checked":""}><span title="Also show games without one">Also show games without one</span></label>`);
+   +(kind.full?"":`<label class="opt"><input type="checkbox" data-blank="${k}" data-key="b${k}"${f.blank?" checked":""}><span title="${kind.without||"Also show games without one"}">${kind.without||"Also show games without one"}</span></label>`);
   return `<div class="fbox${backwards(f)?" backwards":""}${shut?" folded":""}${used(f)?" used":""}" data-kind="${k}"><div><button class="fold"${FIELDS[k]?.hint?` title="${FIELDS[k].hint}"`:""} data-fold="${k}" data-key="h${k}" aria-expanded="${!shut}"><span>${kind.name}</span><i data-live="u${k}">${used(f)?"On":""}</i></button><button class="drop" data-drop="${k}" data-key="x${k}" title="Remove this filter" aria-label="Remove the ${kind.name} filter">×</button></div>${body}</div>`;
 }
 function renderSide(){

@@ -18,7 +18,7 @@ const pickIn=(select,value)=>{select.value=value;if(select.value!==value)throw E
 const ALL=["Bare","Full","Lent","Tucked"],without=(...some)=>ALL.filter(t=>!some.includes(t));
 
 // ---- the "none" choice of every filter with a list
-const NONE={cats:["No category",["Bare","Lent","Tucked"]],genres:["No genre",without("Full")],features:["Not known",without("Full")],tags:["No tags",without("Full")],developer:["Unknown",without("Full")],
+const NONE={dlc:["No DLC",without("Full")],cats:["No category",["Bare","Lent","Tucked"]],genres:["No genre",without("Full")],features:["Not known",without("Full")],tags:["No tags",without("Full")],developer:["Unknown",without("Full")],
   publisher:["Unknown",without("Full")],fav:["Not favorites",without("Full")],own:["Your own",without("Lent")],progress:["No status",without("Full")],drive:["No known drive",without("Full")],status:["Not installed",["Bare","Lent"]]};
 for(const [k,[label,want]] of Object.entries(NONE)){
   test(`${KINDS[k].name}: "${label}" shows exactly the games without one`,()=>{
@@ -748,6 +748,70 @@ test("Drawing the rest of the list waits while someone types, and goes on by its
     same(count(),900,"Afterwards");
   }finally{clearTimeout(typing);clearTimeout(filling);lib.games=was;take(lib)}
 });
+test("DLC that is newly always free stands out for a week, or until it's hidden",async()=>{
+  const real=api,was=lib.games,full=was.find(g=>g.title==="Full"),now=Date.now()/1000,sent=[];
+  const x=(id,name,days,price=[0,0])=>({id,name,page:"",price,priced:now,...days==null?{}:{new:now-days*86400}});
+  const text=e=>[...e.querySelectorAll(".wname>*,.wacts>*")].map(c=>c.textContent).join("|"),says=()=>[...$("glist").querySelectorAll(".gdlc .fresh")].map(text);
+  const names=box=>[...box.querySelectorAll(".wgame .wname b")].map(b=>b.textContent),always=()=>names($("gfree")),press=id=>$("glist").querySelector(`[data-dlc="steam:${id}"]`).click(),stay=e=>e.preventDefault();
+  addEventListener("click",stay);
+  try{
+    lib.games=[{...full,sharedBy:"",dlc:{owned:[],total:9,unsold:0,unasked:2,unowned:[x("1","Old"),x("2","Fresh",0),x("3","Late",6.5),x("4","Past",7.1),x("5","Sale",1,[0,5])]}}];take(lib);showPage("give");
+    same(says(),["Fresh|New|For Full on Steam|Always free. Moves to that list in 7 days.|Claim|Hide","Late|New|For Full on Steam|Always free. Moves to that list in 1 day.|Claim|Hide"],"Pointed out");
+    same([always(),$("gfree").open,$("gfree").firstChild.textContent],[["Old","Past"],false,"Always free: 2"],"The rest");
+    same($("glist").textContent.includes("2 DLC haven't been looked up yet"),true,"Not looked up");
+    api=async(path,body)=>path==="dlc-mark"?(sent.push(body),{}):{ids:[]};
+    press(2);await patient(()=>says().length===1);same(always(),["Fresh","Old","Past"],"Seen: like the others now");
+    press(2);await patient(()=>always().length===2);press(5);await patient(()=>$("glist").querySelector("[data-dshow]").textContent==="Show hidden DLC (2)");same($("gfree").firstChild.textContent,"Always free: 2 (1 hidden)","Reminder");
+    same(names($("glist")),["Late","Old","Past"],"Hidden");
+    $("glist").querySelector("[data-dshow]").click();await patient(()=>always().length===3);press(2);await patient(()=>!$("glist").querySelector('[data-dlc="steam:2"]').closest(".off"));
+    same(sent,[["2","seen"],["2","hide"],["5","hide"],["2","show"]].map(([n,what])=>({ids:["steam:"+n],what})),"Sent");
+    const row=()=>$("glist").querySelector('[data-claimdlc="steam:5"]').closest(".wgame");
+    row().querySelector("[data-claimdlc]").click();await patient(()=>row().textContent.includes("Claimed it?"));same([...claiming.keys()],["dlc:steam:5"],"Watched for");
+  }finally{removeEventListener("click",stay);claiming.clear();dshow=false;api=real;lib.games=was;take(lib);showPage("games")}
+});
+test("Always free DLC is grouped for games with two or more, and can be hidden all at once",async()=>{
+  const real=api,was=lib.games,full=was.find(g=>g.title==="Full"),sent=[],x=(id,name)=>({id,name,page:"",price:[0,0],priced:1700000000});
+  const game=(id,title,...all)=>({...full,id:"steam:"+id,title,sharedBy:"",dlc:{owned:[],total:9,unsold:0,unasked:0,unowned:all}});
+  const heads=()=>[...$("gfree").querySelectorAll(".dgroup")].map(d=>[...d.querySelectorAll("b,.dgroup>.wrow small,.dgroup>.wrow button")].map(e=>e.textContent)),alone=()=>[...$("gfree").querySelectorAll(".gdlc>.wgame b")].map(b=>b.textContent);
+  const every=()=>$("glist").querySelector('[data-dlcall=""]'),all=()=>$("gfree").querySelector("[data-dlcall]"),top=()=>$("gfree").firstChild.textContent;
+  try{
+    lib.games=[game(901,"Ape",x("1","Hat"),x("2","Map")),game(902,"Bee",x("3","Wing"))];take(lib);showPage("give");
+    same([top(),heads(),alone()],["Always free: 3",[["Ape","2 DLC on Steam","Hide all","Hat","Map"]],["Wing"]],"Grouped");
+    api=async(path,body)=>path==="dlc-mark"?(sent.push(body),{}):{ids:[]};
+    all().click();await patient(()=>!all());
+    same([top(),heads(),alone(),$("glist").querySelector("[data-dshow]").textContent],["Always free: 1 (2 hidden)",[],["Wing"],"Show hidden DLC (2)"],"Hidden");
+    $("glist").querySelector('[data-dlc="steam:3"]').click();await patient(()=>top()==="Always free: 0 (3 hidden)");same(alone(),[],"All of them");
+    $("glist").querySelector("[data-dshow]").click();await patient(()=>all());
+    same([all().textContent,alone(),$("glist").querySelector("[data-dshow]").textContent],["Unhide all",["Wing"],"Leave out hidden DLC"],"Shown again");
+    all().click();await patient(()=>all().textContent==="Hide all");same(top(),"Always free: 2 (1 hidden)","Back");
+    $("gfree").open=false;same(every().textContent,"Hide all","Beside the heading, also while the list is closed");
+    every().click();await patient(()=>every().textContent==="Unhide all");same([top(),$("gfree").open],["Always free: 0 (3 hidden)",false],"Everything, without opening the list");
+    every().click();await patient(()=>every().textContent==="Hide all");same(top(),"Always free: 3","And back");
+    same(sent,[[["steam:1","steam:2"],"hide"],[["steam:3"],"hide"],[["steam:1","steam:2"],"show"],[["steam:1","steam:2","steam:3"],"hide"],[["steam:1","steam:2","steam:3"],"show"]].map(([ids,what])=>({ids,what})),"Sent");
+  }finally{dshow=false;api=real;lib.games=was;take(lib);showPage("games")}
+});
+// ---- how much DLC a game has
+test("DLC can be filtered by, sorted by and shown, for the copy with the most owned",()=>{
+  const was=[lib.games,S.combine],full=was[0].find(g=>g.title==="Full"),d=(owned,total)=>({...moreDlc,total,owned:Array.from({length:owned},(_,i)=>({name:"Mine "+i,id:""+i}))});
+  const copy=(id,title,dlc,more={})=>({...full,id,store:id.split(":")[0],title,installed:false,path:null,sharedBy:"",gone:false,dlc,...more});
+  const range=(k,lo,hi)=>{clearBoxes();openBox(k);Object.assign(boxOf(k),{lo,hi});render();return titles()};
+  try{
+    S.combine=true;
+    lib.games=[copy("steam:91","Ape",d(1,30)),copy("gog:91","Ape",d(3,5)),copy("steam:92","Bee",d(0,2)),copy("epic:93","Cat",d(4,4)),copy("steam:94","Dog",null),copy("battlenet:95","Elk",null),
+      copy("steam:96","Fox",d(1,3)),copy("gog:96","Fox",d(9,9),{sharedBy:"Sam"})];take(lib);
+    const g=t=>entries.find(g=>g.title===t).dlcs;
+    same([g("Ape"),g("Fox"),g("Dog")],[{owned:3,total:5,unowned:2},{owned:1,total:3,unowned:2},null],"Which copy counts, and your own before a shared one");
+    openBox("dlc");same(ticks("dlc").map(t=>[t.label,t.count]),[["Has DLC","4"],["No DLC","1"],["Not known","1"]],"Choices");
+    tick("dlc","Has DLC");same(titles(),["Ape","Bee","Cat","Fox"],"Has DLC");
+    same([range("dlcOwned","1",""),range("dlcOwned","0","0"),range("dlcUnowned","1",""),range("dlcUnowned","0","0")],[["Ape","Cat","Fox"],["Bee"],["Ape","Bee","Fox"],["Cat"]],"By number");
+    const box=sideBox("dlcUnowned").querySelector("[data-blank]");same(box.parentElement.textContent,"Also those without DLC","Without DLC");
+    clearBoxes();render();
+    same(["dlc","dlcOwned","dlcUnowned"].map(k=>["Ape","Bee","Dog"].map(t=>{const x=entries.find(g=>g.title===t),v=FIELDS[k].show(x);return v&&FIELDS[k].over(v,x)})),
+      [["DLC: 3 of 5 owned","DLC: 0 of 2 owned",""],["3 DLC owned","0 DLC owned",""],["2 DLC not owned","2 DLC not owned",""]],"On covers");
+    S.sort="dlcUnowned";S.dir=1;S.group="sort";render();
+    same(items.map(x=>x.head||x.title),["None","Cat","1 to 5","Ape","Bee","Fox","No DLC","Dog","Elk"],"Sorted and grouped");
+  }finally{[lib.games,S.combine]=was;take(lib)}
+});
 // ---- game names as links
 test("Your own copies are links on the wishlist, among giveaways and in messages",async()=>{
   const real=[askWish,window.fetch],was=[wish,give,gfresh],full=lib.games.find(g=>g.title==="Full"),w=(id,title)=>({id,title,steam:"",ids:[],image:"",added:1,want:null,low:null,deals:[],checked:0,told:false,from:["steam"],gogAt:0});
@@ -768,21 +832,21 @@ test("Free DLC for your own games is listed with the giveaways",async()=>{
   const real=api,was=lib.games,full=was.find(g=>g.title==="Full"),at=1700000000,sent=[];
   const x=(id,name,price)=>({id,name,page:"",price,priced:at}),dlc=unowned=>({owned:[],total:9,unsold:0,unasked:0,unowned});
   const copy=(id,title,unowned,more={})=>({...full,id:"steam:"+id,title,sharedBy:"",gone:false,dlc:dlc(unowned),...more});
-  const part=()=>{const h=[...$("glist").querySelectorAll("h3")].find(h=>h.textContent==="Free DLC for your games"),out=[];for(let e=h.nextElementSibling;e&&e.tagName!=="H3"&&e.id!=="gother";e=e.nextElementSibling)out.push(e);return out},rows=l=>[...l.querySelectorAll("li")].map(e=>e.textContent);
+  const part=()=>{const h=[...$("glist").querySelectorAll("h3")].find(h=>h.textContent==="Free DLC for your games"),out=[];for(let e=h.nextElementSibling;e&&e.tagName!=="H3"&&e.id!=="gother";e=e.nextElementSibling)out.push(e);return out},rows=l=>[...l.querySelectorAll(".wgame")].map(e=>[...e.querySelectorAll(".wname>*,.wacts>*")].map(c=>c.textContent).join("|"));
   try{
     lib.games=[{...full,dlc:undefined}];take(lib);showPage("give");
     same([part()[0].textContent.startsWith("Game-Shelf first needs the names"),!!part()[0].querySelector("[data-glook]")],[true,true],"Nothing looked up");
     lib.games=[copy(901,"Zoo",[x("91","<b>Skin",[0,4.99]),x("92","Map",[0,0]),x("93","Paid",[3,3]),x("94","Unknown",null)]),copy(902,"Ape",[x("95","Hat",[0,2]),x("91","<b>Skin",[0,4.99])]),
       copy(903,"Lent",[x("96","Theirs",[0,5])],{sharedBy:"Sam"}),copy(904,"Left",[x("97","Old",[0,5])],{gone:true})];
     take(lib);
-    same(rows(part()[0]),["<b>Skin ↗ for Ape on Steam, usually $4.99","Hat ↗ for Ape on Steam, usually $2.00"],"Free for now");
-    same([part()[1].open,part()[1].firstChild.textContent,rows(part()[1])],[false,"Always free (1)",["Map ↗ for Zoo on Steam"]],"Always free");
-    same(part()[0].querySelector("a").href,"https://store.steampowered.com/app/91","Where to");
-    part()[1].open=true;
+    same(rows(part()[0]),["<b>Skin|For Ape on Steam|Usually $4.99|Claim|Hide","Hat|For Ape on Steam|Usually $2.00|Claim|Hide"],"Free for now");
+    same([$("gfree").open,$("gfree").firstChild.textContent,rows($("gfree"))],[false,"Always free: 1",["Map|For Zoo on Steam|Claim|Hide"]],"Always free");
+    same(part()[0].querySelector(".wacts a").href,"https://store.steampowered.com/app/91","Where to");
+    $("gfree").open=true;
     api=async(path,body)=>{if(path!=="dlc-prices")return {ids:[]};sent.push(body.ids);return {prices:{"steam:95":{price:[2,2],priced:at+9e6},"steam:93":{price:[0,3],priced:at+9e6}},problem:""}};
     const b=$("glist").querySelector("[data-gprices]");b.click();same($("glist").querySelector("[data-gprices]").disabled,true,"While updating");
     await patient(()=>!$("glist").querySelector("[data-gprices]").disabled);
-    same([sent.map(s=>[...s].sort()),rows(part()[0]),part()[1].open],[[["steam:91","steam:92","steam:93","steam:94","steam:95"]],["<b>Skin ↗ for Ape on Steam, usually $4.99","Paid ↗ for Zoo on Steam, usually $3.00"],true],"Updated");
+    same([sent.map(s=>[...s].sort()),rows(part()[0]),$("gfree").open],[[["steam:91","steam:92","steam:93","steam:94","steam:95"]],["<b>Skin|For Ape on Steam|Usually $4.99|Claim|Hide","Paid|For Zoo on Steam|Usually $3.00|Claim|Hide"],true],"Updated");
   }finally{api=real;lib.games=was;take(lib);showPage("games")}
 });
 // ---- comparing the DLC of a game's copies
@@ -951,20 +1015,20 @@ test("Every filter is in exactly one group of Add filter",()=>{
   $("side").querySelector("[data-add]").click();
   const seen=[...$("side").querySelectorAll(".kinds>div")].map(d=>[d.querySelector("h3").textContent,[...d.querySelectorAll("button")].map(b=>b.textContent)]);
   same(seen,[["Location",["Store","On this PC","Install drive","Family share"]],["Date",["Bought date","Install date","Last updated","Last played","Released"]],["Time",["Time played","Steam time","GOG time","Epic time"]],
-    ["Categories",["My categories","Favorites","My status","Genre","Features","Tags","Age rating","My score","Steam reviews","Critic score"]],["Creators",["Developer","Publisher"]],["Size",["Size"]]],"Groups");
+    ["Categories",["My categories","Favorites","My status","Genre","Features","Tags","Age rating","My score","Steam reviews","Critic score"]],["Creators",["Developer","Publisher"]],["Size",["Size"]],["DLC",["DLC","Owned DLC","Unowned DLC"]]],"Groups");
 });
 test("A group without filters left isn't shown, and boxes keep the order of the groups",()=>{
   for(const k of ["installSize","developer","publisher"]){$("side").querySelector("[data-add]").click();$("side").querySelector(`[data-new="${k}"]`).click()}
   same([...$("side").querySelectorAll(".fbox")].map(b=>b.dataset.kind),["store","status","cats","developer","publisher","installSize"],"Boxes");
   $("side").querySelector("[data-add]").click();
-  same([...$("side").querySelectorAll(".kinds h3")].map(h=>h.textContent),["Location","Date","Time","Categories"],"Groups left");
+  same([...$("side").querySelectorAll(".kinds h3")].map(h=>h.textContent),["Location","Date","Time","Categories","DLC"],"Groups left");
 });
 
 test("View options has every choice once, in the same groups as the filters",()=>{
   const seen=[...document.querySelectorAll("#fields>div")].map(d=>[d.querySelector("h3").textContent,[...d.querySelectorAll("input")].map(b=>b.value)]);
   same(seen.flatMap(x=>x[1]).sort(),[...PICKABLE].sort(),"Choices");
   same(seen,[["Location",["store","installed","drive"]],["Date",["added","installedAt","updatedAt","lastPlayed","year"]],["Time",["minutes"]],
-    ["Categories",["cats","progress","genres","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]]],"Groups");
+    ["Categories",["cats","progress","genres","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]],["DLC",["dlc","dlcOwned","dlcUnowned"]]],"Groups");
 });
 test("Every choice in View options can be ticked and unticked, for covers and for the list",()=>{
   for(const [view,key] of [["covers","overlay"],["rows","columns"]]){
@@ -979,7 +1043,7 @@ test("Every choice in View options can be ticked and unticked, for covers and fo
 test("The sort menus have every choice once, in the same groups",()=>{
   const seen=id=>[...$(id).children].map(x=>x.tagName==="OPTGROUP"?[x.label,[...x.children].map(o=>o.value)]:x.value);
   const groups=[["Location",["store","installed","drive"]],["Date",["added","installedAt","updatedAt","lastPlayed","year"]],["Time",["minutes"]],
-    ["Categories",["cats","progress","genres","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]]];
+    ["Categories",["cats","progress","genres","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]],["DLC",["dlc","dlcOwned","dlcUnowned"]]];
   same(seen("sort"),["title",...groups],"Sort");same(seen("sort2"),["",...groups],"Then");
   pickIn($("sort"),"minutes");
   same(seen("sort2"),["","title",...groups.filter(g=>g[0]!=="Time")],"Then, without the only choice of a group");
@@ -995,7 +1059,7 @@ test("Total or per store is beside Time played, and changes only that",()=>{
 test("The Group menu uses the same groups, in the same order",()=>{
   const seen=[...$("group").children].map(x=>x.tagName==="OPTGROUP"?[x.label,[...x.children].map(o=>o.value)]:x.value);
   same(seen.slice(0,2),["","sort"],"Above the groups");
-  same(seen.slice(2).map(x=>x[0]),Object.keys(SECTIONS),"Groups");
+  same(seen.slice(2).map(x=>x[0]),Object.keys(SECTIONS).filter(n=>n!=="DLC"),"Groups");  // DLC is grouped by with "sort"
   const filter={installed:"status",played:"minutes",category:"cats",genre:"genres",feature:"features"};
   for(const [name,all] of seen.slice(2)){
     const kinds=all.map(v=>filter[v]||v);
@@ -1276,7 +1340,7 @@ test("Manage filters says which stores have the information, and what is borrowe
   const said=Object.fromEntries(ORDER.map(k=>[k,sourcesOf(k)]).filter(([,from])=>from));
   same(said,{own:"Steam",added:"Steam, GOG, Epic",year:"Steam, GOG; Epic [from Steam]",minutes:"Steam, GOG, Epic",features:"Steam, GOG, Epic",tags:"Steam, GOG; Epic [from Steam]",
     rating:"Steam, GOG; Epic and Battle.net [from Steam]",reviews:"Steam; GOG, Epic and Battle.net [from Steam]",critics:"Steam, GOG",
-    publisher:"Steam, GOG, Battle.net; Epic [from Steam]",installSize:"Steam, GOG, Epic; Battle.net [only when installed]"},"Sources");
+    publisher:"Steam, GOG, Battle.net; Epic [from Steam]",installSize:"Steam, GOG, Epic; Battle.net [only when installed]",dlc:"Steam, GOG, Epic",dlcOwned:"Steam, GOG, Epic",dlcUnowned:"Steam, GOG, Epic"},"Sources");
   drawOffers();
   const shown=k=>$("offers").querySelector(`[value="${k}"]`).nextElementSibling.textContent;
   same(["store","progress","steamTime","year"].map(shown),["Store","My status","Steam time","Released (Steam, GOG; Epic [from Steam])"],"Shown");
