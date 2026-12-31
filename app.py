@@ -75,6 +75,7 @@ CLOSED = """<!DOCTYPE html><meta charset="utf-8"><title>Game-Shelf</title>
 &ldquo;Start Game-Shelf.bat&rdquo; or its shortcut, and it opens with the right address. You can bookmark that one.</p>"""
 
 lock = threading.RLock()
+refreshing = threading.Lock()  # one at a time, so an older reading never replaces a newer one, such as after choosing a store's folder. Never wait for it while holding lock
 games, errors = {}, {}
 sizes = {}  # {folder: bytes}, for installed games whose store doesn't record it. Kept between starts, and measured again on each
 categories, views = {}, {}  # {name: [game ids]} and {name: page settings}
@@ -187,7 +188,10 @@ def read_stores():
         try:
             with lock:
                 known = known_ids(name)
+            here = stores.find_root(name)
             found = [stores.from_file(g, g["id"].partition(":")[2]) for g in read(known)]
+            if here and not stores.find_root(name):  # it went while it was read, so what was found may be half of it
+                raise stores.StoreMissing("It isn't on this PC anymore.")
             error = None
         except stores.StoreError as e:
             if isinstance(e, stores.StoreMissing) or not stores.find_root(name) and any(g["store"] == name for g in games.values()):
@@ -316,7 +320,7 @@ def by_itself(handle, body, check, *more):
 
 
 def first_refresh():
-    """Read the stores while the page already shows how far that is."""
+    """Read the stores while the page already shows the list from last time, or in the quick start how far that is."""
     try:
         refresh()
     except Exception:
@@ -443,11 +447,12 @@ def change_custom(body):
 
 
 def refresh():
-    read_stores()
-    refresh_custom()
-    note_accounts()
-    install_sizes.note_epic()
-    start_sizing()
+    with refreshing:
+        read_stores()
+        refresh_custom()
+        note_accounts()
+        install_sizes.note_epic()
+        start_sizing()
     threading.Thread(target=saves.load, daemon=True).start()
 
 
@@ -957,7 +962,7 @@ def snapshot():
         return {"games": listed, "errors": dict(errors), "categories": dict(categories), "hidden": sorted(hidden),
                 "categorySources": category_sources(),
                 "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "settings": dict(chosen), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
-                "online": bool(online.state["now"]), "quickStart": quick["due"], "unfinished": bool(online.unfinished) and not online.state["now"], "switched": sorted(switched),
+                "online": bool(online.state["now"]), "quickStart": quick["due"], "reading": quick["reading"], "unfinished": bool(online.unfinished) and not online.state["now"], "switched": sorted(switched),
                 "sharingProblem": store_steam.sharing["problem"], "warnSharing": bool(store_steam.sharing["problem"]) and not sharing_checked,
                 "missing": sorted(s for s in LABELS if not stores.find_root(s))}
 
@@ -1379,7 +1384,8 @@ if __name__ == "__main__":
         if hidden_start and not in_window:  # our window shows it by itself
             system.show_problem("Game-Shelf couldn't start", str(e))
         sys.exit(3)
-    if quick["due"]:
+    refresh_custom()
+    if quick["due"] or games:
         quick["reading"] = True
         threading.Thread(target=first_refresh, daemon=True).start()
     else:

@@ -134,6 +134,19 @@ class Program(Case):
         self.assertEqual((process.wait(30), self.opened()), (1, []))
         self.assertIn(f"Port {self.port} is used by another program", process.stdout.read())
 
+    # ---- the list from last time
+    def test_the_last_list_is_there_before_the_stores_are_read(self):
+        datafiles.save(os.path.join(self.folder, "library.json"), {"steam:1": stores.make_game("steam", "1", "From last time")})
+        self.begin("--no-browser", slow=4)
+        token = self.token()
+
+        def library():
+            return json.loads(self.ask("GET", "/api/library", **token)[1])
+        at_once = library()
+        self.assertEqual((at_once["reading"], [(g["title"], g["gone"]) for g in at_once["games"]]), (True, [("From last time", False)]))
+        self.until(lambda: not json.loads(self.ask("POST", "/api/quick-start", {"action": "progress"}, **token)[1])["reading"], "It never finished reading")
+        self.assertFalse(library()["reading"])
+
     # ---- stopping
     def test_it_ends_by_itself_after_a_while_without_a_page(self):
         process = self.begin("--no-browser", hours=200)

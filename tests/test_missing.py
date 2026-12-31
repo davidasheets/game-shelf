@@ -1,10 +1,14 @@
 """Everything keeps working when some or all of the stores aren't on this PC."""
+import builtins
+import functools
 import http.client
 import itertools
 import json
 import os
 import shutil
+import sqlite3
 import threading
+import time
 import traceback
 from unittest import mock
 
@@ -104,6 +108,78 @@ class Missing(AppCase):
                     self.have(*STORES)
                     app.read_stores()
                     self.assertEqual((set(app.games), app.snapshot()["missing"]), (set(IDS.values()), []))
+
+    def switch(self, store):
+        """Someone else signs in to this store, with one game of their own. Returns that game's id."""
+        later = time.time() + 60
+        if store == "steam":
+            os.remove(os.path.join(self.folder, "Steam", "steamapps", "appmanifest_10.acf"))  # an installed game stays, whoever's it is
+            with mock.patch.object(made_up, "ME", 777):
+                made_up.steam(self, {10: {"common": {"name": "Apple", "type": "game"}}, 20: {"common": {"name": "Plum", "type": "game"}}}, {2: ([20], {})})
+            changed, found = os.path.join(self.folder, "Steam", "userdata", "777", "config", "localconfig.vdf"), "steam:20"
+        elif store == "epic":
+            entry = {"appId": {"namespaceId": "ns", "itemId": "item-Two", "appName": "Two"}, "title": "Plum", "owned": True}
+            changed, found = self.write("Epic", "cache", "prod", "account", "other", "library-cache.json", text=json.dumps({"items": [entry]})), "epic:Two"
+        else:
+            os.remove(os.path.join(self.folder, "Galaxy", "storage", "galaxy-2.0.db"))
+            made_up.gog(self, [(1, {"title": {"title": "Cherry"}}, {}), (2, {"title": {"title": "Plum"}}, {"user": "88"})])
+            self.replace(system, "gog_account", lambda: ("88", "Other"))
+            return "gog:2"
+        os.utime(changed, (later, later))
+        return found
+
+    def test_another_account_signs_in_while_it_runs(self):
+        """Battle.net's files don't say whose they are, so only the games can change there. See test_battlenet.py."""
+        self.serve()
+        for store in ("steam", "epic", "gog"):
+            with self.subTest(store=store):
+                for kept in (app.games, app.errors, app.accounts, app.switched):
+                    kept.clear()
+                self.have(*STORES)
+                self.write("Steam", "config", "loginusers.vdf", text=made_up.text_vdf({"users": {}}))
+                self.replace(system, "gog_account", lambda: ("77", "Me"))
+                self.assertEqual(self.ask("POST", "/api/refresh", {"all": True})[1]["switched"], [])
+                app.favorites.add(IDS[store])
+                new = self.switch(store)
+                status, found = self.ask("POST", "/api/refresh", {"all": True})
+                self.assertEqual((status, found["switched"], found["errors"]), (200, [store], {}))
+                self.assertEqual({g["id"]: g["gone"] for g in found["games"]}, {**dict.fromkeys(IDS.values(), False), new: False, IDS[store]: True})
+                self.assertIn(IDS[store], found["favorites"])  # it may only be for a while
+                self.assertEqual(self.ask("POST", "/api/store", {"store": store, "action": "seen"})[1]["switched"], [])
+                self.assertEqual(self.ask("POST", "/api/refresh", {"all": True})[1]["switched"], [])
+
+    def test_a_store_that_goes_while_it_is_read(self):
+        """Before each file in turn that Game-Shelf opens, such as when its launcher is uninstalled just then."""
+        self.replace(app.logs, "problem", lambda: None)  # that it couldn't be read is worth a line there
+        self.replace(app, "save_json", lambda *a: None)
+        real, connect = builtins.open, sqlite3.connect
+        for store in STORES:
+            for at in range(40):
+                with self.subTest(store=store, at=at):
+                    for kept in (app.games, app.errors):
+                        kept.clear()
+                    self.have(*STORES)
+                    app.read_stores()
+                    root, left = os.path.normcase(getattr(system, store + "_folder")()), [at]
+                    roots = [root] + [os.path.normcase(p) for p in system.battlenet_places().values()] * (store == "battlenet")
+
+                    def leave(do, path, *more, **named):
+                        if any(r in os.path.normcase(str(path).replace("/", os.sep)) for r in roots):
+                            if not left[0]:
+                                for folder in roots:
+                                    shutil.rmtree(folder, ignore_errors=True)
+                            left[0] -= 1
+                        return do(path, *more, **named)
+                    with mock.patch.object(builtins, "open", functools.partial(leave, real)), mock.patch.object(sqlite3, "connect", functools.partial(leave, connect)):
+                        app.read_stores()
+                    self.assertEqual({i: g["gone"] for i, g in app.games.items()}, dict.fromkeys(IDS.values(), False))
+                    self.assertLessEqual(set(app.errors), {store})
+                    if left[0] >= 0:  # it was read before its turn came
+                        break
+                    app.read_stores()
+                    self.assertEqual((app.errors, app.snapshot()["missing"], set(app.games)), ({}, [store], set(IDS.values())))
+            self.assertGreater(at, 0, store)
+            self.assertLess(at, 39, store)
 
     def test_an_earlier_error_goes_away_with_the_launcher(self):
         app.errors["steam"] = "Steam changed."

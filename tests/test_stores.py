@@ -234,6 +234,16 @@ class Epic(Case):
         game = store_epic.read()[0]
         self.assertEqual((game["genres"], game["features"], game["tags"]), (["RPG"], ["Single-player", "Multiplayer", "PvP"], []))
 
+    def test_the_cover_epic_has_here(self):
+        def item(md5):
+            return {**self.GAME, "keyImages": [{"type": "DieselGameBoxTall", "url": "https://example.com/a", "md5": md5}]}
+        self.setup_epic([("One", "One", item("ABC1"), {}), ("Two", "Two", item("abc2"), {}), ("Three", "Three", item(5), {}), ("Four", "Four", self.GAME, {})])
+        self.assertEqual([g["_cover"] for g in store_epic.read()], [None] * 4)  # without the folder
+        cover = self.write("Epic", "images", "abc1.jpg", text="x")
+        self.write("Epic", "images", "abc25.jpg", text="x")
+        found = {g["title"]: g["_cover"] for g in store_epic.read()}
+        self.assertEqual((os.path.normcase(found.pop("One")), found), (os.path.normcase(cover), {"Two": None, "Three": None, "Four": None}))
+
     def test_a_cloud_save_folder_counts_as_a_feature(self):
         folder = {"CloudSaveFolder": {"type": "STRING", "value": "{AppData}/One"}}
         self.setup_epic([("One", "One", {**self.GAME, "customAttributes": folder}, {"tags": [{"groupName": "feature", "name": "VR"}]}),

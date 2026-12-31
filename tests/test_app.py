@@ -468,6 +468,30 @@ class QuickStart(AppCase):
         self.assertEqual([(store, q["store"], q["done"], q["total"], q["reading"]) for store, q in seen], [("steam", "steam", 0, 2, True), ("gog", "gog", 1, 2, True)])
         self.assertFalse(app.quick["reading"])
 
+    def test_a_second_refresh_waits_so_the_newer_reading_stays(self):
+        self.replace(app, "start_sizing", lambda: None)
+        begun, go, title = threading.Event(), threading.Event(), ["Old"]
+
+        def read(known):
+            found = [stores.make_game("steam", "1", title[0])]
+            if title[0] == "Old":
+                begun.set()
+                go.wait(5)
+            return found
+        self.replace(stores, "READERS", {"steam": read})
+        first = threading.Thread(target=app.refresh)
+        first.start()
+        self.assertTrue(begun.wait(5))
+        title[0] = "New"
+        second = threading.Thread(target=app.refresh)
+        second.start()
+        second.join(.2)
+        self.assertTrue(second.is_alive())
+        go.set()
+        first.join(5)
+        second.join(5)
+        self.assertEqual(app.games["steam:1"]["title"], "New")
+
     def test_nothing_goes_online_by_itself_before_the_user_was_asked(self):
         self.start()
         asked, wait = [], threading.Event()

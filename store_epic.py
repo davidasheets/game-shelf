@@ -118,6 +118,16 @@ def last_played(root, account):
         return {}  # nothing was started yet, or it's written differently now
 
 
+def pictures(root):
+    """{fingerprint: path} of the covers Epic has here. Listed once, since looking for each game's own takes as long as all of this."""
+    folder = os.path.join(root, "images")
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return {}
+    return {name.partition(".")[0].lower(): os.path.join(folder, name) for name in reversed(names)}  # of two, the first
+
+
 def features_of(entry, item):
     names = [f for t in entry.get("tags") or [] if t.get("groupName") == "feature" for f in FEATURES.get(t.get("name"), [])]
     # The tags never mention cloud saves, but the game's details say which folder they're made of.
@@ -152,7 +162,7 @@ def read(known=frozenset()):
         if parent and entry.get("owned"):
             add_ons.setdefault(parent, {})[number] = item.get("title") or entry.get("title") or "Unnamed DLC"
 
-    games = []
+    games, covers = [], pictures(root)
     for entry in library_items:
         ids = entry["appId"]
         item = (catalog.get(ids["itemId"]) or {}).get("item") or {}
@@ -165,10 +175,7 @@ def read(known=frozenset()):
             continue
         images = {i["type"]: i for i in item.get("keyImages") or []}
         image = images.get("DieselGameBoxTall") or images.get("OfferImageTall") or images.get("DieselGameBox")
-        cover = None
-        if image and image.get("md5"):
-            found = glob.glob(os.path.join(root, "images", image["md5"] + ".*"))
-            cover = found[0] if found else None
+        cover = covers.get(str(image["md5"]).lower()) if image and image.get("md5") else None
         games.append(make_game(
             "epic", ids["appName"], entry.get("title") or item.get("title") or ids["appName"],
             genres=[t["name"] for t in entry.get("tags") or [] if t.get("groupName") == "genre"],

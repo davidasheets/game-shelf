@@ -41,7 +41,7 @@ nav{background:var(--panel);border-right:1px solid var(--line);padding:16px 12px
 .sizing{user-select:none;cursor:col-resize}
 h1{font-size:18px;margin:0 8px 12px}
 #top{display:flex;align-items:center;gap:8px;margin:0 0 12px}
-#top h1{margin:0}
+#top h1{margin:0}#reading{flex:1;min-width:0;font-size:12px;line-height:16px;color:var(--dim)}#reading span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#reading progress{display:block;width:100%;height:8px;margin-top:3px;accent-color:var(--accent)}#reading:empty{display:none}#reading:not(:empty)+h1{display:none}.slim #reading{flex:none;width:34px;order:1}.slim #reading span{display:none}
 #gear summary{display:grid;place-items:center;width:34px;height:34px;border-radius:6px}
 #gear summary::-webkit-details-marker{display:none}
 #gear summary:hover,#gear[open] summary{background:var(--bg)}
@@ -273,7 +273,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <button class="row" id="export" title="Save a list of all your games for a spreadsheet, whatever filters are on">Export all games to CSV</button>
   <button class="row" id="updates">Check for updates</button>
   <button class="row" id="about">About and licenses</button>
- </div></details><h1>Game-Shelf</h1><button id="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 9l-3 3 3 3"/></svg></button></div>
+ </div></details><div id="reading" role="status"></div><h1>Game-Shelf</h1><button id="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 9l-3 3 3 3"/></svg></button></div>
  <div id="strip"><button id="stripFilters" hidden></button><span id="stripBusy" style="display:contents"></span></div>
  <p class="busy" id="onlineBusy" role="status"></p><div class="busy" id="leaveBusy"></div>
  <div id="pages" role="group" aria-label="Page"><button class="btn" data-page="games" aria-pressed="true"><span>My games</span></button><button class="btn" data-page="wish" aria-pressed="false"><span>Wishlist</span><span id="wcount"></span></button><button class="btn" data-page="give" aria-pressed="false"><span>Giveaways</span><span id="gcount"></span></button></div>
@@ -630,6 +630,7 @@ function startView(){
   $("q").value=S.q;query=S.q.trim().toLowerCase();
 }
 function take(data){
+  if(data.reading&&!following)readText=listText(data);
   lib=data;favs=new Set(lib.favorites);lib.views??={};lib.hidden??=[];lib.categorySources??={};lib.details??={};lib.switched??=[];lib.missing??=[];catsOf=new Map();
   for(const k of["categories","categorySources","views"])Object.setPrototypeOf(lib[k],null);  // these have names the user chose
   for(const [name,ids] of Object.entries(lib.categories))for(const id of ids)catsOf.set(id,[...(catsOf.get(id)||[]),name]);
@@ -648,7 +649,30 @@ function take(data){
   if(page==="wish")drawWish();
   drawGive();
   if(lib.sizing)followFolders();
+  if(lib.reading&&!lib.quickStart)followReading();
   render(true);
+}
+
+// At the start this is the list from last time, while the server reads the stores. Draw it anew only if something changed.
+const listText=data=>JSON.stringify({...data,reading:0,sizing:0,sizesVersion:0});
+let following=false,readText="";  // the list as it came, since take adds to it
+async function followReading(){
+  if(following)return;
+  following=true;
+  const from=Date.now(),wait=ms=>new Promise(r=>setTimeout(r,ms)),box=$("reading");
+  box.innerHTML='<span>Updating store data</span><progress aria-label="Reading your stores"></progress>';
+  try{
+    for(let s;(s=await api("quick-start",{action:"progress"})).reading;await wait(100)){
+      if(s.total){box.lastChild.max=s.total;box.lastChild.value=s.done+.5}
+      box.title=s.store?`Reading your ${STORES[s.store]} games. Until then, this is the list from last time.`:"";
+    }
+    const now=await api("library");
+    lastRefresh=Date.now();
+    if(listText(now)!==readText)take(now);
+    else{Object.assign(lib,{reading:false,sizing:now.sizing,sizesVersion:now.sizesVersion});if(lib.sizing)followFolders()}
+    if(box.lastChild)box.lastChild.value=box.lastChild.max;
+    await wait(Math.max(0,800-(Date.now()-from)));  // long enough to be read
+  }catch{}finally{following=false;readText="";box.replaceChildren();box.title=""}
 }
 
 // The server measures the games again after it starts, and answers this once it's done. Draw the list anew only if a size changed.

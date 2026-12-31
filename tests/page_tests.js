@@ -1627,6 +1627,24 @@ test("Group by last played or bought date has the newest first, then the years",
   take(lib);pickIn($("group"),"added");same(heads(),["Today","2018","2015","No date"],"Bought");
   pickIn($("group"),"lastPlayed");same(heads(),["Today","2018","2015",...(rest.length?["Never played"]:[]),"No date"],"Played");
 });
+test("The list from last time is there while the stores are read, and drawn anew only if something changed",async()=>{
+  const real=window.fetch;let left=2,answer,drawnAnew=0;
+  const list=async()=>{const r=await real("/api/library",{headers:{"X-Token":TOKEN}});return r.json()};
+  window.fetch=async(url,o)=>{
+    if(url==="/api/quick-start")return new Response(JSON.stringify(left-->0?{reading:true,total:4,done:1,store:"gog"}:{reading:false}));
+    if(url==="/api/library")return new Response(JSON.stringify(answer));
+    return real(url,o)};
+  const spy=new MutationObserver(all=>{drawnAnew+=all.some(m=>m.removedNodes.length)}),box=$("reading"),free=()=>patient(()=>!following&&!box.firstChild);
+  try{
+    const before=await list();answer=JSON.parse(JSON.stringify(before));
+    take({...JSON.parse(JSON.stringify(before)),reading:true});same([titles().length>0,box.textContent,getComputedStyle(document.querySelector("#top h1")).display],[true,"Updating store data","none"],"At once");
+    await patient(()=>box.lastChild?.max===4);same([box.lastChild.value,box.title.includes("GOG")],[1.5,true],"How far");
+    drawRest();spy.observe($("list"),{childList:true});await free();same([drawnAnew,lib.reading,box.childNodes.length],[0,false,0],"Nothing changed");
+    left=1;answer.games.find(g=>g.title==="Bare").title="Bear";
+    take({...JSON.parse(JSON.stringify(before)),reading:true});await free();same([titles().includes("Bear"),!!lib.reading],[true,false],"Something changed");
+    left=1;take({...JSON.parse(JSON.stringify(before)),reading:true});window.fetch=async()=>{throw Error("gone")};await free();same(box.childNodes.length,0,"The bar goes when the server doesn't answer");
+  }finally{spy.disconnect();window.fetch=real}
+});
 test("Series with only one game can be left out of the choices and the groups",async()=>{
   const give=(title,...series)=>{lib.games.find(g=>g.title===title).series=series};
   const box=()=>sideBox("series").querySelector("[data-lone]"),labels=()=>ticks("series").map(t=>t.label);

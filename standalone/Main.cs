@@ -233,6 +233,11 @@ class Server
         throw new IOException("No free port was found on this PC.");
     }
 
+    static bool Listening(int port)
+    {
+        return Array.Exists(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners(), at => at.Port == port);
+    }
+
     static ProcessStartInfo Command(string option, int port)
     {
         var info = new ProcessStartInfo(Path.Combine(Program.App, @"runtime\pythonw.exe"), "\"" + Path.Combine(Program.App, "app.py") + "\" " + option);
@@ -255,8 +260,9 @@ class Server
         info.RedirectStandardInput = true;
         info.EnvironmentVariables["GAME_SHELF_KEY"] = Key;
         process = Process.Start(info);
-        for (int i = 0; i < 300 && !process.HasExited; i++)
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 60000 && !process.HasExited; Thread.Sleep(10))
         {
+            if (!Listening(port)) continue;  // asking too early costs half a second: Windows tries a refused connection again before it says so
             try
             {
                 var request = (HttpWebRequest)WebRequest.Create(Url + "api/hello");
@@ -272,7 +278,6 @@ class Server
                     }
             }
             catch (WebException) { }
-            Thread.Sleep(100);
         }
         string log = Path.Combine(Program.Home, "log.txt");
         if (process.HasExited && process.ExitCode == 3) throw new IOException(File.ReadAllText(log).Trim());  // app.py wrote why, for the user
@@ -349,10 +354,14 @@ class Window : Form
             {
                 try { BeginInvoke((Action)(() => { Program.Replacing = true; Close(); })); } catch (InvalidOperationException) { }
             };
-            await Task.Run((Action)server.Start);
+            var starting = Task.Run((Action)server.Start);  // at the same time as the part that draws the page, since both take a moment
+            var drawing = Web.Prepare(this);
+            await starting;
             if (closing) { server.Stop(); return; }
-            page = await Web.Open(this, server.Url, server.Key);
+            var view = await drawing;
             if (closing) return;
+            page = view;
+            Web.Show(view, server.Url, server.Key);
             note.Hide();
             page.Focus();
             Program.ClearUpdate();
@@ -445,7 +454,7 @@ static class Web
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static async Task<Control> Open(Form window, string url, string key)
+    public static async Task<Control> Prepare(Form window)
     {
         var view = new WebView2();
         view.Dock = DockStyle.Fill;
@@ -454,7 +463,13 @@ static class Web
         var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Home, "window"),
             new CoreWebView2EnvironmentOptions("--disk-cache-size=" + MostCache));
         await view.EnsureCoreWebView2Async(environment);
-        var core = view.CoreWebView2;
+        return view;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Show(Control view, string url, string key)
+    {
+        var core = ((WebView2)view).CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.IsGeneralAutofillEnabled = false;
@@ -464,7 +479,6 @@ static class Web
         core.NewWindowRequested += (s, e) => { e.Handled = true; OpenOutside(e.Uri); };
         core.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny;
         core.Navigate(url + "?key=" + key);
-        return view;
     }
 
     static void OpenOutside(string address)
