@@ -140,7 +140,17 @@ def version_of(exe):
     return subprocess.run(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "SIGNING_EXE": os.path.abspath(exe)}, capture_output=True, text=True).stdout.strip()
 
 
+def check_key_file(path):
+    """Before the passphrase is asked for, or that would seem to be what's wrong."""
+    if not os.path.isfile(path):
+        raise SigningError(f"There's no key file {path}. Give the place where make-key put it.")
+    with open(path, "rb") as f:
+        if not f.read(100).startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"):
+            raise SigningError(f"{path} isn't a private key made by make-key. That's a file such as game-shelf-main.key.")
+
+
 def sign(exe, key):
+    check_key_file(key)
     public = public_keys()
     if not public:
         raise SigningError("Make the main and the spare key first.")

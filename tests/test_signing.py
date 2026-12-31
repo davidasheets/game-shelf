@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "standalone"))
 import signing
@@ -104,6 +105,17 @@ class Signing(unittest.TestCase):
                 self.assertTrue(f.read().startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"))
         with self.assertRaisesRegex(signing.SigningError, "passphrase"):
             signing.signature("1.3.0", NEW, self.keys["ours", "main"], WORDS + "x", self.ours)
+
+    def test_a_wrong_key_file_is_named_before_the_passphrase_is_asked_for(self):
+        def asked(prompt):
+            raise AssertionError("It asked for the passphrase")
+        change = mock.patch.object(signing.getpass, "getpass", asked)
+        change.start()
+        self.addCleanup(change.stop)
+        for words, path in (("no key file", self.path("gone.key")), ("no key file", self.folder), ("isn't a private key", os.path.join(self.path("ours-public"), "main.pub.pem"))):
+            with self.subTest(path), self.assertRaisesRegex(signing.SigningError, words):
+                signing.sign(self.path("any.exe"), path)
+        signing.check_key_file(self.keys["ours", "main"])
 
     def test_only_an_accepted_key_signs(self):
         with self.assertRaisesRegex(signing.SigningError, "doesn't accept"):
