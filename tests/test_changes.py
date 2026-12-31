@@ -60,7 +60,7 @@ class Page(Files):
             self.replace(module, name, instead)
         self.settings, self.marks = copy.deepcopy(deals.settings), copy.deepcopy(giveaways.marks)
         self.kept = [app.categories, app.hidden, app.imported, app.imported_notes, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders,
-                     app.games, app.switched, custom.mine, deals.wishes, deals.settings, giveaways.marks, addons.table, addons.daily, stores.chosen_folders]
+                     app.games, app.switched, custom.mine, deals.wishes, deals.settings, giveaways.marks, addons.table, addons.daily, stores.chosen_folders, app.quick]
         server = app.Server(("127.0.0.1", 0), app.Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -101,7 +101,7 @@ class Page(Files):
         new = {"action": "save", "title": "New", "program": self.loader, "args": "-x", "folder": self.game, "autoSize": True, "size": "5", "cover": self.picture, "developer": "Me", "publisher": "You",
                "genres": "A, B", "year": "2020", "critics": "80", "hours": "2", "summary": "Text", "added": "2024-01-02"}
         return [
-            ("ping", {}), ("refresh", {}), ("import", {}), ("uninstalled", ids), ("installing", ids), ("stores", {}), ("store", {"action": "folder", "store": "steam", "folder": self.steam}),
+            ("ping", {}), ("refresh", {}), ("import", {}), ("uninstalled", ids), ("installing", ids), ("stores", {}), ("quick-start", {"action": "progress"}), ("quick-start", {"action": "offer"}), ("quick-start", {"action": "done"}), ("store", {"action": "folder", "store": "steam", "folder": self.steam}),
             ("store", {"action": "folder", "store": "steam", "folder": ""}), ("store", {"action": "seen", "store": "steam"}), ("store", {"action": "sharing", "store": "steam"}), ("store", {"action": "open", "store": "steam"}),
             ("licenses", {}), ("data-folder", {}), ("export", {}), ("category", {"op": "add", "name": "New", **ids}), ("category", {"op": "remove", "name": "Mine", **ids}), ("category", {"op": "delete", "name": "Mine"}),
             ("category", {"op": "rename", "name": "Mine", "to": "Yours"}), ("category", {"op": "hide", "name": "Other"}), ("category", {"op": "show", "name": "Mine"}), ("view", {"op": "save", "name": "New", "settings": {"q": "x"}}),
@@ -111,7 +111,7 @@ class Page(Files):
             ("online", {"start": ["dlc"], "about": True}), ("dlc-prices", {"ids": ["steam:7"]}), ("dlc-daily", {"action": "turn", "on": False}), ("dlc-daily", {"action": "check"}),
             *(("dlc-mark", {"ids": ["gog:8", "steam:7"], "what": what}) for what in addons.MARKS), ("folder-sizes", {}),
             ("custom", new), ("custom", {**new, "id": "custom:c1", "cover": None}), ("custom", {"action": "remove", "id": "custom:c2"}), ("custom", {"action": "inspect", "path": self.game}), ("custom", {"action": "covers", "title": "Moon"}),
-            ("custom", {"action": "browse", "what": "folder", "start": self.game}), ("wishlist", {"action": "stores"}), ("wishlist", {"action": "bring", "store": "steam"}), ("wishlist", {"action": "list"}),
+            ("custom", {"action": "browse", "what": "folder", "start": self.game}), ("wishlist", {"action": "stores"}), ("wishlist", {"action": "bring", "store": "steam"}), ("wishlist", {"action": "bringing"}), ("wishlist", {"action": "list"}),
             ("wishlist", {"action": "search", "text": "Fig"}), ("wishlist", {"action": "checking"}), ("wishlist", {"action": "check", "all": True, "id": "9"}), ("wishlist", {"action": "add", "id": "900"}), ("wishlist", {"action": "remove", "id": "9"}),
             ("wishlist", {"action": "want", "id": "9", "want": "3.5"}), ("wishlist", {"action": "told", "ids": ["9"]}), ("wishlist", {"action": "own-seen", "ids": ["9"]}), ("wishlist", {"action": "daily", "on": True}),
             ("giveaways", {"action": "check"}), ("giveaways", {"action": "seen"}), ("giveaways", {"action": "daily", "on": False}), ("giveaways", {"action": "luna"}), ("giveaways", {"action": "list"}),

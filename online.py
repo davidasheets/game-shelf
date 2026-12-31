@@ -83,6 +83,22 @@ def status():
         return {**state, "waiting": list(waiting), "results": dict(results), "message": far["message"], "done": far["done"], "total": far["total"]}
 
 
+def seconds(games):
+    """{look-up: about how long it would take now}, or 0 when there's nothing for it to get. Only used to say what to expect.
+
+    Counted in requests, at two to three times what each took on a fast connection in December 2026.
+    """
+    asked = about(games)
+    here = {g["store"] for g in games if not g["gone"]}
+    dlc = {store: len(addons.due(store, numbers)) for store, numbers in addons.wanted(games).items()}
+    searches, known = reviews.to_search(games), asked["reviews"]["could"]
+    return {"saves": 10 if here - {"custom"} else 0,
+            "reviews": round(5 + searches * .15 + known / reviews.BATCH) if known else 0,
+            "sizes": round(2 + (asked["sizes"]["could"] + asked["sizes"]["newer"]) * .12) if asked["sizes"]["could"] + asked["sizes"]["newer"] else 0,
+            "details": round(2 + asked["details"]["features"] * .12 + len(games) / gameinfo.BATCH * 1.5) if here - {"custom"} else 0,
+            "dlc": round(2 + dlc["steam"] / addons.BATCH["steam"] * 1.5 + dlc["gog"] / addons.BATCH["gog"] * 3) if any(dlc.values()) else 0}
+
+
 def about(games):
     """{look-up: what the window says about it}. "at" is when it was fetched last: 0 for never, None if that isn't known."""
     return {"saves": saves.about(games), "reviews": reviews.about(games), "sizes": sizes.about(games), "details": gameinfo.about(games),

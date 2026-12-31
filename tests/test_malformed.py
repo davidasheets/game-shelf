@@ -44,9 +44,9 @@ GOOD = {
     "loaders.json": {"gog:1": {"path": "C:\\x.exe", "args": ""}},
     "my-details.json": {"gog:1": {"score": 5}},
     "save-locations.json": {"checked": 1.5, "etag": "x", "games": {"Moon": {"ids": ["gog:1"], "also": [], "files": {}}}},
-    "settings.json": {"messages": "10", "skippedVersion": "1.3.0", "preferredStore": "gog"},
+    "settings.json": {"messages": "10", "skippedVersion": "1.3.0", "preferredStore": "gog", "saveList": "asked"},
     "steam-reviews.json": {"checked": 1, "games": {"gog:1": {"app": 4, "name": "Moon", "percent": 80, "level": 8, "count": 9}}, "none": ["steam:2"]},
-    "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True},
+    "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True, "quickStart": True},
     "turned-off.json": {"options": ["store"]},
     "views.json": {"All": {"q": ""}},
     "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "from": ["steam"], "gog": "3", "gogAt": 7, "low": [1.5, 1700000000], "ownSeen": True, "usual": 9, "page": "https://www.gog.com/game/star", "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}]}],
@@ -117,7 +117,9 @@ class Files(AppCase):
     def sent(self):
         """What the page gets now."""
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-            sent = {"library": app.snapshot(), "online": app.online.about(app.listed_games()), "deals": deals.public(), "giveaways": giveaways.public()}
+            sent = {"library": app.snapshot(), "online": app.online.about(app.listed_games()), "deals": deals.public(), "giveaways": giveaways.public(),
+                    "seconds": app.online.seconds(app.listed_games()),
+                    "quickStart": app.handle_quick_start({"action": "progress"})}
         text = json.dumps(sent)
         json.dumps(sent, ensure_ascii=False).encode()  # as the server sends it
         for bad in ("NaN", "Infinity"):  # JavaScript can't read these
@@ -135,6 +137,8 @@ class Files(AppCase):
             self.assertTrue(all(isinstance(d["name"], str) for d in (game["dlc"] or {"owned": []})["owned"]))
             for d in (game["dlc"] or {"unowned": []})["unowned"]:
                 self.assertTrue(isinstance(d["name"], str) and datafiles.is_number(d["priced"]) and (d["price"] is None or addons.is_price(d["price"])), d)
+        self.assertTrue(all(datafiles.is_number(n) and n >= 0 for n in sent["seconds"].values()), sent["seconds"])
+        self.assertEqual([type(v) for v in (sent["library"]["quickStart"], sent["quickStart"]["due"])], [bool] * 2)
         for wish in sent["deals"]["games"]:
             self.assertTrue(all(fits(wish[k], v) for k, v in GOOD["wishlist.json"]["games"][0].items() if k in wish), wish)
 

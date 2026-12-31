@@ -132,6 +132,15 @@ def best(apps, names, info, main=()):
     return found
 
 
+def to_search(games):
+    """For how many games Steam has to be searched by title. A guess while the PCGamingWiki list isn't here."""
+    groups = wanted(games)
+    if not saves.by_id:
+        return len(groups) // 3
+    known = numbers()
+    return sum(not any(known.get(saves.page_for(g)) for g in group) for group in groups.values())
+
+
 def step(message, total=None):
     with lock:
         if total is not None:

@@ -160,6 +160,27 @@ class RandomFiles(Files):
                     for name in some:
                         self.write(name, data=GOOD[name])
 
+    def test_the_first_start(self):
+        """This is a small part of its file, so the test above seldom hits it."""
+        self.all_good()
+        for name, field in (("store-settings.json", "quickStart"),):
+            good, tried = GOOD[name][field], 0
+            for n in range(self.CASES * 4):
+                try:
+                    wrong = datafiles.parsed(spoil(random.Random(f"{SEED} {field} {n}"), json.dumps(good).encode()))
+                except ValueError:  # not JSON any more, which the test above has plenty of
+                    continue
+                if wrong == good and type(wrong) is type(good):
+                    continue
+                tried += 1
+                with self.subTest(seed=SEED, field=field, n=n):
+                    self.write(name, data={**GOOD[name], field: wrong})
+                    self.check(self.start())
+                if tried == 40:
+                    break
+            self.assertGreater(tried, 15, field)
+            self.write(name, data=GOOD[name])
+
 
 # ---------------------------------------------------------------- websites
 

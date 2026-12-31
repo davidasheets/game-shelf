@@ -3,14 +3,18 @@ import json
 import os
 import re
 import threading
+import time
 from unittest import mock
 
 import app
 import custom
 import datafiles
+import deals
 import addons
 import gameinfo
+import giveaways
 import reviews
+import saves
 import sizes
 import stores
 import system
@@ -27,6 +31,7 @@ class AppCase(Case):
         for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.switched,
                      app.hidden, app.imported, app.imported_notes, app.epic_names, custom.mine):
             kept.clear()
+        app.quick.update(due=False, reading=False, done=0, total=0, store="")
         self.replace(app, "SOURCES", {})
         self.replace(app, "NOTED", {})
         app.games.update((g["id"], g) for g in (stores.make_game("steam", "1", "Apple"), stores.make_game("steam", "2", "Banana"),
@@ -416,6 +421,102 @@ class Library(AppCase):
         app.change_custom({"action": "remove", "id": game})
         self.assertNotIn(game, app.games)
         self.assertEqual((self.saved("custom-games.json"), self.saved("categories.json"), app.load_favorites()), ({}, {"Fruit": []}, set()))
+
+
+class QuickStart(AppCase):
+    """The window that shows the first time only."""
+
+    def start(self):
+        app.quick["due"] = None
+        app.load_store_settings()
+        return app.snapshot()["quickStart"]
+
+    def test_it_shows_until_it_was_gone_through(self):
+        self.assertTrue(self.start())
+        app.save_json(app.LIBRARY, {})  # the stores have been read, but the window was closed before the questions
+        self.assertTrue(self.start())
+        app.handle_quick_start({"action": "done"})
+        self.assertFalse(app.snapshot()["quickStart"])
+        self.assertFalse(self.start())
+
+    def test_not_for_someone_who_used_game_shelf_before(self):
+        for path in (app.LIBRARY, app.CATEGORIES):
+            with self.subTest(path):
+                app.save_json(path, {})
+                self.assertFalse(self.start())
+                self.assertFalse(os.path.exists(app.STORE_SETTINGS))
+                os.remove(path)
+
+    def test_it_comes_back_when_that_could_not_be_saved(self):
+        self.start()
+        self.replace(datafiles, "place", lambda files: (_ for _ in ()).throw(datafiles.NotSaved("x", OSError("full"))))
+        with self.assertRaises(datafiles.NotSaved):
+            app.handle_quick_start({"action": "done"})
+        self.assertTrue(app.quick["due"])
+
+    def test_reading_the_stores_says_how_far_it_is(self):
+        seen = []
+        self.replace(stores, "READERS", {store: lambda known, store=store: seen.append((store, dict(app.quick))) or [] for store in ("steam", "gog")})
+        self.replace(app, "start_sizing", lambda: None)
+        self.replace(app.saves, "load", lambda: None)
+        app.quick["reading"] = True
+        app.first_refresh()
+        self.assertEqual([(store, q["store"], q["done"], q["total"], q["reading"]) for store, q in seen], [("steam", "steam", 0, 2, True), ("gog", "gog", 1, 2, True)])
+        self.assertFalse(app.quick["reading"])
+
+    def test_nothing_goes_online_by_itself_before_the_user_was_asked(self):
+        self.start()
+        asked, wait = [], threading.Event()
+        self.replace(saves, "update", lambda again=False: asked.append("list") or wait.set())
+        self.replace(saves, "table", {"checked": 0, "etag": "", "games": {}})
+        self.replace(saves, "retry_at", 0)
+        self.replace(saves, "ready", False)
+        self.replace(saves, "problem", "")
+        self.replace(giveaways, "stale", lambda source: True)
+        for handle, more in ((giveaways.handle, ()), (deals.handle, ()), (addons.handle_daily, (app.listed_games,))):
+            answer = app.by_itself(handle, {"action": "daily-check" if not more else "check"}, "daily-check" if not more else "check", *more)
+            self.assertFalse(answer["due"])  # and a request would have failed this test
+        saves.load()
+        self.assertEqual((asked, saves.ready, "isn't on this PC yet" in saves.problem), ([], True, True))
+        app.handle_quick_start({"action": "done"})
+        self.assertTrue(wait.wait(5))
+        self.assertEqual(asked, ["list"])
+        self.assertTrue(app.by_itself(giveaways.handle, {"action": "list"}, "daily-check")["due"])
+
+    def test_the_list_is_fetched_once_when_the_look_up_does_it(self):
+        self.start()
+        begun = []
+        self.replace(saves, "load", lambda: begun.append(1))
+        app.handle_quick_start({"action": "done", "getting": True})
+        app.handle_quick_start({"action": "done"})  # the page's second one
+        time.sleep(.05)
+        self.assertEqual(begun, [])
+
+    def test_the_weekly_list_can_be_turned_off_and_on(self):
+        begun = threading.Event()
+        self.replace(saves, "load", begun.set)
+        app.change_setting({"name": "saveList", "value": "asked"})
+        self.assertFalse(saves.allowed() or begun.is_set())
+        app.change_setting({"name": "saveList", "value": "weekly"})
+        self.assertTrue(saves.allowed() and begun.wait(5))
+
+    def test_the_page_never_waits_for_reading_that_failed(self):
+        self.replace(app, "refresh", lambda: 1 / 0)
+        self.replace(app.logs, "problem", lambda: None)
+        app.quick["reading"] = True
+        app.first_refresh()
+        self.assertFalse(app.quick["reading"])
+
+    def test_the_time_it_takes_fits_the_games(self):
+        for module, table in ((gameinfo, {"gog": {}, "steam": {}}), (addons, {"steam": {}, "gog": {}}), (reviews, {"checked": 0, "games": {}, "none": []})):
+            self.replace(module, "table", table)
+        few = app.online.seconds(app.listed_games())
+        self.assertEqual((few["dlc"], few["sizes"]), (0, 0))
+        self.assertTrue(few["saves"] and few["reviews"] and few["details"])
+        many = [stores.make_game("gog", str(n), f"Game {n}") for n in range(3000)]
+        self.assertTrue(200 < sum(app.online.seconds(many).values()) < 1200)
+        self.assertEqual(set(app.online.seconds([]).values()), {0})
+        self.assertEqual(set(few), set(app.online.ALL))
 
 
 class Restart(AppCase):

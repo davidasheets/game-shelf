@@ -131,6 +131,8 @@ def use(data):
     global table, by_id, by_title
     if not datafiles.is_number(data["checked"]) or not isinstance(data["etag"], str):
         raise ValueError("This isn't the list of save locations.")
+    if not all(datafiles.are_texts(game["ids"]) and datafiles.are_texts(game["also"]) for game in data["games"].values()):
+        raise ValueError("The list of save locations has games without proper ids.")
     ids, titles = {}, {}
     for title, game in data["games"].items():
         for i in game["ids"]:
@@ -195,6 +197,11 @@ def update_now():
         return {"games": sum(bool(g["files"]) for g in after.values()), "changed": sum(before.get(t) != after.get(t) for t in before.keys() | after.keys())}
 
 
+def allowed():
+    """Whether the list may be fetched without being asked for. app.py puts its own here."""
+    return True
+
+
 def load():
     """Called at every refresh. If it's still busy since the last one, there's nothing to add."""
     if updating.acquire(blocking=False):
@@ -214,6 +221,10 @@ def load_saved():
             ready = True
         except (OSError, ValueError, LookupError, TypeError, AttributeError):
             pass
+    if not allowed():
+        problem = "" if table["games"] else "The list of save locations isn't on this PC yet. Get it with Refresh PCGamingWiki save information, under Get online information in the settings menu."
+        ready = True
+        return
     if time.time() - table["checked"] < MAX_AGE or time.monotonic() < retry_at:
         return
     try:

@@ -84,6 +84,7 @@ chosen_loaders = {}  # {game id: {"path", "args"}}: what Play starts in place of
 accounts, switched = {}, set()  # {store: account id read last}, and stores whose account changed since
 hidden, imported, imported_notes, epic_names = set(), {}, {}, {}  # see load_category_data
 unsaved = False  # whether the list of games couldn't be saved last time
+quick = {"due": False, "reading": False, "done": 0, "total": 0, "store": ""}  # whether the quick start is still to be gone through, and how far reading the stores is
 sharing_checked = False  # whether the first setup is past the point where it warns about family-share games
 sizing = False
 sized = threading.Condition(lock)  # notified when "sizing" is over
@@ -178,7 +179,8 @@ def keep_last_list(name):
 def read_stores():
     """Re-read every store. A store that fails keeps its last good list and reports why."""
     before = dict(games)
-    for name, read in stores.READERS.items():
+    for done, (name, read) in enumerate(stores.READERS.items()):
+        quick.update(done=done, total=len(stores.READERS), store=name)
         try:
             with lock:
                 known = known_ids(name)
@@ -246,11 +248,60 @@ def load_store_settings():
     switched.update(s for s in LABELS if isinstance(found, list) and s in found)
     global sharing_checked
     sharing_checked = saved.get("sharingChecked") is True
+    first = not os.path.exists(LIBRARY) and not os.path.exists(CATEGORIES)
+    quick["due"] = first or saved.get("quickStart") is True
+    if first:
+        try:
+            save_store_settings()  # so it comes back if this start ends before the user is through
+        except datafiles.NotSaved:
+            logs.problem()
 
 
 def save_store_settings():
     save_json(STORE_SETTINGS, {"folders": stores.chosen_folders, "accounts": accounts, "switched": sorted(switched),
-                               "sharingChecked": sharing_checked})
+                               "sharingChecked": sharing_checked, "quickStart": quick["due"]})
+
+
+def handle_quick_start(body):
+    """For the window that shows the first time: how far reading the stores is, what the online questions are about, and that it's been gone through."""
+    action = body.get("action")
+    if action == "offer":
+        return {"wishlists": wishlists.handle({"action": "stores"})["accounts"], "seconds": online.seconds(listed_games())}
+    if action == "done":
+        with lock, datafiles.change(quick):
+            first, quick["due"] = quick["due"], False
+            save_store_settings()
+        if first and body.get("getting") is not True:  # getting: the user asked for the list too, so it's on its way
+            threading.Thread(target=saves.load, daemon=True).start()
+    elif action != "progress":
+        raise BadRequest("That isn't something Game-Shelf can do.")
+    return dict(quick)
+
+
+def nothing_yet():
+    """Whether Game-Shelf has to wait with what it does online by itself, because the user hasn't been asked about that yet."""
+    return bool(quick["due"])
+
+
+saves.allowed = lambda: not nothing_yet() and chosen.get("saveList") != "asked"
+
+
+def by_itself(handle, body, check, *more):
+    """A command for one of the daily checks. check: the action that makes it look now, without a button."""
+    if not nothing_yet():
+        return handle(body, *more)
+    answer = handle({"action": "list"} if body.get("action") == check else body, *more)
+    return {**answer, "due": False} if "due" in answer else answer
+
+
+def first_refresh():
+    """Read the stores while the page already shows how far that is."""
+    try:
+        refresh()
+    except Exception:
+        logs.problem()
+    finally:
+        quick["reading"] = False
 
 
 def note_accounts():
@@ -831,7 +882,9 @@ def change_setting(body):
         now = settings.changed(chosen, body.get("name"), body.get("value"))
         save_json(CHOSEN, now)
         chosen.update(now)
-        return {"settings": dict(chosen)}
+    if body["name"] == "saveList" and saves.allowed():
+        threading.Thread(target=saves.load, daemon=True).start()
+    return {"settings": dict(chosen)}
 
 
 # ---------------------------------------------------------------- web server
@@ -869,7 +922,7 @@ def snapshot():
         return {"games": listed, "errors": dict(errors), "categories": dict(categories), "hidden": sorted(hidden),
                 "categorySources": category_sources(),
                 "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "settings": dict(chosen), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
-                "online": bool(online.state["now"]), "switched": sorted(switched),
+                "online": bool(online.state["now"]), "quickStart": quick["due"], "switched": sorted(switched),
                 "sharingProblem": store_steam.sharing["problem"], "warnSharing": bool(store_steam.sharing["problem"]) and not sharing_checked,
                 "missing": sorted(s for s in LABELS if not stores.find_root(s))}
 
@@ -1028,6 +1081,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, removal(asked))
             elif self.path == "/api/installing":
                 return self.reply(200, all_installs(body.get("ids") or []))
+            elif self.path == "/api/quick-start":
+                return self.reply(200, handle_quick_start(body))
             elif self.path == "/api/stores":
                 return self.reply(200, store_details())
             elif self.path == "/api/store":
@@ -1085,7 +1140,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/dlc-prices":
                 return self.reply(200, addons.update_prices((body.get("ids") or [])[:1000]))
             elif self.path == "/api/dlc-daily":
-                return self.reply(200, addons.handle_daily(body, listed_games))
+                return self.reply(200, by_itself(addons.handle_daily, body, "check", listed_games))
             elif self.path == "/api/dlc-mark":
                 if body.get("what") not in addons.MARKS:
                     raise BadRequest("That isn't something Game-Shelf can do.")
@@ -1105,9 +1160,9 @@ class Handler(BaseHTTPRequestHandler):
                 game_id = change_custom(body)
                 return self.reply(200, {**snapshot(), "id": game_id})
             elif self.path == "/api/wishlist":
-                return self.reply(200, (wishlists if body.get("action") in ("stores", "bring") else deals).handle(body))
+                return self.reply(200, wishlists.handle(body) if body.get("action") in ("stores", "bring", "bringing") else by_itself(deals.handle, body, "daily-check"))
             elif self.path == "/api/giveaways":
-                return self.reply(200, giveaways.handle(body))
+                return self.reply(200, by_itself(giveaways.handle, body, "daily-check"))
             elif self.path == "/api/saves":
                 with lock:
                     game = games.get(body.get("id"))
@@ -1274,7 +1329,11 @@ if __name__ == "__main__":
         if hidden_start and not in_window:  # our window shows it by itself
             system.show_problem("Game-Shelf couldn't start", str(e))
         sys.exit(3)
-    refresh()
+    if quick["due"]:
+        quick["reading"] = True
+        threading.Thread(target=first_refresh, daemon=True).start()
+    else:
+        refresh()
     threading.Thread(target=stop_with_window if in_window else stop_when_idle, args=(server,), daemon=True).start()
     print("Game-Shelf is running at", URL)
     if show:

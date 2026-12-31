@@ -24,6 +24,10 @@ SETTINGS = {
         "name": "Ignore DLC that isn't for sale",
         "about": "Leaves it out of the numbers and lists of DLC, unless you own it. Only for Steam and GOG, once their DLC has been looked up under \"Get online information\".",
         "choices": [["show", "Off"], ["ignore", "On"]], "tick": "ignore"},
+    "saveList": {
+        "name": "Update the list of save folders",
+        "about": "Downloads PCGamingWiki's list from GitHub, which says where games keep their saves. Nothing about you or your games is sent.",
+        "choices": [["weekly", "Once a week"], ["asked", "Only from Get online information"]]},
     "updates": {
         "name": "Look for a new version of Game-Shelf",
         "about": "Asks GitHub for the latest version, and sends nothing about you or your games. You're always asked before anything is downloaded.",

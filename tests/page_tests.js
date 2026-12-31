@@ -176,8 +176,8 @@ test("Every choice in Settings can be made and is kept",async()=>{
 test("A setting without a choice works as the first one offered",()=>{
   for(const none of[{},undefined]){
     lib.settings=none;
-    same(Object.keys(SETTINGS).map(setting),["5","5","back","show","start"],"Used");
-    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back","start"],"Shown");same($("prefs").querySelector("[type=checkbox]").checked,false,"Not ticked");$("prefs").close();
+    same(Object.keys(SETTINGS).map(setting),["5","5","back","show","weekly","start"],"Used");
+    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back","weekly","start"],"Shown");same($("prefs").querySelector("[type=checkbox]").checked,false,"Not ticked");$("prefs").close();
   }
 });
 test("Ticking the box for DLC that isn't for sale shows the games without it at once, and stays as it was if it can't be saved",async()=>{
@@ -1529,6 +1529,84 @@ test("The Manage menu opens inside the window and closes when that's resized",as
   await patient(()=>{if(!openManage())b.click();return menu.style.visibility==="visible"&&menu.contains(document.activeElement)});  // it closes when the window behind it scrolls
   const at=menu.getBoundingClientRect();same([at.width>0,at.left>=0,at.top>=0,at.right<=innerWidth,at.bottom<=innerHeight],[true,true,true,true,true],"Place");
   dispatchEvent(new Event("resize"));await patient(()=>!openManage());$("detail").close();
+});
+
+// ---- the quick start
+const quickly=async(o,run)=>{  // the server as it is at a first start. o: what differs
+  const real=window.fetch,sent=[],was=[online,wish,give,dlcDay,lib.settings],said=o.said||{};let far=0,ticks=0;
+  window.fetch=async(url,q)=>{
+    const body=q.body?JSON.parse(q.body):{},what=url.replace("/api/","")+(body.action?":"+body.action:""),as=x=>new Response(JSON.stringify(x),{status:x.error?500:200});
+    if(what==="quick-start:progress")return as(far++<3?{reading:true,done:far,total:4,store:"gog"}:{reading:false});
+    if(what==="quick-start:offer")return as({wishlists:{steam:{known:true,name:"Me"},gog:{known:true,name:"Me"}},seconds:{saves:10,reviews:60,sizes:0,details:300,dlc:0},...o.offer});
+    if(what==="library")return as({...JSON.parse(JSON.stringify(lib)),quickStart:true,settings:{},missing:["battlenet"],...o.library});
+    if(what==="quick-start:done"){sent.push("done");return as({})}
+    if(what==="wishlist:bringing")return as({done:1,total:2});
+    if(what==="wishlist:bring"){sent.push(body.store);await new Promise(r=>setTimeout(r,30));return as(said[body.store]||{...wish,new:["a","b"],already:0,leftOut:0,gone:0,full:0})}
+    if(what==="settings"){sent.push(`${body.name}=${body.value}`);return as({settings:{...lib.settings,[body.name]:body.value}})}
+    if(what==="giveaways:list"||what==="giveaways:daily"){if("on" in body)sent.push("give="+body.on);return as({...give,daily:body.on??true,due:false})}
+    if(what==="wishlist:list"||what==="wishlist:daily"){if("on" in body)sent.push("wish="+body.on);return as({...wish,daily:body.on??false,due:false})}
+    if(what==="dlc-daily"||what==="dlc-daily:turn"){if("on" in body)sent.push("dlc="+body.on);return as({on:body.on??false,due:false})}
+    if(what==="online"){
+      if(body.start){sent.push(body.start);ticks=0}
+      const steps=["saves","reviews","details"],at=o.stuck?1:Math.min(3,ticks++);
+      return as({now:steps[at]||"",message:"Getting "+steps[at],done:1,total:2,finished:at,waiting:[],results:Object.fromEntries(steps.slice(0,at).map(k=>[k,{ok:k!==o.bad,text:k+" said this."}]))});
+    }
+    return real(url,q);
+  };
+  const d=$("quick"),text=()=>d.innerText.replace(/\s+/g," "),go=quickStart(20);
+  const until=async words=>{await patient(()=>text().includes(words));if(!text().includes(words))throw Error(`"${words}" didn't come: ${text()}`)};
+  const yes=()=>d.querySelector("[data-yes]").click(),online1=async()=>{await until("by itself?");yes()},store1=async()=>{await until("Which store do you prefer?");yes();await online1()};
+  try{await run({d,text,until,sent,yes,no:()=>d.querySelector("[data-no]").click(),store1,online1,go})}
+  finally{if(d.open)d.close();await go;await patient(()=>!followingOnline);window.fetch=real;[online,wish,give,dlcDay,lib.settings]=was;drawGive();drawWish();$("onlineBusy").textContent=""}
+};
+test("The quick start reads the stores, then does what's asked",()=>quickly({},async({d,text,until,sent,yes,store1,go})=>{
+  await until("Reading your GOG games");same([d.querySelector("progress").value>0,!!d.querySelector("button")],[true,false],"Reading");
+  await until("Which store do you prefer?");same(["Steam: 2 games","GOG: 1 game","Epic: 0 games","Not found: Battle.net"].filter(t=>!text().includes(t)),[],"What was found");same(sent,[],"Nothing was sent yet");
+  await store1();await until("Bring in your Steam and GOG wishlists?");same([text().includes("your Steam account number to Steam"),sent.splice(0)],[true,["preferredStore=steam"]],"Preferred");
+  yes();await until("Reading your Steam wishlist");await until("Get more details about your games online?");
+  same(["Steam: added 2 games.","GOG: added 2 games.","GitHub:","Steam: player reviews","GOG: install sizes","about 6 minutes"].filter(t=>!text().includes(t)),[],"The second question");
+  yes();await until("Getting reviews");same([d.querySelector("progress").value>0,text().includes("left")],[true,true],"How far");
+  await until("All set");yes();await go;
+  same([sent.slice(0,4),d.open,lib.quickStart],[["steam","gog","done",["saves","reviews","details"]],false,false],"Done");
+}));
+test("The quick start sends nothing after Not now",()=>quickly({},async({until,sent,no,store1,go})=>{
+  await store1();await until("wishlists?");no();await until("details about your games online?");no();await go;same([...new Set(sent)],["preferredStore=steam","done"],"Sent");
+}));
+test("Esc in the quick start means Not now, and doesn't work while the stores are read",()=>quickly({},async({d,until,sent,go})=>{
+  const esc=()=>d.dispatchEvent(new Event("cancel",{cancelable:true}));
+  await until("Reading");same([esc(),d.open],[false,true],"Reading");
+  await until("Which store do you prefer?");d.querySelector("[value=gog]").click();esc();await until("by itself?");d.querySelector("[data-auto=give]").click();esc();
+  await until("wishlists?");esc();await until("details about your games online?");esc();await go;same([[...new Set(sent)],d.open],[["preferredStore=gog","give=false","done"],false],"What was marked is kept");
+}));
+test("The quick start asks nothing once it's closed",()=>quickly({},async({d,until,sent,go})=>{
+  await until("Reading");d.close();await go;same([[...new Set(sent)],d.open],[["done"],false],"Closed while reading");
+}));
+test("The quick start says what went wrong and goes on",()=>quickly({bad:"reviews",said:{steam:{error:"Steam gave no wishlist."}}},async({text,until,yes,store1,go})=>{
+  await store1();await until("wishlists?");yes();await until("details about your games online?");same([text().includes("Steam: Steam gave no wishlist."),text().includes("GOG: added 2 games.")],[true,true],"Wishlists");
+  yes();await until("Some details couldn't be fetched");same([text().includes("reviews said this."),text().includes("saves said this.")],[true,false],"Details");yes();await go;
+}));
+test("The quick start leaves the details to go on in the background",()=>quickly({stuck:true},async({d,until,no,yes,store1,go})=>{
+  await store1();await until("wishlists?");no();await until("details about your games online?");yes();await until("Getting reviews");yes();await go;
+  same([d.open,!!online.now],[false,true],"Closed, still busy");
+  const fetching=window.fetch;window.fetch=async(url,q)=>url==="/api/online"?new Response(JSON.stringify({...online,now:"",finished:9})):fetching(url,q);
+}));
+test("The quick start asks only what fits",async()=>{
+  await quickly({offer:{wishlists:{steam:{known:false,name:""},gog:{known:true,name:"Me"}}}},async({text,until,no,store1,go})=>{await store1();await until("Bring in your GOG wishlist?");same(text().includes("account number"),false,"Only GOG");no();await until("details about your games online?");no();await go});
+  await quickly({library:{games:[],missing:Object.keys(SHOPS)}},async({d,until,yes,sent,online1,go})=>{await until("No launcher was found");same(!!d.querySelector("[data-auto=dlc]"),false,"No DLC without Steam or GOG");await online1();await until("All set");yes();await go;same([...new Set(sent)],["done"],"No launchers, no questions")});
+});
+test("The only store found is preferred without a question",()=>quickly({library:{missing:["steam","epic","battlenet"]}},async({text,until,sent,go,d})=>{
+  await until("by itself?");same([sent,preferred(),text().includes("Which store")],[["preferredStore=gog"],"gog",false],"GOG");d.close();await go;
+}));
+test("Every switch for what's done online by itself is kept",()=>quickly({},async({d,until,sent,yes,go})=>{
+  await until("Which store do you prefer?");yes();await until("by itself?");
+  const boxes=[...d.querySelectorAll("[data-auto]")];same(boxes.map(b=>[b.dataset.auto,b.checked]),[["give",true],["saveList",true],["updates",true],["wish",false],["dlc",false]],"At first");
+  for(const b of boxes)b.click();yes();await until("wishlists?");
+  same(sent,["preferredStore=steam","give=false","saveList=asked","updates=asked","wish=true","dlc=true"],"Sent");d.close();await go;
+}));
+test("The store with the most games is marked, unless one was chosen before",async()=>{
+  const two=[..."ab"].map(n=>({...lib.games[0],id:"gog:"+n,store:"gog",gone:false})),marked=d=>d.querySelector("[name=qsprefer]:checked").value;
+  await quickly({library:{games:two}},async({d,until,go})=>{await until("Which store");same(marked(d),"gog","Most");d.close();await go});
+  await quickly({library:{games:two,settings:{preferredStore:"epic"}}},async({d,until,go})=>{await until("Which store");same(marked(d),"epic","Chosen");d.close();await go});
 });
 
 (async()=>{

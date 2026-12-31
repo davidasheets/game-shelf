@@ -31,6 +31,9 @@ HIDDEN = {
     "gog": "GOG didn't show your wishlist. On gog.com, open your account's Privacy settings and let everyone see your wishlist. You can set it back afterwards."}
 
 
+far = {"done": 0, "total": 0}  # how far reading a wishlist is, in requests
+
+
 class WishlistError(Exception):
     """What went wrong, in words for the user."""
 
@@ -64,6 +67,7 @@ def steam(account):
     if not items:
         raise WishlistError(HIDDEN["steam"])
     numbers, found = list(items)[:MOST], []
+    far.update(done=1, total=1 + -(-len(numbers) // AT_ONCE))
     for at in range(0, len(numbers), AT_ONCE):
         wanted = {"ids": [{"appid": int(n)} for n in numbers[at:at + AT_ONCE]], "context": {"language": "english", "country_code": "US"},
                   "data_request": {"include_assets": True}}
@@ -74,6 +78,7 @@ def steam(account):
                 small = str(art.get("asset_url_format") or "").replace("${FILENAME}", str(art.get("small_capsule") or ""))
                 found.append({"number": number, "title": title.strip()[:200], "thumb": picture(PICTURES + small) if art.get("small_capsule") else "",
                               "added": int(items[number].get("date_added") or 0)})
+        far["done"] += 1
     return found, set(items)
 
 
@@ -86,6 +91,7 @@ def gog(name):
     while page <= pages and len(found) < MOST:
         answer = ask(GOG.format(account[1], page), "gog")
         pages = min(int(answer.get("totalPages") or 1), 40)
+        far.update(done=page + 1, total=pages + 2)  # with the user's page before, and the prices after
         for p in answer.get("products") or []:
             number, title, art = str(p.get("id")), p.get("title"), p.get("image")
             if number.isdigit() and isinstance(title, str) and title.strip():
@@ -110,12 +116,15 @@ def accounts():
 def handle(body):
     if body.get("action") == "stores":
         return {"accounts": {store: {"known": bool(who), "name": name} for store, (who, name) in accounts().items()}}
+    if body.get("action") == "bringing":
+        return dict(far)
     store = body.get("store")
     if store not in READ:
         raise WishlistError("That store's wishlist can't be read.")
     who = accounts()[store][0]
     if not who:
         raise WishlistError(f"No {stores.LABELS[store]} account was found on this PC. Open it and sign in, then try again.")
+    far.update(done=0, total=0)
     try:
         found, listed = READ[store](who)
     except (ValueError, LookupError, TypeError, AttributeError) as e:

@@ -222,6 +222,7 @@ def check_window(exe, home):
         check("the window shows the page", wait(40, lambda: drawing(home)))
         check("the window's stored files have a limit", drawing(home, "--disk-cache-size=314572800"))
         check("the page keeps what it shows for next time", wait(20, lambda: os.path.exists(os.path.join(home, "last-view.json"))))
+        check("a first start offers the quick start", '"quickStart": true' in start(home, "store-settings.json", 5000))
         time.sleep(3)
         check("it's still running", process.poll() is None)
         user32.PostMessageW(windows(process)["Game-Shelf"], 0x0010, 0, 0)  # the same as pressing its X
@@ -233,9 +234,9 @@ def check_window(exe, home):
             process.wait()
 
 
-def start(folder, name):
+def start(folder, name, most=100):
     with open(os.path.join(folder, name), encoding="utf-8") as f:
-        return f.read(100)
+        return f.read(most)
 
 
 def exe_version(exe):
