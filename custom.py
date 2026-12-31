@@ -109,9 +109,15 @@ def programs(folder):
     """Programs in the folder, the one most likely to be the game first."""
     name = key(os.path.basename(folder))
 
+    def size(path):
+        try:
+            return os.path.getsize(path)
+        except OSError:  # gone meanwhile
+            return 0
+
     def rank(c):
         stem = key(os.path.splitext(os.path.basename(c["path"]))[0])
-        return (not (len(stem) > 2 and name and (stem in name or name in stem)), c["name"].count(os.sep), -os.path.getsize(c["path"]))
+        return (not (len(stem) > 2 and name and (stem in name or name in stem)), c["name"].count(os.sep), -size(c["path"]))
 
     skip = re.compile(r"elevate|helper|setup|install|updat|report|server|editor|config", re.I)
     found = [c for c in loaders.choices(folder) if c["path"].lower().endswith(system.PROGRAMS[0])] or loaders.choices(folder)
@@ -187,6 +193,8 @@ def inspect(path):
     if re.search(r"epic games|unity tech|github|electron", company, re.I):  # the maker of the engine, not of the game
         company = ""
     title = store_numbers(folder, program).get("title") or readable(product)
+    if not os.path.exists(path) or program and not os.path.isfile(program):
+        raise CustomError("The program or its folder went away while Game-Shelf was looking at it. Check that it's still there, then try again.")
     return {"program": program, "folder": folder, "choices": choices[:20], "title": title, "developer": company}
 
 

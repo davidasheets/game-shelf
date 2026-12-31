@@ -1,4 +1,4 @@
-"""Everything keeps working when some or all of the stores aren't on this PC."""
+"""Everything keeps working when some or all of the stores aren't on this PC, and when a store or a game's folder goes while it's used."""
 import builtins
 import functools
 import http.client
@@ -13,7 +13,11 @@ import traceback
 from unittest import mock
 
 import app
+import custom
 import datafiles
+import findgames
+import loaders
+import saves
 import stores
 import system
 
@@ -226,3 +230,119 @@ class Missing(AppCase):
                     self.assertIn(name + " couldn't be found", found["error"])
             self.assertEqual(self.ask("POST", "/api/store", {"store": store, "action": "open"})[0], 400)
         self.assertEqual(app.removing, {})
+
+    # ---- a game's own folder
+    def each_moment(self, do, check, most=60):
+        """Do it with a game's folder that goes before Game-Shelf looks into the first folder in it, then before the second, and so on."""
+        top = os.path.join(self.folder, "Moon")
+        real, times = os.scandir, 0
+        for at in range(most):
+            shutil.rmtree(top, ignore_errors=True)
+            for place in ((), ("bin",), ("data",), ("data", "saves")):
+                for name in ("moon.exe", "one.sav"):
+                    self.write("Moon", *place, name, text="x" * 100)
+            left = [at]
+
+            def look(path="."):
+                if os.path.normcase(str(path)).startswith(os.path.normcase(top)):
+                    left[0] -= 1
+                    if left[0] == -1:
+                        with mock.patch.object(os, "scandir", real):
+                            shutil.rmtree(top, ignore_errors=True)
+                return real(path)
+            with self.subTest(at=at), mock.patch.object(os, "scandir", look):
+                found = do(top)
+            went = left[0] < 0
+            with self.subTest(at=at, went=went):
+                check(found, went)
+            if not went:
+                self.assertGreater(times, 0)
+                return
+            times += 1
+        self.fail("It never came to an end")
+
+    def test_a_folder_that_goes_while_it_is_measured_keeps_its_last_size(self):
+        self.addCleanup(app.wait_for_sizes)
+
+        def measure(top):
+            app.games["gog:1"] = stores.make_game("gog", "1", "Moon", installed=True, path=top)
+            app.sizes.clear()
+            app.measured.clear()
+            app.sizes[top] = 5000
+            app.start_sizing()
+            app.wait_for_sizes()
+            return app.sizes[top]
+        self.each_moment(measure, lambda size, went: self.assertEqual(size, 5000 if went else 800))
+
+    def test_a_folder_that_goes_while_it_is_searched(self):
+        self.replace(system, "about_program", lambda path: ("", ""))
+
+        def programs(found, went):
+            self.assertTrue(len(found) <= 4 if went else len(found) == 4)
+        self.each_moment(loaders.choices, programs)
+        self.each_moment(lambda top: findgames.scan(self.folder, [])["games"], lambda found, went: self.assertLessEqual(len(found), 1) if went else self.assertEqual(len(found), 1))
+        self.each_moment(lambda top: saves.folder_of(os.path.join(top, "**", "*.sav")), lambda found, went: went or self.assertTrue(found))
+
+    def test_a_folder_that_goes_while_a_game_is_added_from_it_is_explained(self):
+        self.replace(system, "about_program", lambda path: ("", ""))
+
+        def inspect(top):
+            try:
+                return custom.inspect(top)["title"]
+            except custom.CustomError as e:
+                return str(e)
+        self.each_moment(inspect, lambda said, went: self.assertIn("went away while" if went else "Moon", said))
+        program, size = self.write("Moon", "moon.exe"), os.path.getsize
+
+        def gone(path):  # the program alone, after it was found
+            if os.path.exists(path):
+                os.remove(path)
+            return size(path)
+        with mock.patch.object(os.path, "getsize", gone), self.assertRaisesRegex(custom.CustomError, "went away while"):
+            custom.inspect(os.path.dirname(program))
+
+    def test_a_folder_that_is_gone_when_it_is_opened_or_played(self):
+        self.serve()
+        opened = []
+        for module, name in ((system, "open_folder"), (system, "start_gog"), (system, "open_address"), (system, "start_program")):
+            self.replace(module, name, lambda *args: opened.append(args) or True)
+        for store in (*STORES, "custom"):
+            top = os.path.dirname(self.write("Moon", "moon.exe"))
+            app.games[store + ":m"] = stores.make_game(store, "m", "Moon", installed=True, path=top)
+            shutil.rmtree(top)
+            for action in ("play", "folder"):
+                with self.subTest(store=store, action=action):
+                    status, found = self.ask("POST", "/api/launch", {"id": store + ":m", "action": action})
+                    self.assertEqual((status, "folder is no longer there" in found["error"], opened), (400, True, []))
+            status, found = self.ask("POST", "/api/launch", {"id": store + ":m", "action": "saves", "path": top})
+            self.assertEqual((status, "no longer there" in found["error"], opened), (400, True, []))
+
+    def test_progress_when_the_folder_goes(self):
+        self.replace(app, "removing", {})
+        self.replace(app, "arriving", {})
+        self.replace(app, "moves", {})
+        self.replace(stores, "install_size", lambda game: 1600)
+
+        def uninstalling(top):
+            game = stores.make_game("steam", "7", "Moon", installed=True, path=top)
+            app.removing[game["id"]] = 1600
+            with mock.patch.object(stores, "uninstalled", lambda game: False):  # the store hasn't noted it yet
+                part = app.removal([game])["progress"][game["id"]]
+            return part, app.removal([game])["ids"] if not os.path.isdir(top) else None
+        self.each_moment(uninstalling, lambda found, went: self.assertTrue(.5 <= found[0] <= 1 and found[1] == ["steam:7"] if went else found == (.5, None), found))
+
+        def installing(top):
+            app.arriving.clear()
+            game = stores.make_game("steam", "7", "Moon")
+            with mock.patch.object(stores, "install_state", lambda game: {"path": top}):
+                return app.installs([game])
+        self.each_moment(installing, lambda found, went: self.assertTrue(found["ids"] == [] and (0 <= found["progress"]["steam:7"][0] <= 800 if went else found["progress"]["steam:7"] == [800, 1600]), found))
+        with mock.patch.object(stores, "install_state", lambda game: None):  # cancelled in the store
+            self.assertEqual(app.installs([stores.make_game("steam", "7", "Moon")]), {"ids": [], "progress": {}})
+
+    def test_an_uninstall_that_another_window_saw_end(self):
+        game = stores.make_game("steam", "7", "Moon", installed=True, path=self.folder)
+        self.replace(app, "removing", {"steam:7": 100})
+        self.replace(stores, "uninstalled", lambda game: False)
+        self.replace(app, "folder_size", lambda path: app.removing.clear() or 50)
+        self.assertEqual(app.removal([game])["progress"], {"steam:7": .5})

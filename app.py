@@ -494,8 +494,9 @@ def removal(asked):
     done = [g["id"] for g in asked if not g["installed"] or stores.uninstalled(g)]
     for i in done:
         removing.pop(i, None)
-    return {"ids": done, "progress": {g["id"]: max(0, 1 - folder_size(g["path"]) / removing[g["id"]])
-                                      for g in asked if removing.get(g["id"])}}
+    before = dict(removing)  # another window's question may end one of these while we add up
+    return {"ids": done, "progress": {g["id"]: max(0, 1 - folder_size(g["path"]) / before[g["id"]])
+                                      for g in asked if before.get(g["id"])}}
 
 
 def installs(asked):
@@ -579,7 +580,9 @@ def start_sizing():
         try:
             for path in todo:
                 if os.path.isdir(path):  # on a drive that's away now, the size known last still holds
-                    found[path] = folder_size(path)
+                    size = folder_size(path)
+                    if os.path.isdir(path):  # else it went meanwhile, and that's only a part of it
+                        found[path] = size
         finally:
             with lock:
                 changed = any(sizes.get(path) != size for path, size in found.items())
