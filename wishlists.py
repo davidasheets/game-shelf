@@ -130,7 +130,7 @@ def handle(body):
     except (ValueError, LookupError, TypeError, AttributeError) as e:
         logs.problem()
         raise WishlistError(f"{stores.LABELS[store]}'s answer wasn't understood. It may have changed.") from e
-    brought = deals.bring_in(store, found, listed)
+    brought = deals.bring_in(store, found, listed, body.get("again") is True)
     if store == "gog":
         deals.gog_pages()
         deals.gog_prices()

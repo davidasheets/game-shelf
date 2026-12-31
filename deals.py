@@ -437,8 +437,8 @@ def fill_steam():
             save()
 
 
-def bring_in(store, found, listed):
-    """Add what's on a store's wishlist. listed: every number on it, also of games that couldn't be named.
+def bring_in(store, found, listed, again=False):
+    """Add what's on a store's wishlist. listed: every number on it, also of games that couldn't be named. again: also what was taken off here.
 
     Games that were taken off it there go here too, unless they were added here or have a price to wait for.
     """
@@ -447,7 +447,7 @@ def bring_in(store, found, listed):
         dropped = {d for d in settings["dropped"] if d.partition(":")[0] != store or d.partition(":")[2] in listed}
         for g in found:
             name = f"{store}:{g['number']}"
-            if name in dropped:
+            if name in dropped and not again:
                 left_out += 1
                 continue
             other = {**blank(), "id": name, "title": g["title"], "thumb": g["thumb"], "added": g["added"] or int(time.time()), "from": [store],
@@ -457,11 +457,13 @@ def bring_in(store, found, listed):
             if w:
                 already += 1
                 join(w, other)
+                dropped.discard(name)
             elif len(wishes) >= MOST_BROUGHT:
                 full += 1
             else:
                 wishes.append(other)
                 new.append(name)
+                dropped.discard(name)
         gone = []
         for w in wishes:
             if store in w["from"] and w[store] not in listed:

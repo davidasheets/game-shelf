@@ -106,8 +106,8 @@ class Wishlists(Case):
             return [r for r in self.shark if r["steamAppID"] in query["steamAppID"].split(",")]
         return [r for r in self.shark if r["steamAppID"] == query.get("steamAppID") or r["external"] == query.get("title")]
 
-    def bring(self, store):
-        found = wishlists.handle({"action": "bring", "store": store})
+    def bring(self, store, **more):
+        found = wishlists.handle({"action": "bring", "store": store, **more})
         return {k: found[k] for k in ("new", "already", "leftOut", "gone", "full")}
 
     def here(self):
@@ -169,6 +169,23 @@ class Wishlists(Case):
         self.steam.pop(70)
         self.bring("steam")
         self.assertEqual(deals.settings["dropped"], [])  # it may come back once it's wished for again
+
+    def test_what_was_removed_here_comes_back_only_when_asked(self):
+        self.bring("steam")
+        self.bring("gog")
+        deals.handle({"action": "remove", "id": "steam:620"})  # on both lists
+        self.assertEqual(deals.settings["dropped"], ["gog:6", "steam:620"])
+        self.assertEqual((self.bring("steam", again=False)["leftOut"], self.bring("steam", again="yes")["leftOut"]), (1, 1))
+        found = self.bring("steam", again=True)
+        self.assertEqual((found["new"], found["leftOut"], deals.settings["dropped"]), (["steam:620"], 0, ["gog:6"]))
+        self.assertEqual(self.bring("gog")["leftOut"], 1)
+        self.assertEqual(self.bring("gog", again=True)["already"], 2)
+        self.assertEqual((self.here()["steam:620"], deals.settings["dropped"]), (("Portal 2", ["gog", "steam"]), []))
+        self.assertEqual(self.bring("steam")["leftOut"], 0)  # and it stays
+        deals.handle({"action": "remove", "id": "steam:70"})
+        with mock.patch.object(deals, "MOST_BROUGHT", 2):
+            self.assertEqual(self.bring("steam", again=True)["full"], 1)
+        self.assertEqual(deals.settings["dropped"], ["steam:70"])  # it didn't come back, so that's still known
 
     def test_a_list_that_is_hidden_changes_nothing(self):
         self.bring("steam")

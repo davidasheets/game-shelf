@@ -280,7 +280,7 @@ test("Store wishlists are brought in, with a warning about games already owned",
   const w=(id,title,steam,from)=>({id,ids:[],title,steam,thumb:"",want:null,told:false,added:1,checked:0,usual:null,low:null,deals:[],from});
   const games=[w("steam:9","Another","9",["steam"]),w("gog:8","Full","",["gog","steam"]),w("steam:4","Lent","4",["steam"])];
   askWish=async body=>{
-    sent.push(body.action+(body.store||""));
+    sent.push(body.action+(body.store||"")+(body.again?" again":""));
     if(body.action==="stores")return {accounts:{steam:{known:true,name:"<Me>"},gog:{known:true,name:""}}};
     if(body.store==="gog")throw Error("GOG didn't show your wishlist.");
     return {games,daily:false,due:false,new:["a","b","c"],already:0,leftOut:1,gone:0,full:0};
@@ -290,8 +290,11 @@ test("Store wishlists are brought in, with a warning about games already owned",
     $("wbring").click();await patient(()=>$("winto").open);const d=$("winto"),said=s=>d.querySelector(`[data-said="${s}"]`).textContent;
     same(d.textContent.includes("Account: <Me>"),true,"Whose");
     d.querySelector("[data-go]").click();await patient(()=>!d.querySelector("[data-go]").disabled);
-    same([sent,said("steam"),said("gog")],[["stores","bringsteam","bringgog"],"Added 3 games. 1 left out, because you took them off here.","GOG didn't show your wishlist."],"Said");
-    same(d.querySelector("[data-own]").textContent,"You already own one of them: Full (owned on Steam, on your GOG and Steam wishlists).","A shared game isn't owned");d.close();
+    same([sent,said("steam"),said("gog")],[["stores","bringsteam","bringgog"],"Added 3 games. 1 left out, removed here earlier. Tick the box below to bring in removed games too.","GOG didn't show your wishlist."],"Said");
+    same(d.querySelector("[data-own]").textContent,"You already own one of them: Full (owned on Steam, on your GOG and Steam wishlists).","A shared game isn't owned");
+    const box=d.querySelector("[data-again]");same(box.checked,false,"Removed games stay away at first");
+    sent.length=0;box.click();d.querySelector("[data-go]").click();await patient(()=>!d.querySelector("[data-go]").disabled);same(sent,["bringsteam again","bringgog again"],"With them");d.close();
+    $("wbring").click();await patient(()=>$("winto").open);same(d.querySelector("[data-again]").checked,false,"Off again the next time");d.close();
     same($("wnote").textContent,"You already own a game on your wishlist: Full (owned on Steam, on your GOG and Steam wishlists).×","On the page");
     same(seen(),["Another","Full","Lent"],"By title");
     same($("wlist").querySelectorAll(".wgame")[1].textContent.includes("On your GOG and Steam wishlists"),true,"Where it's from");
@@ -333,6 +336,7 @@ test("Buttons for a store say whether they open the game's page or search",()=>{
     same(buttons({from:["gog"],page,gogAt:5,deals:[deal("GOG",search)]})[1],["Open on GOG",page],"Its page became known after its price");
     same(buttons({from:["gog"],page,checked:5,deals:[deal("GOG",shark)]})[1],["Open on GOG",shark],"CheapShark's link goes to the page");
     same($("wlist").querySelectorAll(".wacts a")[1].getAttribute("aria-label"),"Open Air on GOG","Read aloud");
+    const off=$("wlist").querySelector(".wacts [data-wdrop]");same([off.textContent,off.getAttribute("aria-label"),off.previousElementSibling.tagName,!!off.closest(".wwant")],["Remove","Remove Air from your wishlist","BUTTON",false],"Taking it off is with the game's buttons");
     wopen="g1";buttons({from:["gog"],gogAt:5,deals:[deal("GOG",search),deal("Steam",shark)]});
     same([...$("wlist").querySelectorAll(".wbox a")].map(a=>a.textContent),["Search on GOG","Open deal"],"In the list of stores");wopen="";
     lib.settings={preferredStore:"gog"};same(buttons({from:["steam"],steam:"7",page}),[["Open on GOG",page],["Open on Steam",app]],"Another preferred store");
