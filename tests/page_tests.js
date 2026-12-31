@@ -1521,6 +1521,33 @@ test("A custom game is added, edited and removed",()=>answering("custom",body=>b
   $("detail").querySelector('[data-act="unlist"]').click();await patient(()=>$("ask").open);$("ask").querySelector("[value=ok]").click();await patient(()=>!mine("Yours"));
   same((await api("library")).games.some(x=>x.store==="custom"),false,"Removed");
 }));
+test("Games found in a folder are chosen and added one by one",()=>{
+  const inspected=[],row=(title,...programs)=>({title,folder:"D:\\Invented\\"+title,programs:programs.map(p=>`D:\\Invented\\${title}\\${p}`),loose:false});
+  const games=[row("<i>One</i>","one.exe","tool.exe"),row("Two","two.exe"),row("Three","three.exe"),{title:"Four",folder:"D:\\Invented",programs:["D:\\Invented\\four.exe"],loose:true}];
+  const saved=[];
+  return answering("custom",body=>{
+    if(body.action==="scan")return body.folder?{folder:"D:\\Invented",games,known:1,all:true}:{error:"Choose the folder that your games are in."};
+    if(body.action==="inspect"){inspected.push(body.path);return {program:body.path,folder:"D:\\Wrong",choices:[body.path],title:"Wrong",developer:"Maker"}}
+    if(body.action==="covers")return {covers:[],facts:{},failed:[]};
+    if(body.action==="save"){saved.push([body.title,body.program,body.folder,body.autoSize,body.developer]);return {...lib,id:"custom:none"}}
+  },async()=>{
+    const d=$("finder"),own=$("own");$("findOwn").click();const f=d.querySelector("form"),add=d.querySelector("[data-add]"),ticks=()=>[...d.querySelectorAll(".found input")];
+    f.folder.value="";f.requestSubmit();await patient(()=>d.querySelector(".wrong").textContent);same([d.querySelector(".wrong").textContent,add.hidden],["Choose the folder that your games are in.",true],"No folder");
+    f.folder.value="d:/invented";f.requestSubmit();await patient(()=>ticks().length);
+    same([ticks().some(t=>t.checked),add.disabled,[...d.querySelectorAll(".found label")].map(l=>l.textContent),d.querySelectorAll("select").length,f.folder.value],[false,true,["<i>One</i>","Two","Three","Four"],1,"D:\\Invented"],"Nothing is chosen yet");
+    same(d.querySelector("[data-says]").textContent,"Found 4 games. Select the ones to add. 1 game that Game-Shelf already has was left out.","What was found");
+    d.querySelector("[data-all]").click();same([ticks().every(t=>t.checked),add.textContent],[true,"Add 4 games"],"All");
+    pickIn(d.querySelector("select"),"D:\\Invented\\<i>One</i>\\tool.exe");add.click();
+    const step=async n=>{await patient(()=>own.open&&own.querySelector("h2").textContent===`Add a custom game (${n} of 4)`&&own.querySelector("form").developer.value);return own.querySelector("form")};
+    let g=await step(1);same([d.open,g.title.value,g.program.value,g.folder.value,g.autoSize.checked],[false,"<i>One</i>","D:\\Invented\\<i>One</i>\\tool.exe","D:\\Invented\\<i>One</i>",true],"The first is filled in");
+    g.requestSubmit();g=await step(2);g.querySelector("[data-skip]").click();
+    g=await step(3);g.title.value="Third";g.requestSubmit();
+    g=await step(4);same([g.autoSize.checked,!!g.querySelector("[data-skip]"),g.querySelector("[data-cancel]").textContent],[false,false,"Cancel"],"The last, which shares its folder");
+    own.close();await patient(()=>$("toast").textContent.includes("Added"));
+    same([saved.map(s=>s[0]),saved[0],$("toast").textContent,$("detail").open],[["<i>One</i>","Third"],["<i>One</i>","D:\\Invented\\<i>One</i>\\tool.exe","D:\\Invented\\<i>One</i>",true,"Maker"],"Added 2 games to Game-Shelf.",false],"What was added");
+    same(inspected.length,4,"Each was looked at");
+  });
+});
 test("What was typed for a custom game stays when it can't be saved",()=>answering("custom",body=>body.action==="save"?{error:"custom-games.json couldn't be saved."}:{covers:[],facts:{},failed:[]},async()=>{
   const d=$("own");editOwn();const f=d.querySelector("form");f.title.value="Mine";f.requestSubmit();await patient(()=>d.querySelector(".wrong").textContent);
   same([d.open,f.title.value,d.querySelector(".wrong").textContent,f.querySelector(".main").disabled],[true,"Mine","custom-games.json couldn't be saved.",false],"Still there");d.close();

@@ -410,7 +410,7 @@ FILTERS = {"program": "Programs\0*.exe;*.bat;*.cmd;*.lnk\0All files\0*.*\0\0", "
 
 
 def browse(what, start):
-    """Let the user pick a "program", "picture" or "folder". Returns its path, or "" if they cancelled.
+    """Let the user pick a "program", "picture" or "folder", or the folder their "games" are in. Returns its path, or "" if they cancelled.
 
     start is the folder to begin in. For a "table", which is saved instead of opened, it's the suggested name.
     """
@@ -425,13 +425,13 @@ def browse(what, start):
     owner = user32.CreateWindowExW(0x8 | 0x80, "STATIC", "Game-Shelf", 0x80000000, 300, 200, 0, 0, None, None, None, None)
     try:
         user32.SetForegroundWindow(owner)
-        if what == "folder":
+        if what in ("folder", "games"):
             shell32 = ctypes.WinDLL("shell32")
             shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
             shell32.SHBrowseForFolderW.argtypes = [ctypes.POINTER(BrowseInfo)]
             shell32.SHGetPathFromIDListW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR]
             ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
-            info = BrowseInfo(owner=owner, title="Choose the game's folder", flags=0x1 | 0x10 | 0x40 | 0x200)
+            info = BrowseInfo(owner=owner, title="Choose the folder that your games are in" if what == "games" else "Choose the game's folder", flags=0x1 | 0x10 | 0x40 | 0x200)
             item = shell32.SHBrowseForFolderW(ctypes.byref(info))
             if not item:
                 return ""

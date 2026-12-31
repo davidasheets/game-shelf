@@ -233,8 +233,10 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:12px 0}
 dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 .field{display:block;margin-top:12px;color:var(--dim)}.field select,.field input{display:block;width:100%;margin-top:4px;color:var(--text)}.wrong{color:var(--bad,#e88);margin:8px 0 0}.wrong:empty{display:none}
 .field textarea{display:block;width:100%;margin-top:4px;min-height:74px;resize:vertical;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
-#own .with{display:flex;gap:8px;align-items:end}#own .with .field{flex:1;min-width:0}#own .two2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 14px}
+.with{display:flex;gap:8px;align-items:end}.with .field{flex:1;min-width:0}#own .two2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 14px}
 #own h3{margin:20px 0 0;font-size:14px}#own p{margin:6px 0 0}#own .tick{display:block;margin-top:12px}
+#finder .found{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:10px 0;border-top:1px solid var(--line)}#finder .found>*{grid-column:2;min-width:0}#finder .found>input{grid-column:1;grid-row:1;margin:4px 0 0}#finder .found label{font-weight:600;cursor:pointer;overflow-wrap:anywhere}#finder .found small{color:var(--dim);overflow-wrap:anywhere}#finder .found select{max-width:100%;justify-self:start}
+#finder .btn:disabled{opacity:.5;cursor:default}#finder .list{margin-top:12px}#finder .last{position:sticky;bottom:-20px;background:var(--panel);margin:0 0 -20px;padding:12px 0 20px}
 #covers{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}#covers button{width:92px;padding:0;border:0;background:none;text-align:left;font-size:12px;color:var(--dim);cursor:pointer}
 #covers .pic{display:flex;align-items:center;justify-content:center;text-align:center;width:92px;height:123px;border-radius:6px;overflow:hidden;background:var(--line);padding:0;margin-bottom:4px;outline:1px solid var(--line)}#covers img{width:100%;height:100%;object-fit:cover}
 #covers [aria-pressed=true] .pic{outline:3px solid var(--accent)}#covers [aria-pressed=true]{color:var(--text)}#covers small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -263,7 +265,8 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <button class="row" id="manage">Manage categories</button>
   <button class="row" id="manageFilters" title="Choose which filters, sorts, groups and columns the menus offer">Manage filters</button>
   <button class="row" id="accounts">Stores and accounts</button>
-  <button class="row" id="addOwn" title="Add a game that isn't from any of your stores">Add a custom game</button><hr>
+  <button class="row" id="addOwn" title="Add a game that isn't from any of your stores">Add a custom game</button>
+  <button class="row" id="findOwn" title="Look in a folder for games that aren't from any of your stores, and choose which to add">Find custom games in a folder</button><hr>
   <button class="row" id="online" title="Look up what the launchers don't keep on this PC. Shows what each look-up sends and could fill in.">Get online information</button><hr>
   <button class="row" id="settings">Settings</button>
   <button class="row" id="dataFolder" title="Your categories, favorites, statuses, scores, hidden games, views, loaders and custom games. Copy this folder to back them up.">Open data folder</button>
@@ -341,6 +344,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 <dialog id="shops" aria-labelledby="stitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="loader" aria-labelledby="ltitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="own" aria-labelledby="otitle" style="width:min(640px,94vw)"></dialog>
+<dialog id="finder" aria-labelledby="fititle" style="width:min(680px,94vw)"></dialog>
 <dialog id="quick" aria-labelledby="qstitle" style="width:min(560px,94vw)"></dialog>
 <dialog id="ask" style="width:min(420px,94vw)"></dialog>
 <div id="toast" role="status" hidden></div>
@@ -1559,28 +1563,29 @@ async function setLoader(g){
   return new Promise(done=>d.addEventListener("close",done,{once:true}));
 }
 // ---- games the user adds. Choosing the program or the folder fills in what the files say, but never over something typed.
-function editOwn(g){
+// from: a game that findOwn found, {folder, title, programs, program, loose, at, of}. Resolves with "saved", "skip" or, when it's just closed, "".
+function editOwn(g,from){
   const d=$("own"),c=g?.custom,own=body=>api("custom",body),v=x=>esc(x??"");
   const field=(label,name,value,more="")=>`<label class="field">${label}<input name="${name}" autocomplete="off" spellcheck="false" value="${v(value)}" ${more||'type="text"'}></label>`;
   const date=g?.added?new Date(g.added*1000):null,iso=date?[date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-"):"";
-  d.innerHTML=`<form novalidate><h2 id="otitle">${g?`Edit ${esc(g.title)}`:"Add a custom game"}</h2>
-   ${g?"":"<p>Choose the game's program or its folder, and Game-Shelf fills in what it can. Only the title is needed.</p>"}
+  d.innerHTML=`<form novalidate><h2 id="otitle">${g?`Edit ${esc(g.title)}`:"Add a custom game"}${from?.of>1?` (${from.at} of ${from.of})`:""}</h2>
+   ${g?"":from?`<p>Check what was filled in, and change what isn't right. Only the title is needed.</p>${from.loose?"<p>This program shares its folder with other games, so its size isn't worked out from there.</p>":""}`:"<p>Choose the game's program or its folder, and Game-Shelf fills in what it can. Only the title is needed.</p>"}
    <div class="with">${field("Program that starts it","program",c?.program,'type="text" list="oprogs"')}<button class="btn" type="button" data-pick="program">Browse</button></div><datalist id="oprogs"></datalist>
    <div class="with">${field("Game folder","folder",c?.folder)}<button class="btn" type="button" data-pick="folder">Browse</button></div>
    ${field("Title","title",g?.title,'type="text" maxlength="200"')}
    <h3>Cover</h3><div id="covers"></div><p><button class="btn" type="button" data-find>Look up cover and details</button> <button class="btn" type="button" data-pick="picture">Use my own picture</button></p>
    <p class="meta" data-csay role="status"></p>
-   <h3>Size on disk</h3><label class="tick"><input type="checkbox" name="autoSize"${!c||c.autoSize?" checked":""}> Work it out from the game folder</label>
+   <h3>Size on disk</h3><label class="tick"><input type="checkbox" name="autoSize"${(c?c.autoSize:!from?.loose)?" checked":""}> Work it out from the game folder</label>
    <div data-size>${field("Size in GB","size",c?.size?+(c.size/1e9).toFixed(2):"",'type="number" min="0" step="any"')}</div>
    <h3>Details (all optional)</h3>
    <div class="two2">${field("Developer","developer",g?.developer)}${field("Publisher","publisher",g?.publisher)}${field("Genres, separated by commas","genres",g?.genres.join(", "))}${field("Release year","year",g?.year,'type="number" min="1950" max="2100"')}
    ${field("Hours played","hours",g?.minutes?+(g.minutes/60).toFixed(1):"",'type="number" min="0" step="any"')}${field("Critic score, 1 to 100","critics",g?.critics,'type="number" min="1" max="100"')}${field("Date you got it","added",iso,'type="date"')}${field("Options for the program","args",c?.args)}</div>
    <label class="field">Description<textarea name="summary" maxlength="5000">${v(g?.summary)}</textarea></label>
    <p class="wrong" role="alert"></p>
-   <div class="acts"><button class="btn main">${g?"Save":"Add game"}</button><button class="btn" type="button" data-cancel>Cancel</button></div></form>`;
+   <div class="acts"><button class="btn main">${g?"Save":"Add game"}</button>${from?.at<from?.of?'<button class="btn" type="button" data-skip>Skip this game</button>':""}<button class="btn" type="button" data-cancel>${from?.at<from?.of?"Stop here":"Cancel"}</button></div></form>`;
   const f=d.querySelector("form"),wrong=t=>{d.querySelector(".wrong").textContent=t},say=t=>{d.querySelector("[data-csay]").textContent=t};
   // choice: undefined keeps the cover there is, "" means none, otherwise an address or a path.
-  let choice=c?.cover?undefined:"",picked=!!c?.cover,offers=[],mineAt="",looked="",turn=0;
+  let said="",choice=c?.cover?undefined:"",picked=!!c?.cover,offers=[],mineAt="",looked="",turn=0;
   const filled={};
   const put=x=>{const done=[];for(const k in x)if(x[k]&&(!f[k].value.trim()||f[k].value===filled[k])&&f[k].value!==x[k]){f[k].value=filled[k]=x[k];done.push(k)}return done};
   const showCovers=()=>{
@@ -1603,14 +1608,14 @@ function editOwn(g){
       say((done.length?`Filled in the ${done.map(k=>k==="year"?"release year":k).join(", ").replace(/, ([^,]*)$/," and $1")} from PCGamingWiki. `:"")+(covers.length?covers.some(o=>o.exact)?"":"No exact match, so check these are the right game.":`No cover found for “${title}”. Try a different title, or use your own picture.`)+(failed.length?` Couldn't reach ${failed.join(" or ")}.`:""));
     }catch(e){if(mine===turn)say(e.message)}
   };
-  const fill=async path=>{
+  const fill=async(path,found)=>{
     wrong("");
     let x;
     try{x=await own({action:"inspect",path})}catch(e){return wrong(e.message)}
     if(!f.isConnected)return;
-    $("oprogs").innerHTML=x.choices.map(p=>`<option value="${esc(p)}">`).join("");
-    f.program.value=x.program||f.program.value;f.folder.value=x.folder;
-    put({title:x.title,developer:x.developer});
+    $("oprogs").innerHTML=(found?.programs||x.choices).map(p=>`<option value="${esc(p)}">`).join("");
+    f.program.value=x.program||f.program.value;f.folder.value=found?.folder||x.folder;
+    put({title:found?.title||x.title,developer:x.developer});
     if(!x.program)wrong("There's no program in that folder. Choose the one that starts the game.");
     if(f.title.value.trim()!==looked&&!(c?.cover&&choice===undefined))find();
   };
@@ -1622,6 +1627,7 @@ function editOwn(g){
     const b=e.target.closest("button");
     if(!b)return;
     if("cancel" in b.dataset)return d.close();
+    if("skip" in b.dataset){said="skip";return d.close()}
     if("find" in b.dataset)return find();
     if("cover" in b.dataset){choice=b.dataset.cover==="keep"?undefined:b.dataset.cover;picked=true;return showCovers()}
     const what=b.dataset.pick;
@@ -1643,15 +1649,76 @@ function editOwn(g){
     b.disabled=true;
     try{
       const data=await own(body);
-      take(data);d.close();
+      said="saved";take(data);d.close();
+      if(from?.of>1)return;
       const at=entries.find(x=>x.all.some(o=>o.id===data.id));
       if(at)openGame(at.id);
       toast([g?"Saved ":"Added ",{id:data.id,title:body.title.trim()},g||at?".":". It's hidden by the filters you have on."]);
     }catch(e){wrong(e.message);b.disabled=false}
   };
-  sizing();showCovers();d.showModal();(g?f.title:f.program).focus();
+  sizing();showCovers();d.showModal();(g||from?f.title:f.program).focus();
+  if(from)fill(from.program,from);
+  return new Promise(done=>d.addEventListener("close",()=>done(said),{once:true}));
 }
 $("addOwn").onclick=()=>editOwn();
+// Look for games in a folder. Each one that's chosen goes through the window above.
+let foundIn="";
+function findOwn(){
+  const d=$("finder");
+  d.innerHTML=`<h2 id="fititle">Find custom games in a folder</h2>
+   <p>Choose a folder with games in it, such as D:\\Games. Games that Game-Shelf already has from your stores are left out. Nothing is added until you say so.</p>
+   <form novalidate><div class="with"><label class="field">Folder with your games<input type="text" name="folder" autocomplete="off" spellcheck="false" value="${esc(foundIn)}"></label><button class="btn" type="button" data-pick>Browse</button><button class="btn main">Look</button></div></form>
+   <p class="wrong" role="alert"></p><p class="meta" data-says role="status"></p><div class="list"></div>
+   <div class="acts last"><button class="btn main" data-add hidden></button><button class="btn" data-all hidden></button><button class="btn" data-cancel>Close</button></div>`;
+  const f=d.querySelector("form"),list=d.querySelector(".list"),say=t=>{d.querySelector("[data-says]").textContent=t},wrong=t=>{d.querySelector(".wrong").textContent=t};
+  const add=d.querySelector("[data-add]"),all=d.querySelector("[data-all]"),look=f.querySelector(".main"),ticks=()=>[...list.querySelectorAll("input")];
+  let games=[];
+  const chosen=()=>{
+    const n=ticks().filter(t=>t.checked).length;
+    add.hidden=all.hidden=!games.length;add.disabled=!n;add.textContent=n?`Add ${count(n)}`:"Add games";
+    all.textContent=n===games.length?"Select none":"Select all";
+  };
+  const show=()=>{
+    const inside=(p,g)=>p.toLowerCase().startsWith(g.folder.toLowerCase()+"\\")?p.slice(g.folder.length+1):p;
+    list.innerHTML=games.map((g,i)=>`<div class="found"><input type="checkbox" id="fi${i}"><label for="fi${i}">${esc(g.title)}</label><small>${esc(g.loose?g.programs[0]:g.folder)}</small>
+     ${g.programs.length>1?`<select data-of="${i}" aria-label="Program that starts ${esc(g.title)}">${g.programs.map(p=>`<option value="${esc(p)}">${esc(inside(p,g))}</option>`).join("")}</select>`:g.loose?"":`<small>${esc(inside(g.programs[0],g))}</small>`}</div>`).join("");
+    chosen();
+  };
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    if(look.disabled)return;
+    wrong("");games=[];show();look.disabled=true;say("Looking for games. This can take up to half a minute…");
+    try{
+      const x=await api("custom",{action:"scan",folder:f.folder.value});
+      if(!f.isConnected)return;
+      games=x.games;foundIn=f.folder.value=x.folder;show();
+      say((games.length?`Found ${count(games.length)}. Select the ones to add.`:"No other games were found there.")+(x.known?` ${count(x.known)} that Game-Shelf already has ${x.known===1?"was":"were"} left out.`:"")+(x.all?"":" There was too much to look through, so some may be missing. Try a folder inside this one."));
+    }catch(e){if(f.isConnected){say("");wrong(e.message)}}finally{look.disabled=false}
+  };
+  f.querySelector("[data-pick]").onclick=async e=>{
+    const b=e.currentTarget;b.disabled=true;wrong("");
+    try{
+      const {path}=await api("custom",{action:"browse",what:"games",start:f.folder.value});
+      if(path&&f.isConnected){f.folder.value=path;f.requestSubmit()}
+    }catch(e){wrong(e.message)}finally{b.disabled=false}
+  };
+  list.onchange=chosen;
+  all.onclick=()=>{const on=ticks().some(t=>!t.checked);for(const t of ticks())t.checked=on;chosen()};
+  d.querySelector("[data-cancel]").onclick=()=>d.close();
+  add.onclick=attempt(async()=>{
+    const picked=games.flatMap((g,i)=>$("fi"+i).checked?[{...g,program:list.querySelector(`[data-of="${i}"]`)?.value||g.programs[0]}]:[]);
+    d.close();
+    let added=0,at=0;
+    for(const g of picked){
+      const said=await editOwn(null,{...g,at:++at,of:picked.length});
+      if(!said)break;
+      added+=said==="saved";
+    }
+    if(picked.length>1)toast(added?`Added ${count(added)} to Game-Shelf.${at<picked.length?" Look in the folder again to add the others.":""}`:"No games were added.");
+  });
+  chosen();d.showModal();f.folder.focus();
+}
+$("findOwn").onclick=findOwn;
 // Steam's address is just the number. GOG and Epic use names we don't have here, so those links search the store instead.
 // Whether that is the DLC's own page, going by what's saved: not a search, and not the game's page.
 const ownPage=(x,game)=>game.store==="steam"||game.store==="gog"&&!!x.page&&sameKey(x.page.replace(/_/g," "))!==sameKey(game.title);

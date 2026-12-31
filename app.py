@@ -21,6 +21,7 @@ import datafiles
 import deals
 import details
 import export
+import findgames
 import gameinfo
 import giveaways
 import loaders
@@ -1175,7 +1176,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, custom.inspect(body.get("path")))
                 if action == "covers":
                     return self.reply(200, custom.find_covers(body.get("title")))
-                if action == "browse" and body.get("what") in ("program", "folder", "picture"):
+                if action == "scan":
+                    with lock:
+                        here = list(games.values())
+                    return self.reply(200, findgames.scan(body.get("folder"), here))
+                if action == "browse" and body.get("what") in ("program", "folder", "games", "picture"):
                     return self.reply(200, {"path": custom.browse(body["what"], str(body.get("start") or ""))})
                 if action not in ("save", "remove"):
                     raise BadRequest("That isn't something Game-Shelf can do.")

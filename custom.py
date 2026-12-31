@@ -108,7 +108,7 @@ def programs(folder):
 
     def rank(c):
         stem = key(os.path.splitext(os.path.basename(c["path"]))[0])
-        return (not (stem and name and (stem in name or name in stem)), c["name"].count(os.sep), -os.path.getsize(c["path"]))
+        return (not (len(stem) > 2 and name and (stem in name or name in stem)), c["name"].count(os.sep), -os.path.getsize(c["path"]))
 
     skip = re.compile(r"elevate|helper|setup|install|updat|report|server|editor|config", re.I)
     found = [c for c in loaders.choices(folder) if c["path"].lower().endswith(system.PROGRAMS[0])] or loaders.choices(folder)
