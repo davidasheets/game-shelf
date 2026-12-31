@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import urllib.error
 
 import app
 import online
@@ -55,6 +56,35 @@ class Updates(AppCase):
         self.assertFalse(updates.check("1.0.0", False)["canInstall"])  # in a browser there's no window to replace the exe
         self.assertEqual(set(self.asked), {updates.LATEST})
 
+    def test_a_changed_answer_is_asked_for_again_in_the_default_format(self):
+        formats, good = [], json.dumps(self.release).encode()
+
+        def answer(request, timeout):
+            formats.append(dict(request.header_items()).get("X-github-api-version"))
+            now = usual if formats[-1] else default
+            if isinstance(now, Exception):
+                raise now
+            return io.BytesIO(now)
+        self.replace(updates.web, "urlopen", answer)
+        refused = lambda code: urllib.error.HTTPError(updates.LATEST, code, "No", {}, None)
+        for usual in (b"<html>", b"{}", b'{"tag_name": 5}', b'{"release": {"tag": "v1.3.0"}}', refused(400), refused(410)):
+            with self.subTest(usual=usual), contextlib.redirect_stderr(io.StringIO()):
+                formats.clear()
+                default = good
+                self.assertEqual((updates.latest()["version"], formats), ("1.3.0", [updates.FORMAT, None]))
+                formats.clear()
+                for default in (b"{}", refused(400)):
+                    self.fails("wasn't understood", updates.latest)
+                self.assertEqual(len(formats), 4)  # then it gives up
+                default = urllib.error.URLError("offline")
+                self.fails("internet connection", updates.latest)
+        default = good
+        for usual in (good, refused(403), refused(404), refused(429), refused(500), urllib.error.URLError("offline")):  # asking again wouldn't help
+            with self.subTest(usual=usual):
+                formats.clear()
+                updates.latest() if usual == good else self.fails("internet connection", updates.latest)
+                self.assertEqual(formats, [updates.FORMAT])
+
     def test_only_a_file_that_can_be_checked_is_installed(self):
         for wrong in ({"digest": None}, {"digest": "sha1:5"}, {"size": 0}, {"size": "9"}, {"size": 10**10}, {"name": "Other.exe"},
                       {"browser_download_url": "https://example.com/Game-Shelf.exe"}):
@@ -83,7 +113,7 @@ class Updates(AppCase):
         for answer in ([], None, {}, {"message": "Not Found"}, {"tag_name": 5, "assets": []}, {"tag_name": "nightly", "assets": []}, {"tag_name": "v1.3.0", "assets": [5]}):
             with self.subTest(answer):
                 self.release = answer
-                self.fails("couldn't be asked", lambda: updates.check("1.2.0", True))
+                self.fails("wasn't understood", lambda: updates.check("1.2.0", True))
         self.sent = OSError("offline")
         self.fails("couldn't be asked", lambda: updates.check("1.2.0", True))
 

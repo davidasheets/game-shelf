@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import threading
+import urllib.error
 import urllib.request
 
 import datafiles
@@ -18,6 +19,7 @@ import web
 
 REPO = "davidasheets/game-shelf"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+FORMAT = "2026-03-10"  # the version of GitHub's answers that this was written for
 RELEASES = f"https://github.com/{REPO}/releases"
 NAME = "Game-Shelf.exe"
 FOLDER = os.path.join(os.environ.get("GAME_SHELF_DATA") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"), "update")
@@ -37,6 +39,10 @@ class UpdateError(Exception):
     """What went wrong, in words for the user."""
 
 
+class NotUnderstood(UpdateError):
+    """GitHub answered, but not in a form that's known here."""
+
+
 def numbers(version):
     """(1, 2, 0) for 1.2.0, or None for anything else."""
     return tuple(map(int, version.split("."))) if isinstance(version, str) and re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}", version, re.A) else None
@@ -47,10 +53,19 @@ def request(url, **headers):
 
 
 def latest():
-    """The newest release: {"version", "notes", "exe", "signature"}. The last two are {"url", "size", "sha256"}, or None if there's no such
-    file that can be checked."""
+    """The newest release, as ask_latest gives it. Once GitHub drops the format named here, it's asked for whichever
+    it gives by default, which may still have what's needed."""
     try:
-        with web.urlopen(request(LATEST, Accept="application/vnd.github+json"), timeout=15) as reply:
+        return ask_latest(**{"X-GitHub-Api-Version": FORMAT})
+    except NotUnderstood as e:
+        logs.note(f"{e} Asking for its default format instead of {FORMAT}.")
+        return ask_latest()
+
+
+def ask_latest(**headers):
+    """{"version", "notes", "exe", "signature"}. The last two are {"url", "size", "sha256"}, or None if there's no such file that can be checked."""
+    try:
+        with web.urlopen(request(LATEST, Accept="application/vnd.github+json", **headers), timeout=15) as reply:
             release = datafiles.parsed(reply.read(5_000_000))
         version = release["tag_name"].removeprefix("v")
         if not numbers(version):
@@ -64,8 +79,13 @@ def latest():
                         and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
                     found[kind] = {"url": a["browser_download_url"], "size": size, "sha256": digest.partition(":")[2]}
         return found
-    except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:
+    except (ValueError, LookupError, TypeError, AttributeError) as e:
         logs.note(f"Looking for a new version failed: {type(e).__name__}: {e}")
+        raise NotUnderstood("GitHub's answer about the latest version wasn't understood.") from e
+    except OSError as e:
+        logs.note(f"Looking for a new version failed: {type(e).__name__}: {e}")
+        if isinstance(e, urllib.error.HTTPError) and e.code in (400, 406, 410, 415, 422):  # it no longer takes this kind of request
+            raise NotUnderstood("GitHub's answer about the latest version wasn't understood.") from e
         raise UpdateError("GitHub couldn't be asked for the latest version. Check your internet connection and try again.") from e
 
 
