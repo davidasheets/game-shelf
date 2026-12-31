@@ -274,7 +274,7 @@ test("My games are read again as was chosen",async()=>{
 });
 
 // ---- the stores' own wishlists
-const patient=async ready=>{for(let i=0;i<200&&!ready();i++)await new Promise(r=>setTimeout(r,20))};
+const patient=async(ready,seconds=4)=>{for(let i=0;i<seconds*50&&!ready();i++)await new Promise(r=>setTimeout(r,20))};
 test("Store wishlists are brought in, with a warning about games already owned",async()=>{
   const real=askWish,before=wish,sort=wsort,sent=[],seen=()=>[...$("wlist").querySelectorAll(".wname b")].map(b=>b.textContent);
   const w=(id,title,steam,from)=>({id,ids:[],title,steam,thumb:"",want:null,told:false,added:1,checked:0,usual:null,low:null,deals:[],from});
@@ -1153,7 +1153,7 @@ test("The Group menu uses the same groups, in the same order",()=>{
 
 // ---- measuring the games after opening
 const measuringWith=async(version,sizes,run)=>{  // the server's answers, given when the test says so
-  await patient(()=>!measuring);  // the page's own, which takes longer on a busy PC
+  await patient(()=>!measuring,25);  // the page's own, which the server may take 20 seconds to answer
   const real=window.fetch;let answer,asked=[];
   const reply=data=>new Response(JSON.stringify(data)),data=await api("library");
   const full=data.games.find(g=>g.title==="Full");full.size=sizes[0];data.sizing=true;data.sizesVersion=1;
@@ -1461,6 +1461,74 @@ test("A view with a category that is gone leaves it out and says so",()=>{
   lib.views.Old=clean({filters:[{k:"cats",mode:"any",on:["Deleted",UNFILED]}]});openView("Old");
   same(boxOf("cats").on,[UNFILED],"Ticked");same(titles(),["Bare","Lent","Tucked"],"Shown");
   if(!$("toast").textContent.includes("Deleted"))throw Error("It wasn't said");
+});
+
+// ---- what the user changes, and what's said when that can't be saved
+const answering=async(what,answer,run)=>{  // answer(what was sent) stands in for the server, or undefined to ask the real one
+  const real=window.fetch,sent=[];
+  window.fetch=async(url,o)=>{
+    if(url!=="/api/"+what)return real(url,o);
+    const body=JSON.parse(o.body),said=answer(body);sent.push(body);
+    return said===undefined?real(url,o):new Response(JSON.stringify(said),{status:said.error?500:200});
+  };
+  try{await run(sent)}finally{window.fetch=real}
+};
+const heartIn=(place,title)=>place.querySelector(`.heart[aria-label="Favorite: ${title}"]`);
+const isFav=title=>entries.find(g=>g.title===title).fav;
+test("The heart in the list and in a game's window is kept",async()=>{
+  render();
+  await press({click:()=>heartIn($("list"),"Bare").click()},()=>isFav("Bare"));await favSaves;
+  same((await api("library")).favorites.includes("gog:2"),true,"Saved");same(heartIn($("list"),"Bare").getAttribute("aria-pressed"),"true","In the list");
+  openGame(idOf("Bare"));heartIn($("detail"),"Bare").click();
+  same([isFav("Bare"),heartIn($("detail"),"Bare").getAttribute("aria-pressed"),document.activeElement===heartIn($("detail"),"Bare")],[false,"false",true],"In the window");
+  await favSaves;same((await api("library")).favorites.includes("gog:2"),false,"Saved again");$("detail").close();
+});
+test("A heart that can't be saved goes back and says why",()=>answering("favorite",()=>({error:"favorites.json couldn't be saved."}),async()=>{
+  render();toggleFavorite(idOf("Bare"));same(isFav("Bare"),true,"At once");
+  await favSaves;same([isFav("Bare"),heartIn($("list"),"Bare").getAttribute("aria-pressed"),$("toast").textContent],[false,"false","favorites.json couldn't be saved."],"Afterwards");
+}));
+test("Games are grouped by when they were played",()=>{
+  same([0,Date.now()/1000,Date.now()/1000-3*86400,new Date(2019,5,1)/1000].map(dateGroup),["No date","Today","Last 7 days","2019"],"Groups");
+  lib.favorites=[];take(lib);pickIn($("sort"),"lastPlayed");pickIn($("group"),"sort");same(heads(),["Last 30 days","No date"],"In the list");
+});
+test("A game that's gone is removed only after asking",()=>answering("forget",body=>({...lib,games:lib.games.filter(g=>!body.ids.includes(g.id))}),async sent=>{
+  const button=()=>$("detail").querySelector('[data-act="forget"]');
+  openGame(idOf("Tucked"));button().click();await patient(()=>$("ask").open);
+  $("ask").querySelector(".btn:not(.main)").click();await new Promise(r=>setTimeout(r));same([sent,entries.some(g=>g.title==="Tucked")],[[],true],"Cancelled");
+  button().click();await patient(()=>$("ask").open);$("ask").querySelector("[value=ok]").click();await patient(()=>!$("detail").open);
+  same([sent,entries.some(g=>g.title==="Tucked"),$("toast").textContent],[[{ids:["epic:3"]}],false,"Removed Tucked from Game-Shelf."],"Removed");
+}));
+test("A loader is set, shown and removed",()=>answering("loader-choices",()=>({choices:[{path:"D:\\Invented\\Full\\skse_loader.exe",name:"skse_loader.exe",likely:true},{path:"D:\\Invented\\Full\\full.exe",name:"full.exe",likely:false}]}),async()=>{
+  const d=$("loader"),full=()=>lib.games.find(g=>g.title==="Full"),open=async()=>{setLoader(full());await patient(()=>d.open);return d.querySelector("form")};
+  let f=await open();same([!!f.drop,[...f.pick.querySelectorAll("optgroup")].map(o=>[o.label,o.textContent])],[false,[["Looks like a loader","skse_loader.exe"],["Other programs","full.exe"]]],"Nothing to remove yet");
+  pickIn(f.pick,"D:\\Invented\\Full\\full.exe");same(f.path.value,"D:\\Invented\\Full\\full.exe","Picked");
+  f.path.value="notepad.exe";f.requestSubmit();await patient(()=>d.querySelector(".wrong").textContent);same([d.open,d.querySelector(".wrong").textContent.includes("full path")],[true,true],"A mistake is explained");
+  f.path.value='"C:\\Windows\\System32\\notepad.exe"';f.args.value="-x";f.requestSubmit();await patient(()=>!d.open);
+  same(full().loader,{path:"C:\\Windows\\System32\\notepad.exe",args:"-x"},"Set");
+  f=await open();same([f.path.value,f.args.value],["C:\\Windows\\System32\\notepad.exe","-x"],"Shown");
+  f.drop.click();await patient(()=>!d.open);same(full().loader??null,null,"Removed");
+}));
+test("A custom game is added, edited and removed",()=>answering("custom",body=>body.action==="covers"?{covers:[],facts:{},failed:[]}:undefined,async()=>{
+  const d=$("own"),mine=t=>entries.find(g=>g.title===t);
+  editOwn();let f=d.querySelector("form");
+  f.requestSubmit();await patient(()=>d.querySelector(".wrong").textContent);same([d.open,d.querySelector(".wrong").textContent,f.querySelector(".main").disabled],[true,"Give the game a title.",false],"Without a title");
+  f.title.value="<b>Mine</b>";f.genres.value="Puzzle, RPG";f.year.value="1999";f.hours.value="1.5";f.added.value="2024-01-02";f.summary.value="Two\nlines";f.requestSubmit();await patient(()=>!d.open);
+  const g=mine("<b>Mine</b>");same([g.genres,g.year,g.minutes,$("detail").open,$("detail").querySelector("b")?.textContent==="Mine"],[["Puzzle","RPG"],1999,90,true,false],"Added");
+  $("detail").querySelector('[data-act="edit"]').click();f=d.querySelector("form");
+  same(["title","genres","year","hours","added","summary"].map(k=>f[k].value),["<b>Mine</b>","Puzzle, RPG","1999","1.5","2024-01-02","Two\nlines"],"Filled in");
+  f.title.value="Yours";f.requestSubmit();await patient(()=>!d.open);same([!!mine("<b>Mine</b>"),mine("Yours").id===g.id],[false,true],"Edited");
+  $("detail").querySelector('[data-act="unlist"]').click();await patient(()=>$("ask").open);$("ask").querySelector("[value=ok]").click();await patient(()=>!mine("Yours"));
+  same((await api("library")).games.some(x=>x.store==="custom"),false,"Removed");
+}));
+test("What was typed for a custom game stays when it can't be saved",()=>answering("custom",body=>body.action==="save"?{error:"custom-games.json couldn't be saved."}:{covers:[],facts:{},failed:[]},async()=>{
+  const d=$("own");editOwn();const f=d.querySelector("form");f.title.value="Mine";f.requestSubmit();await patient(()=>d.querySelector(".wrong").textContent);
+  same([d.open,f.title.value,d.querySelector(".wrong").textContent,f.querySelector(".main").disabled],[true,"Mine","custom-games.json couldn't be saved.",false],"Still there");d.close();
+}));
+test("The Manage menu opens inside the window and closes when that's resized",async()=>{
+  openGame(idOf("Full"));const b=$("detail").querySelector("[popovertarget]"),menu=$(b.getAttribute("popovertarget"));
+  await patient(()=>{if(!openManage())b.click();return menu.style.visibility==="visible"&&menu.contains(document.activeElement)});  // it closes when the window behind it scrolls
+  const at=menu.getBoundingClientRect();same([at.width>0,at.left>=0,at.top>=0,at.right<=innerWidth,at.bottom<=innerHeight],[true,true,true,true,true],"Place");
+  dispatchEvent(new Event("resize"));await patient(()=>!openManage());$("detail").close();
 });
 
 (async()=>{

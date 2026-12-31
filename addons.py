@@ -87,10 +87,17 @@ MARKS = {"opened": {"unseen": False}, "seen": {"new": 0, "unseen": False}, "hide
 
 def mark(ids, what):
     """What the user did with free DLC, such as "steam:12": opened the page it's on, put it with the others, hid it or shows it again."""
+    if what not in MARKS:
+        raise ValueError(f"There's no mark called {what}.")
+    before = dict(table)
     for store, _, number in (i.partition(":") for i in ids if isinstance(i, str)):
         if number in table.get(store, {}):
             table[store] = {**table[store], number: {**table[store][number], **MARKS[what]}}
-    save()
+    try:
+        save()
+    except datafiles.NotSaved:
+        table.update(before)
+        raise
     return {}
 
 
@@ -250,8 +257,9 @@ def check_today(games):
 def handle_daily(body, listed):
     """The daily check, for the page. listed() gives the games."""
     if body.get("action") == "turn":
-        daily["on"] = body.get("on") is True
-        save()
+        with datafiles.change(daily):
+            daily["on"] = body.get("on") is True
+            save()
     elif body.get("action") == "check":
         check_today(listed())
     return {"on": daily["on"], "due": is_due()}

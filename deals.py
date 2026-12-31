@@ -419,7 +419,7 @@ def bring_in(store, found, listed):
     Games that were taken off it there go here too, unless they were added here or have a price to wait for.
     """
     new, already, left_out, full = [], 0, 0, 0
-    with lock:
+    with lock, datafiles.change(wishes, settings):
         dropped = {d for d in settings["dropped"] if d.partition(":")[0] != store or d.partition(":")[2] in listed}
         for g in found:
             name = f"{store}:{g['number']}"
@@ -474,7 +474,9 @@ def handle(body):
             asked_now.clear()
             asking.release()
         return {**public(), "left": left}
-    with lock:
+    if action == "list":
+        return public()
+    with lock, datafiles.change(wishes, settings):
         w = next((w for w in wishes if w["id"] == number), None)
         if action == "add":
             game = offered.get(number)
@@ -506,8 +508,7 @@ def handle(body):
                 w["ownSeen"] = w["ownSeen"] or w["id"] in (body.get("ids") or [])
         elif action == "daily":
             settings["daily"] = body.get("on") is True
-        elif action != "list":
+        else:
             raise DealsError("That game is no longer on your wishlist.")
-        if action != "list":
-            save()
+        save()
     return public()

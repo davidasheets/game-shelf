@@ -6,6 +6,7 @@ window says. Here are their order and how far they are.
 import threading
 
 import addons
+import datafiles
 import gameinfo
 import logs
 import reviews
@@ -39,7 +40,7 @@ state = {"now": "", "finished": 0}  # finished: how many have ended, so the page
 
 
 def said(e):
-    if isinstance(e, (reviews.LookupFailed, sizes.LookupFailed, stores.StoreError)):
+    if isinstance(e, (reviews.LookupFailed, sizes.LookupFailed, stores.StoreError, datafiles.NotSaved)):
         return str(e)
     logs.problem()
     return f"The lookup failed ({type(e).__name__})."

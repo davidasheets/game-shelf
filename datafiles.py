@@ -8,11 +8,14 @@ Every file starts with the version of its format: {"version": 1, "data": ...}. T
 
 Never change or remove an old step. Someone who skipped a few releases goes through all of them in turn.
 """
+import contextlib
+import copy
 import json
 import math
 import os
 import re
 import shutil
+import threading
 import time
 
 FORMATS = {
@@ -175,11 +178,97 @@ def load(path):
     return data
 
 
+# ---------------------------------------------------------------- saving
+
+WAITS = (.05, .1, .2, .4)  # seconds before each new try, when another program such as a virus scanner has the file open
+held = threading.local()  # .files: {path: text} of what this thread saves within change()
+
+
+class NotSaved(OSError):
+    """What went wrong, in words for the user."""
+
+    def __init__(self, path, error):
+        super().__init__(f"{os.path.basename(path)} couldn't be saved ({error.strerror or error}). "
+                         "Check that the drive isn't full and that no other program is using the file, then try again.")
+
+
+def patiently(do, *args):
+    for wait in (*WAITS, None):
+        try:
+            return do(*args)
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
+def write(path, content):
+    with open(path, "wb") as f:
+        f.write(content)
+
+
+def place(files):
+    """Put these files in place: all of them, or none. {path: content}"""
+    before, path = {}, ""
+    try:
+        for path, content in files.items():
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            patiently(write, path + ".tmp", content)  # all of them first, so a full drive is noticed before anything is replaced
+        for path in files:
+            old = None
+            if len(files) > 1 and os.path.exists(path):  # one alone never has to be put back
+                with open(path, "rb") as f:
+                    old = f.read()
+            patiently(os.replace, path + ".tmp", path)
+            before[path] = old
+    except OSError as e:
+        for done, old in before.items():
+            with contextlib.suppress(OSError):
+                if old is None:
+                    os.remove(done)
+                else:
+                    patiently(write, done + ".tmp", old)
+                    patiently(os.replace, done + ".tmp", done)
+        for name in files:
+            with contextlib.suppress(OSError):
+                os.remove(name + ".tmp")
+        raise NotSaved(path, e) from e
+
+
 def save(path, data, **form):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"version": FORMATS[os.path.basename(path)], "data": data}, f, ensure_ascii=False, **(form or {"indent": 1}))
-    os.replace(path + ".tmp", path)
+    """NotSaved if that fails, and then the file is as it was."""
+    text = json.dumps({"version": FORMATS[os.path.basename(path)], "data": data}, ensure_ascii=False, **(form or {"indent": 1})).encode("utf-8")
+    files = getattr(held, "files", None)
+    if files is None:
+        place({path: text})
+    else:
+        files[path] = text
+
+
+@contextlib.contextmanager
+def change(*kept):
+    """For a change to these dicts, lists and sets that's saved too, maybe in several files. Hold the locks they need.
+
+    The files are written at the end, all or none. If that or anything before it fails, all is as it was.
+    """
+    before = [copy.deepcopy(k) for k in kept]
+    outer = getattr(held, "files", None)
+    held.files = {}
+    try:
+        try:
+            yield
+            files = held.files
+        finally:
+            held.files = outer
+        if outer is None:
+            place(files)
+        else:
+            outer.update(files)
+    except BaseException:
+        for now, old in zip(kept, before):
+            now.clear()
+            (now.extend if isinstance(now, list) else now.update)(old)
+        raise
 
 
 def upgrade(folder):

@@ -11,6 +11,8 @@ import loaders
 
 from . import HOME, Case
 
+sys.path.insert(0, os.path.join(HOME, "standalone"))  # build.py uses what's beside it
+
 
 class Paths(Case):
     def test_loaders_need_a_full_path_to_a_program(self):

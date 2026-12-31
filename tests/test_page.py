@@ -87,8 +87,8 @@ def run_page():
                  "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", f"--user-data-dir={profile}",
                  f"http://127.0.0.1:{app.PORT}/?key=the-key"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
-                if not server.finished.wait(60):
-                    raise AssertionError("The page didn't finish its tests within a minute.")
+                if not server.finished.wait(120):
+                    raise AssertionError("The page didn't finish its tests within two minutes.")
             finally:  # with everything it started itself
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(browser.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 browser.wait(20)

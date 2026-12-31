@@ -13,12 +13,21 @@ class LoaderError(Exception):
     pass
 
 
+def leads_back(link, top):
+    """Whether it's a folder link to a place in this folder, or to one this folder is in. Its programs would be listed twice."""
+    if not os.path.isjunction(link) and not os.path.islink(link):
+        return False
+    there, here = (os.path.normcase(os.path.realpath(p)) + os.sep for p in (link, top))
+    return there.startswith(here) or here.startswith(there)
+
+
 def choices(folder):
     """Programs in the game's folder that could be a loader, the likeliest first."""
     found, top = [], os.path.normpath(folder)
     for where, dirs, files in os.walk(top):
         if os.path.relpath(where, top).count(os.sep) >= 2:
             dirs.clear()
+        dirs[:] = [d for d in dirs if not leads_back(os.path.join(where, d), top)]
         found += [os.path.join(where, f) for f in files if f.lower().endswith(system.PROGRAMS) and not JUNK.search(f)]
     found.sort(key=lambda p: (not LIKELY.search(os.path.basename(p)), p.count(os.sep), p.lower()))
     return [{"path": p, "name": os.path.relpath(p, top), "likely": bool(LIKELY.search(os.path.basename(p)))}

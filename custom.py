@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import datafiles
 import loaders
+import logs
 import stores
 import system
 import web
@@ -309,8 +310,11 @@ def keep_cover(choice, number):
         raise CustomError("That file isn't a picture Game-Shelf can show. Use a PNG, JPG, WebP or GIF.")
     os.makedirs(COVERS, exist_ok=True)
     name = f"{number}-{secrets.token_hex(3)}{kind}"  # a new name each time, so the page doesn't show the old one
-    with open(os.path.join(COVERS, name), "wb") as f:
-        f.write(data)
+    try:
+        datafiles.write(os.path.join(COVERS, name), data)
+    except OSError as e:
+        drop_cover(name)  # what there is of it
+        raise datafiles.NotSaved(name, e) from e
     return name
 
 
@@ -403,12 +407,13 @@ def change(body):
 
 
 def remove(game_id):
+    """Returns its cover, to be dropped once this is saved for sure."""
     with lock:
         game = mine.pop(str(game_id).removeprefix("custom:"), None)
         if not game:
             raise CustomError("That game is no longer in Game-Shelf.")
         save()
-    drop_cover(game["cover"])
+    return game["cover"]
 
 
 def play(game):
@@ -426,4 +431,7 @@ def play(game):
     with lock:
         if number in mine:
             mine[number]["lastPlayed"] = int(time.time())
-            save()
+            try:
+                save()
+            except datafiles.NotSaved:  # the game was started, and that's what was asked
+                logs.problem()

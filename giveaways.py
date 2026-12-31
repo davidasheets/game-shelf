@@ -230,7 +230,9 @@ def handle(body):
         finally:
             asking.release()
         return public()
-    with lock:
+    if action == "list":
+        return public()
+    with lock, datafiles.change(marks):
         if action in ("hide", "show"):
             number = body.get("id")
             if number not in {g["id"] for g in current()}:
@@ -244,8 +246,7 @@ def handle(body):
             marks["daily"] = body.get("on") is True
         elif action == "luna":
             marks["lunaAt"] = time.time()
-        elif action != "list":
+        else:
             raise GiveawayError("Game-Shelf doesn't know that request.")
-        if action != "list":
-            save()
+        save()
     return public()

@@ -83,6 +83,7 @@ my_details = {}  # {game id: {"hidden", "progress", "score"}}, see details.py
 chosen_loaders = {}  # {game id: {"path", "args"}}: what Play starts in place of the game
 accounts, switched = {}, set()  # {store: account id read last}, and stores whose account changed since
 hidden, imported, imported_notes, epic_names = set(), {}, {}, {}  # see load_category_data
+unsaved = False  # whether the list of games couldn't be saved last time
 sharing_checked = False  # whether the first setup is past the point where it warns about family-share games
 sizing = False
 sized = threading.Condition(lock)  # notified when "sizing" is over
@@ -141,21 +142,28 @@ def forget(body):
         if not isinstance(ids, list) or not ids or any(i not in games or not (games[i]["gone"] or games[i]["store"] in absent) for i in ids):
             raise BadRequest("Only games that are no longer available can be removed.")
         drop = set(ids)
-        now = {name: [i for i in have if i not in drop] for name, have in categories.items()}
-        save_json(CATEGORIES, now)
-        categories.clear()
-        categories.update(now)
-        if favorites & drop:
-            favorites.difference_update(drop)
-            save_json(FAVORITES, {"games": sorted(favorites)})
-        if drop & set(chosen_loaders):
-            for i in drop:
-                chosen_loaders.pop(i, None)
-            save_json(LOADERS, chosen_loaders)
-        drop_details(drop)
+        with datafiles.change(categories, favorites, chosen_loaders, my_details):
+            drop_marks(drop)
+            save_json(LIBRARY, {i: g for i, g in games.items() if i not in drop})
         for i in drop:
             del games[i]
-        save_json(LIBRARY, games)
+
+
+def drop_marks(ids):
+    """Take games out of everything the user put them in. Call this within a change to those four."""
+    categories.update({name: [i for i in have if i not in ids] for name, have in categories.items()})
+    save_json(CATEGORIES, categories)
+    if favorites & ids:
+        favorites.difference_update(ids)
+        save_json(FAVORITES, {"games": sorted(favorites)})
+    if ids & set(chosen_loaders):
+        for i in ids:
+            chosen_loaders.pop(i, None)
+        save_json(LOADERS, chosen_loaders)
+    if ids & set(my_details):
+        for i in ids:
+            my_details.pop(i, None)
+        save_json(MY_DETAILS, my_details)
 
 
 def keep_last_list(name):
@@ -198,12 +206,19 @@ def read_stores():
             games.update((g["id"], g) for g in found)
     if not store_steam.sharing["problem"] and any(g["store"] == "steam" for g in games.values()) and "steam" not in errors:
         finish_sharing_check()
+    global unsaved
     with lock:
-        if games != before:
-            save_json(LIBRARY, games)
+        unsaved = unsaved or games != before
         names = dict(epic_names)
-        if store_epic.collection_names(epic_names) and epic_names != names:
-            save_category_info()  # the list may be gone by the time the user imports
+        unsaved_names = store_epic.collection_names(epic_names) and epic_names != names
+        try:
+            if unsaved:
+                save_json(LIBRARY, games)
+                unsaved = False
+            if unsaved_names:
+                save_category_info()  # the list may be gone by the time the user imports
+        except datafiles.NotSaved:  # the user did nothing that could be lost, and the games can be shown. The next refresh saves them
+            logs.problem()
 
 
 def finish_sharing_check():
@@ -212,7 +227,11 @@ def finish_sharing_check():
     with lock:
         if not sharing_checked:
             sharing_checked = True
-            save_store_settings()
+            try:
+                save_store_settings()
+            except datafiles.NotSaved:
+                sharing_checked = False
+                logs.problem()  # so it's done again next time
 
 
 def load_store_settings():
@@ -246,7 +265,13 @@ def note_accounts():
                 switched.add(store)
             accounts[store] = number
         if (accounts, switched) != before:
-            save_store_settings()
+            try:
+                save_store_settings()
+            except datafiles.NotSaved:
+                logs.problem()
+                for kept, old in zip((accounts, switched), before):  # so it's noted and saved next time
+                    kept.clear()
+                    kept.update(old)
 
 
 def license_texts():
@@ -280,7 +305,7 @@ def change_store(body):
     if action == "sharing":
         finish_sharing_check()
     elif action == "seen":
-        with lock:
+        with lock, datafiles.change(switched):
             switched.discard(store)
             save_store_settings()
     elif action == "folder":
@@ -290,7 +315,7 @@ def change_store(body):
             if not system.is_on_drive(folder) or not os.path.exists(os.path.join(folder, stores.MARKS[store])):
                 raise BadRequest(f"That doesn't look like {LABELS[store]}'s folder. It should contain {stores.MARKS[store]}.")
             folder = os.path.normpath(folder)
-        with lock:
+        with lock, datafiles.change(stores.chosen_folders):
             stores.chosen_folders.pop(store, None)
             if folder:
                 stores.chosen_folders[store] = folder
@@ -313,15 +338,10 @@ def change_custom(body):
     """Add, change or remove a game the user added. Returns its id."""
     if body.get("action") == "remove":
         game_id = body.get("id")
-        custom.remove(game_id)
-        with lock:
-            for name, have in categories.items():
-                categories[name] = [i for i in have if i != game_id]
-            save_json(CATEGORIES, categories)
-            if game_id in favorites:
-                favorites.discard(game_id)
-                save_json(FAVORITES, {"games": sorted(favorites)})
-            drop_details({game_id})
+        with lock, custom.lock, datafiles.change(custom.mine, categories, favorites, chosen_loaders, my_details):
+            cover = custom.remove(game_id)
+            drop_marks({game_id})
+        custom.drop_cover(cover)
     else:
         game_id = "custom:" + custom.change(body)
         refresh_custom()
@@ -331,7 +351,7 @@ def change_custom(body):
             with lock:
                 sizes[path] = size
                 measured.add(path)
-                save_json(FOLDER_SIZES, sizes)
+                save_sizes()
     refresh_custom()
     return game_id
 
@@ -438,6 +458,13 @@ def all_installs(ids):
     return {"ids": [i for i in found["ids"] if i in ids], "progress": progress, "still": still, "unsure": unsure}
 
 
+def save_sizes():
+    try:
+        save_json(FOLDER_SIZES, sizes)
+    except datafiles.NotSaved:  # nothing is lost: they're measured again at the next start
+        logs.problem()
+
+
 def load_folder_sizes():
     return {k: v for k, v in load_or_empty(FOLDER_SIZES).items() if type(v) is int and v >= 0}
 
@@ -471,7 +498,7 @@ def start_sizing():
                 sizing = False
                 sized.notify_all()
                 if changed:
-                    save_json(FOLDER_SIZES, sizes)
+                    save_sizes()
         start_sizing()  # for games that were installed meanwhile
 
     threading.Thread(target=work, daemon=True).start()
@@ -601,7 +628,7 @@ def import_categories():
     found, failed, notes = read_sources()
     noted, unread = read_noted()
     failed += [source for source in unread if source not in failed]
-    with lock:
+    with lock, datafiles.change(categories, imported, imported_notes, my_details):
         now = {k: list(v) for k, v in categories.items()}
         created, added = [], {}
         for source, groups in found.items():
@@ -654,7 +681,7 @@ def rename_in_view(view, name, new):
 
 def change_category(body):
     op, name = body.get("op"), clean_name(body.get("name"), "category")
-    with lock:
+    with lock, datafiles.change(categories, hidden, imported, views):
         if op in ("hide", "show"):
             if name not in categories:
                 raise BadRequest("That category no longer exists.")
@@ -662,9 +689,9 @@ def change_category(body):
             return save_category_info()
         now = {k: list(v) for k, v in categories.items()}
         if op == "add":
-            now[name] = sorted(set(now.get(name, [])) | {i for i in body.get("ids", []) if i in games})
+            now[name] = sorted(set(now.get(name, [])) | {i for i in body.get("ids") or [] if i in games})
         elif op == "remove" and name in now:
-            now[name] = sorted(set(now[name]) - set(body.get("ids", [])))
+            now[name] = sorted(set(now[name]) - set(body.get("ids") or []))
         elif op == "delete" and name in now:
             del now[name]
         elif op == "rename" and name in now:
@@ -725,13 +752,6 @@ def change_details(body):
         save_json(MY_DETAILS, now)
         my_details.clear()
         my_details.update(now)
-
-
-def drop_details(ids):
-    if ids & set(my_details):
-        for i in ids:
-            my_details.pop(i, None)
-        save_json(MY_DETAILS, my_details)
 
 
 def load_loaders():
@@ -885,8 +905,17 @@ def cover_key():
     key = load_or_empty(COVER_KEY_FILE).get("key")
     if not isinstance(key, str) or not re.fullmatch(r"[\w-]{32,100}", key, re.A):
         key = secrets.token_urlsafe(24)
-        save_json(COVER_KEY_FILE, {"key": key})
+        try:
+            save_json(COVER_KEY_FILE, {"key": key})
+        except datafiles.NotSaved:
+            logs.problem()
     return key
+
+
+def is_request(body):
+    """Whether the parts that say what to do, and to which games, are of the right kind. The rest is checked where it's used."""
+    return (isinstance(body, dict) and all(body.get(k) is None or isinstance(body[k], str) for k in ("action", "op", "what", "id", "store"))
+            and (body.get("ids") is None or datafiles.are_texts(body["ids"])))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -979,10 +1008,10 @@ class Handler(BaseHTTPRequestHandler):
         last_seen = time.monotonic()
         try:
             try:
-                body = json.loads(raw or b"{}")
-            except (ValueError, RecursionError) as e:
+                body = datafiles.parsed(raw or b"{}")
+            except ValueError as e:
                 raise BadRequest("That request can't be read.") from e
-            if not isinstance(body, dict):
+            if not is_request(body):
                 raise BadRequest("That request can't be read.")
             if self.path == "/api/ping":
                 return self.reply(200, {})
@@ -1049,6 +1078,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, saves.wiki(copies))
             elif self.path == "/api/online":  # about: also say what each look-up could fill in, which takes a moment
                 if body.get("start"):
+                    if not datafiles.are_texts(body["start"]):
+                        raise BadRequest("That request can't be read.")
                     online.start(body["start"], listed_games)
                 return self.reply(200, {**online.status(), **({"about": online.about(listed_games())} if body.get("about") else {})})
             elif self.path == "/api/dlc-prices":
@@ -1056,6 +1087,8 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/dlc-daily":
                 return self.reply(200, addons.handle_daily(body, listed_games))
             elif self.path == "/api/dlc-mark":
+                if body.get("what") not in addons.MARKS:
+                    raise BadRequest("That isn't something Game-Shelf can do.")
                 return self.reply(200, addons.mark((body.get("ids") or [])[:1000], body.get("what")))
             elif self.path == "/api/folder-sizes":
                 return self.reply(200, wait_for_sizes())
@@ -1128,6 +1161,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, snapshot())
         except (BadRequest, stores.StoreError, loaders.LoaderError, custom.CustomError, details.DetailsError, settings.SettingsError, updates.UpdateError, wishlists.WishlistError, export.ExportError, deals.DealsError, giveaways.GiveawayError) as e:
             self.reply(400, {"error": str(e)})
+        except datafiles.NotSaved as e:
+            logs.problem()
+            self.reply(500, {"error": str(e)})
         except ConnectionError:
             raise
         except Exception as e:
@@ -1233,7 +1269,7 @@ if __name__ == "__main__":
         sys.exit()
     try:
         load_everything()
-    except datafiles.CantStart as e:
+    except (datafiles.CantStart, datafiles.NotSaved) as e:
         print(e, file=sys.stderr, flush=True)
         if hidden_start and not in_window:  # our window shows it by itself
             system.show_problem("Game-Shelf couldn't start", str(e))
