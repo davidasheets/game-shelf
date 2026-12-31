@@ -19,7 +19,7 @@ PAGE = {"name": "GOG", "time": True, "sells": True,
         "gives": ["cats", "added", "installedAt", "updatedAt", "lastPlayed", "year", "genres", "features", "tags", "rating", "critics", "developer", "publisher", "installSize", "dlc", "dlcOwned", "dlcUnowned"],
         "folderHelp": "Paste the path of GOG Galaxy's data folder. It's normally C:\\ProgramData\\GOG.com\\Galaxy, even when Galaxy itself is on another drive.",
         "opening": {"view": "Opening {title} in GOG Galaxy.",
-                    "install": "Opening {title} in GOG Galaxy. Use the Install button there.",
+                    "install": "Opening GOG Galaxy's install window for {title}. Finish there, then come back.",
                     "uninstall": "Opening {title} in GOG Galaxy. Uninstall is in its settings menu, under Manage installation."}}
 
 
@@ -146,7 +146,9 @@ def own_notes():
 
 
 def link(game, action):
-    return f"goggalaxy://openGameView/gog_{game['_link']}"  # Galaxy installs and uninstalls from this page
+    if action == "install":  # not "installGame": this shows Galaxy's install window, where the folder and language are chosen
+        return f"goggalaxy://installationScreen/{game['_link']}"
+    return f"goggalaxy://openGameView/gog_{game['_link']}"  # Galaxy uninstalls from this page
 
 
 def play(game):

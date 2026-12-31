@@ -16,8 +16,7 @@ PAGE = {"name": "Epic", "time": True, "sells": True,
         "gives": ["cats", "added", "installedAt", "updatedAt", "lastPlayed", "genres", "features", "developer", "installSize", "dlc", "dlcOwned", "dlcUnowned"],
         "fromSteam": ["year", "tags", "publisher"],
         "folderHelp": "Paste the path of the Epic launcher's data folder. It's normally com.epicgames.eglv2 inside your AppData\\Local folder, "
-                      "even when the launcher is on another drive.",
-        "confirmUninstall": "This hands the request to the Epic launcher, which removes the game from your drive."}
+                      "even when the launcher is on another drive."}
 
 
 FEATURES = {

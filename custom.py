@@ -2,9 +2,11 @@
 
 Covers are looked up by title at Steam, GOG, PCGamingWiki and Wikipedia when the user is adding or editing a game. The
 chosen picture is saved in the data folder, so it doesn't depend on those sites afterwards. PCGamingWiki also gives the
-developer, publisher, year and genres. Its rules (https://www.pcgamingwiki.com/wiki/PCGamingWiki:API) allow 60 requests
+developer, publisher, year and genres, and Steam a description. If the game's files have its number at GOG or Steam, those
+are asked about that number first, and their title is the one that's looked for. PCGamingWiki's rules (https://www.pcgamingwiki.com/wiki/PCGamingWiki:API) allow 60 requests
 a minute from a program that says which one it is; one lookup is two or three.
 """
+import html
 import json
 import os
 import re
@@ -19,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 import datafiles
 import loaders
 import logs
+import saves
 import stores
 import system
 import web
@@ -115,6 +118,41 @@ def programs(folder):
     return [c["path"] for c in sorted(found, key=lambda c: (bool(skip.search(os.path.basename(c["path"]))), *rank(c)))]
 
 
+INFO = re.compile(r"goggame-\d{1,20}\.info", re.I)
+NOT_A_GAME = {"0", "480"}  # Steam's number for trying things out, which some programs come with
+
+
+def store_numbers(folder, program=""):
+    """What the files that came with a game say about where it's sold: {"gog": its number, "steam": its number, "title": GOG's name for it}."""
+    found, bases = {}, {}
+    for place in dict.fromkeys(p for p in (folder, os.path.dirname(program)) if p):
+        try:
+            names = os.listdir(place)
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(place, name)
+            try:
+                if INFO.fullmatch(name):
+                    with open(path, "rb") as f:
+                        said = datafiles.parsed(f.read(2_000_000).decode("utf-8-sig"))
+                    number, title = str(said["gameId"]), said["name"]
+                    if re.fullmatch(r"\d{1,20}", number, re.A) and str(said.get("rootGameId") or number) == number:  # the others are DLC
+                        bases[number] = title.strip()[:200] if datafiles.is_text(title) else ""
+                elif name.lower() == "steam_appid.txt" and "steam" not in found:
+                    with open(path, "rb") as f:
+                        number = f.read(100).decode("utf-8-sig").strip("\0 \r\n\t")
+                    if re.fullmatch(r"\d{1,10}", number, re.A) and number not in NOT_A_GAME:
+                        found["steam"] = number
+            except (OSError, ValueError, LookupError, TypeError, AttributeError):  # damaged, or something else with that name
+                continue
+    if len(bases) == 1:  # more of them means that several games share the folder
+        (found["gog"], title), = bases.items()
+        if title:
+            found["title"] = title
+    return found
+
+
 def tidy_path(value, what):
     path = os.path.expandvars(str(value or "").strip().strip('"').strip())
     if not path:
@@ -148,7 +186,8 @@ def inspect(path):
         product = os.path.basename(folder) or os.path.splitext(os.path.basename(program))[0]
     if re.search(r"epic games|unity tech|github|electron", company, re.I):  # the maker of the engine, not of the game
         company = ""
-    return {"program": program, "folder": folder, "choices": choices[:20], "title": readable(product), "developer": company}
+    title = store_numbers(folder, program).get("title") or readable(product)
+    return {"program": program, "folder": folder, "choices": choices[:20], "title": title, "developer": company}
 
 
 # ---------------------------------------------------------------- choosing a file or folder
@@ -188,32 +227,57 @@ def ask_json(address, **query):
     return datafiles.parsed(fetch(address + "?" + urllib.parse.urlencode(query)))
 
 
-def from_steam(title):
-    apps = [(str(i["id"]), i["name"]) for i in ask_json("https://store.steampowered.com/api/storesearch/", term=title, l="english", cc="US")["items"][:6]]
-    if not apps:
-        return []
-    wanted = {"ids": [{"appid": int(n)} for n, _ in apps], "context": {"language": "english", "country_code": "US"},
-              "data_request": {"include_assets": True}}
+# Each of these gives [(title, cover address, facts)], where the address and the facts can be empty.
+
+def names_in(listed):
+    return ", ".join(dict.fromkeys(one["name"].strip() for one in listed or [] if one["name"].strip()))[:200]
+
+
+def filled(**facts):
+    return {k: str(v) for k, v in facts.items() if v}
+
+
+def steam_games(numbers):
+    wanted = {"ids": [{"appid": int(n)} for n in numbers], "context": {"language": "english", "country_code": "US"},
+              "data_request": {"include_assets": True, "include_basic_info": True, "include_release": True}}
     items = ask_json("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/", input_json=json.dumps(wanted))["response"]["store_items"]
-    pictures = {}
+    found = {}
     for i in items:
-        assets = i.get("assets") or {}
+        if not isinstance(i.get("name"), str):  # gone from Steam
+            continue
+        assets, about, date, picture = i.get("assets") or {}, i.get("basic_info") or {}, (i.get("release") or {}).get("steam_release_date"), ""
         name = assets.get("library_capsule_2x") or assets.get("library_capsule")
         if name and assets.get("asset_url_format"):
-            pictures[str(i.get("appid"))] = "https://shared.fastly.steamstatic.com/store_item_assets/" + assets["asset_url_format"].replace("${FILENAME}", name)
-    return [(name, pictures[n]) for n, name in apps if n in pictures]
+            picture = "https://shared.fastly.steamstatic.com/store_item_assets/" + assets["asset_url_format"].replace("${FILENAME}", name)
+        found[str(i.get("appid"))] = (i["name"], picture, {} if i.get("type") else filled(  # another type is a DLC or a demo
+            developer=names_in(about.get("developers")), publisher=names_in((about.get("publishers") or [])[:1]),
+            year=time.gmtime(date).tm_year if type(date) is int and 0 < date < 4e9 else "", summary=html.unescape(about.get("short_description") or "").strip()[:TEXTS["summary"]]))
+    return [found[n] for n in numbers if n in found]
+
+
+def from_steam(title):
+    apps = [str(i["id"]) for i in ask_json("https://store.steampowered.com/api/storesearch/", term=title, l="english", cc="US")["items"][:6]]
+    return steam_games(apps) if apps else []
+
+
+def gog_game(number):
+    page = ask_json(f"https://api.gog.com/v2/games/{number}", locale="en-US")
+    about = page["_embedded"]
+    year = re.match(r"(?:19|20)\d\d", str(about["product"].get("globalReleaseDate") or ""))
+    return [(about["product"]["title"], ((page.get("_links") or {}).get("boxArtImage") or {}).get("href") or "",
+             filled(developer=names_in(about.get("developers")), publisher=names_in([about["publisher"]] if about.get("publisher") else []), year=year and year[0]))]
 
 
 def from_gog(title):
     found = ask_json("https://catalog.gog.com/v1/catalog", limit=6, query="like:" + title, countryCode="US", currencyCode="USD", locale="en-US")
-    return [(p["title"], p["coverVertical"]) for p in found["products"] if p.get("coverVertical")]
+    return [(p["title"], p["coverVertical"], {}) for p in found["products"] if p.get("coverVertical")]
 
 
 def from_wikipedia(title):
     found = ask_json("https://en.wikipedia.org/w/api.php", action="query", format="json", generator="search", gsrsearch=title + " video game",
                      gsrlimit=6, prop="pageimages", piprop="original", pilicense="any")
     pages = sorted((found.get("query") or {}).get("pages", {}).values(), key=lambda p: p["index"])
-    return [(re.sub(r"\s*\((\d{4} )?video game\)$", "", p["title"]), p["original"]["source"]) for p in pages if p.get("original")]
+    return [(re.sub(r"\s*\((\d{4} )?video game\)$", "", p["title"]), p["original"]["source"], {}) for p in pages if p.get("original")]
 
 
 WIKI = "https://www.pcgamingwiki.com/w/api.php"
@@ -235,7 +299,7 @@ def infobox(text):
     genres = [g.strip() for r in rows("taxonomy/genres") for g in r[0].split(",") if g.strip()]
     facts = {"developer": names("developer"), "publisher": names("publisher").split(", ")[0],  # the others are mostly for other countries or later years
               "year": min(years, default=""), "genres": ", ".join(genres)}
-    return cover[1].strip() if cover else "", {k: str(v) for k, v in facts.items() if v}
+    return cover[1].strip() if cover else "", filled(**facts)
 
 
 def from_pcgamingwiki(title):
@@ -259,37 +323,66 @@ def from_pcgamingwiki(title):
 
 
 SOURCES = {"Steam": from_steam, "GOG": from_gog, "Wikipedia": from_wikipedia, "PCGamingWiki": from_pcgamingwiki}  # best covers first
+BY_NUMBER = {"gog": ("GOG", gog_game), "steam": ("Steam", lambda number: steam_games([number]))}
+BEST_FACTS = ("PCGamingWiki", "GOG", "Steam")  # Steam's year can be that of its release there
 
 
-def find_covers(title):
-    """{"covers": [{"title", "from", "url", "exact"}], exact titles first, "facts": of the game with exactly this title, "failed"}"""
+def same_game(title):
+    """What titles of the same game have in common: 2 or II, "&" or "and", and "The" or "Edition" don't matter."""
+    return saves.title_key(title) or key(title)
+
+
+def find_covers(title, folder="", program=""):
+    """{"covers": [{"title", "from", "url", "exact"}], exact titles first, "facts": of the game with exactly this title, "sources": {fact: where it's from},
+    "failed", "known": {"title", "at"} if the game's files say which one it is, or None}
+
+    folder and program are the game's, if its files may be asked.
+    """
     title = str(title or "").strip()[:100]
     if not key(title):
         raise CustomError("Fill in the title first, so there's something to look for.")
 
-    def one(source):
+    def ask(source, look, what):
         try:
-            return [row for row in SOURCES[source](title) if isinstance(row[0], str) and isinstance(row[1], str)]
+            return [row for row in look(what) if isinstance(row[0], str) and row[0].strip() and isinstance(row[1], str)]
         except (OSError, ValueError, LookupError, TypeError, AttributeError):
             return None
 
+    numbers = store_numbers(tidy_path(folder, "folder"), tidy_path(program, "program")) if folder or program else {}
+    known = {"title": numbers["title"], "at": "GOG"} if "title" in numbers else None
+    failed, answers = set(), []  # [(source, whether it's this game for sure, rows)]
     with ThreadPoolExecutor(len(SOURCES)) as pool:
-        answers = dict(zip(SOURCES, pool.map(one, SOURCES)))
+        asked = [(BY_NUMBER[s][0], pool.submit(ask, *BY_NUMBER[s], numbers[s])) for s in BY_NUMBER if s in numbers]
+        for source, answer in asked:
+            rows = answer.result()
+            if rows is None:
+                failed.add(source)
+            elif rows:
+                answers.append((source, True, rows))
+                known = known or {"title": rows[0][0].strip()[:200], "at": source}
+        if known and key(known["title"]):
+            title = known["title"][:100]
+        for source, answer in [(s, pool.submit(ask, s, look, title)) for s, look in SOURCES.items()]:
+            rows = answer.result()
+            if rows is None:
+                failed.add(source)
+            answers.append((source, False, rows or []))
     facts = {}
     want, words, found = key(title), set(re.findall(r"\w{3,}", title.casefold())), []
-    for source, rows in answers.items():
-        for name, url, *more in rows or []:
+    for source, certain, rows in answers:
+        for name, url, about in rows:
             if "soundtrack" in name.casefold() and "soundtrack" not in title.casefold():
                 continue
-            same = key(name) == want
-            if same and more:
-                facts = facts or more[0]
+            same = certain or same_game(name) == same_game(title)
+            if same:
+                facts.setdefault(source, about)
             alike = same or want in key(name) or (key(name) in want and len(key(name)) > 5) or \
                 len(words & set(re.findall(r"\w{3,}", name.casefold()))) * 2 > len(words)
-            if alike and re.fullmatch(r"https://[^\s\"'<>\\]+\.(png|jpe?g|webp|gif)(\?[^\s\"'<>\\]*)?", url, re.I):
+            if alike and re.fullmatch(r"https://[^\s\"'<>\\]+\.(png|jpe?g|webp|gif)(\?[^\s\"'<>\\]*)?", url, re.I) and not any(c["url"] == url for c in found):
                 found.append({"title": name, "from": source, "url": url, "exact": same})
     found.sort(key=lambda c: not c["exact"])
-    return {"covers": found[:12], "facts": facts, "failed": [s for s, rows in answers.items() if rows is None]}
+    sources = {k: s for s in reversed(BEST_FACTS) for k in facts.get(s) or {}}
+    return {"covers": found[:12], "facts": {k: facts[s][k] for k, s in sources.items()}, "sources": sources, "failed": [s for s in SOURCES if s in failed], "known": known}
 
 
 def keep_cover(choice, number):

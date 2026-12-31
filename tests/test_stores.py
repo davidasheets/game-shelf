@@ -389,7 +389,9 @@ class Launching(Case):
         steam, epic, gog = (stores.make_game(s, "5", "x", _link=link) for s, link in (("steam", "5"), ("epic", "ns:item:App"), ("gog", "5")))
         self.assertEqual(store_steam.link(steam, "uninstall"), "steam://uninstall/5")
         self.assertEqual(store_epic.link(epic, "install"), "com.epicgames.launcher://apps/ns:item:App?action=install")
-        self.assertEqual(store_gog.link(gog, "install"), "goggalaxy://openGameView/gog_5")
+        self.assertEqual(store_gog.link(gog, "install"), "goggalaxy://installationScreen/5")
+        for action in ("view", "uninstall"):
+            self.assertEqual(store_gog.link(gog, action), "goggalaxy://openGameView/gog_5")
 
     def test_an_unplugged_drive_does_not_look_like_an_uninstall(self):
         self.replace(system, "drive_ready", lambda path: False)

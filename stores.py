@@ -8,7 +8,7 @@ Windows, that goes in windows.py. A store's file has:
   PAGE              what page.html needs to know: "name", "folderHelp" (where that folder is), "gives" (which of the filters
                     it has information for, by their names in SECTIONS in page.html, for Manage filters), and optionally "fromSteam" (which
                     of them gameinfo.py fills in from Steam: "year", "tags" or "publisher"), "time" (whether it records
-                    time played), "sells" (whether the wishlist can open it), "confirmUninstall" (what to ask first), "opening" ({action: what
+                    time played), "sells" (whether the wishlist can open it), "opening" ({action: what
                     to say}, with {title} for the game) and "slowStart" (whether to say so before the launcher has answered)
   home()            the launcher's folder
   account()         (id, name) of the account signed in last. Either can be ""

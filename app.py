@@ -1175,7 +1175,7 @@ class Handler(BaseHTTPRequestHandler):
                 if action == "inspect":
                     return self.reply(200, custom.inspect(body.get("path")))
                 if action == "covers":
-                    return self.reply(200, custom.find_covers(body.get("title")))
+                    return self.reply(200, custom.find_covers(body.get("title"), str(body.get("folder") or ""), str(body.get("program") or "")))
                 if action == "scan":
                     with lock:
                         here = list(games.values())

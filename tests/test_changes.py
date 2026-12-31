@@ -54,7 +54,7 @@ class Page(Files):
                 (wishlists, "accounts", lambda: {"steam": ("1", "Me"), "gog": ("Me", "Me")}), (wishlists, "READ", {s: self.wishlist for s in ("steam", "gog")}),
                 (deals, "check", lambda *args: 0), (deals, "search", lambda text: [str(text)]), (deals, "due", lambda: False), (giveaways, "ask", lambda source: None),
                 (addons, "update_prices", lambda ids: {"prices": {i: 1 for i in ids}}), (addons, "check_today", lambda games: None), (addons, "daily", dict(addons.daily)), (addons, "whole", set()),
-                (custom, "find_covers", lambda title: {"covers": [str(title)]}), (export, "save", lambda found: "x"), (system, "browse", lambda what, start: ""),
+                (custom, "find_covers", lambda title, *files: {"covers": [str(title)]}), (export, "save", lambda found: "x"), (system, "browse", lambda what, start: ""),
                 (system, "open_folder", self.opened.append), (system, "open_address", self.opened.append), (system, "start_program", lambda *args: self.started.append(args)),
                 (deals, "offered", {}), (app, "last_seen", 0), (app, "removing", {})):
             self.replace(module, name, instead)

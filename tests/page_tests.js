@@ -138,7 +138,7 @@ test("A game that's being installed names its store",()=>{
     bare.store=key;
     same(says("Bare",{begun:true,part:.25,total:4e9}),`${name} Installing Bare… 25%`,`${name}, part known`);
     same(says("Bare",{begun:true,part:null}),`${name} Installing Bare…`,`${name}, part not known`);
-    same(says("Bare",{begun:false,part:null}),`Waiting for ${name} to install Bare…`,`${name}, not begun`);
+    same(says("Bare",{begun:false,part:null}),`Waiting for ${name} to install Bare…Cancelled there? Hide this`,`${name}, not begun`);
   }
   bare.store=store;coming.clear();showLeaving();
 });
@@ -981,6 +981,41 @@ test("Compare DLC with three stores, or one without a list",()=>{
   },own=>({owned:own("Moon"),total:1}),own=>({owned:own("Moon","Sun"),total:2}),own=>({owned:own("Moon","Sun"),total:5,unasked:3}));
   twoStores(id=>{compareDlc(id);same(compared().filter(t=>/lists no|^GOG/.test(t)),["GOG (0)","GOG lists no DLC for this game."],"No list")},own=>({owned:own("Moon"),total:1}),null);
 });
+const installing=(copy,...dlcs)=>run=>twoStores(async id=>{  // Presses Install on that copy, and gives what reached the launcher
+  const real=api,sent=[],d=$("compare"),wait=()=>patient(()=>sent.length||d.open&&d.asking);  // until it's installed or asked about
+  api=async(path,body)=>{if(path==="launch")sent.push(body.id);return {}};
+  try{openGame(id);$("detail").querySelector(`[data-act="install"][data-copy="${copy}"]`).click();await wait();await run(d,sent,wait)}
+  finally{if(d.open)d.close();await patient(()=>!d.asking);api=real;for(const i of ["steam:1","gog:77","epic:77"])coming.delete(i);showLeaving()}
+},...dlcs);
+const some=(...names)=>own=>({owned:own(...names),total:9});
+test("Installing the copy with less DLC warns, and can install the other",async()=>{
+  const texts=d=>[...d.querySelectorAll(".go button")].map(b=>b.textContent);
+  await installing("steam:1",some("Moon"),some("Moon","Sun"))(async(d,sent,wait)=>{
+    same([d.open,sent],[true,[]],"Asked first");
+    same(d.querySelector("[role=alert]").textContent,"You may have more DLC on GOG (2). The Steam copy has 1.","Warning");
+    same(texts(d),["Install from Steam anyway","Install from GOG instead","Cancel"],"Choices");
+    if(!compared().includes("GOG (1)"))throw Error("No comparison");
+    d.querySelectorAll(".go button")[1].click();await wait();
+    same([d.open,sent],[false,["gog:77"]],"The other");
+  });
+  await installing("steam:1",some("Moon"),some("Moon","Sun"))(async(d,sent,wait)=>{d.querySelector(".go button").click();await wait();same(sent,["steam:1"],"Anyway")});
+  await installing("steam:1",some("Moon"),some("Moon","Sun"))(async(d,sent,wait)=>{
+    d.querySelector("[data-close]").click();await patient(()=>!d.asking);await new Promise(r=>setTimeout(r,50));same([d.open,sent,$("detail").open],[false,[],true],"Cancelled");
+    compareDlc($("detail").dataset.id);same([!!d.querySelector(".go"),d.querySelector("h2").textContent],[false,"DLC of Full"],"Only a comparison afterwards");
+  });
+});
+test("Installing asks nothing when no other copy has more DLC",async()=>{
+  for(const [copy,...dlcs] of [["gog:77",some("Moon"),some("Moon","Sun")],["steam:1",some("Moon"),some("Sun")],["steam:1",null,null],["steam:1",some("Moon"),null]])
+    await installing(copy,...dlcs)((d,sent)=>same([d.open,sent],[false,[copy]],copy));
+  await installing("steam:1",null,some("Moon"))((d,sent)=>same([d.querySelector("[role=alert]").textContent,sent],["You may have more DLC on GOG (1). The Steam copy has none.",[]],"None at all"));
+});
+test("With three stores, a list chooses which to install from",()=>installing("steam:1",some("Moon"),some("Moon","Sun"),some("Moon","Sun","Mars"))(async(d,sent,wait)=>{
+  const list=d.querySelector("[data-from]");
+  same(d.querySelector("[role=alert]").textContent,"You may have more DLC on GOG (2) and Epic (3). The Steam copy has 1.","Warning");
+  same([[...list.options].map(o=>o.text),list.value],[["Steam (1 DLC)","GOG (2 DLC)","Epic (3 DLC)"],"steam:1"],"List");
+  list.value="epic:77";compareDlc(d.dataset.id);same(d.querySelector("[data-from]").value,"epic:77","Kept when prices are updated");
+  d.querySelector("[data-install]").click();await wait();same(sent,["epic:77"],"Installed");
+}));
 test("Compare DLC is only offered for a game with DLC in several stores",()=>{
   const offered=id=>{openGame(id);return !!$("detail").querySelector('[data-act="compare"]')};
   twoStores(id=>same(offered(id),true,"Two"),own=>({owned:own("Moon"),total:1}),null);
@@ -1191,16 +1226,16 @@ test("A store that doesn't record time played doesn't say a game wasn't played",
   const g=(store,lastPlayed,minutes=0)=>({minutes,all:[{store,lastPlayed}]});
   same([g("battlenet",5),g("battlenet",null),g("steam",5),g("battlenet",5,30)].map(playedGroup),["Played, time not known","Not played","Not played","Under 2 hours"],"Groups");
 });
-test("Battle.net asks before it uninstalls, and says at once that it's starting",async()=>{
+test("Uninstalling goes straight to the store, which asks itself, and Battle.net says at once that it's starting",async()=>{
   const real=api,sent=[],full=byId.get("steam:1"),copy=full.all[0],was=copy.store;
   let answer;
   copy.store="battlenet";
   try{
-    api=(path,body)=>path==="launch"?(sent.push(body.action),new Promise(done=>answer=done)):real(path,body);
+    api=(path,body)=>path==="launch"?(sent.push(body.action),new Promise(done=>answer=done)):path==="uninstalled"?Promise.resolve({ids:[]}):real(path,body);
     openGame("steam:1");
     $("detail").querySelector('[data-act="uninstall"]').click();await new Promise(r=>setTimeout(r));
-    same([sent,$("ask").open],[[],true],"Asked first");
-    $("ask").close();await new Promise(r=>setTimeout(r));
+    same([sent,$("ask").open],[["uninstall"],false],"Not asked here");
+    answer({});await patient(()=>leaving.has(copy.id));leaving.delete(copy.id);showLeaving();sent.length=0;
     $("detail").querySelector('[data-act="play"]').click();await new Promise(r=>setTimeout(r));
     same([sent,$("toast").textContent],[["play"],"Starting Full through Battle.net. This can take a moment."],"While it waits");
     answer({});
@@ -1285,6 +1320,42 @@ test("Dragging the divider changes both sides and is remembered",roomy(()=>{
   same([document.body.classList.contains("sizing"),document.activeElement===$("split")],[false,false],"Let go");
   $("split").dispatchEvent(new MouseEvent("dblclick"));same(widths(),[240,240,"240"],"Double-clicked");
 }));
+test("More than two installs and uninstalls can be rolled up into one",()=>{
+  const [a,b,c,e]=lib.games,box=$("leaveBusy"),all=()=>[...box.children].map(x=>x.dataset.busy||x.textContent),until=Infinity,HIDE="Cancelled there? Hide this",ONE="Cancelled there? Hide the one waiting";
+  try{
+    coming.clear();leaving.clear();rolled=false;
+    leaving.set(a.id,{game:a,until,part:0});leaving.set(b.id,{game:b,until,part:.5});showLeaving();
+    same(all(),[a.id,HIDE,b.id],"Two stay as they are");
+    coming.set(c.id,{game:c,until,begun:true,part:.1,total:1e9});showLeaving();
+    same(all(),["Show as one ▴",a.id,HIDE,b.id,c.id],"Three get a button");
+    box.firstChild.focus();box.firstChild.click();
+    same([all(),box.firstChild.getAttribute("aria-expanded"),document.activeElement===box.firstChild],[["Installing 1 · Uninstalling 1 · Waiting for the store: 1 ▾",ONE],"false",true],"As one");
+    same([box.querySelector("progress").value,$("stripBusy").children.length,$("stripBusy").textContent],[30,1,"3 ▾"],"How far, and with the left panel folded");
+    coming.set(e.id,{game:e,until,begun:false,part:null});showLeaving();same(all(),["Installing 1 · Uninstalling 1 · Waiting for the store: 2 ▾","Cancelled there? Hide the 2 waiting"],"Stays that way with one more");
+    coming.clear();showLeaving();same(all(),[a.id,HIDE,b.id],"Two left are shown by themselves");
+    coming.set(c.id,{game:c,until,begun:false,part:null});showLeaving();same(all().length,2,"Remembered");
+    box.firstChild.click();same(all(),["Show as one ▴",a.id,HIDE,b.id,c.id,HIDE],"Rolled out");
+    box.firstChild.click();box.lastChild.click();same(all(),[b.id],"Hides only those that wait");
+    leaving.get(a.id).hidden=coming.get(c.id).hidden=false;rolled=false;showLeaving();
+    box.children[1].click();same(byId.get($("detail").dataset.id).all.some(x=>x.id===a.id),true,"Opens its game");
+  }finally{coming.clear();leaving.clear();rolled=false;showLeaving();if($("detail").open)$("detail").close()}
+});
+test("A message that a store is awaited can be hidden, and comes back once the store starts",()=>{
+  const g=byId.get("steam:1").all[0],box=$("leaveBusy"),until=Infinity,row=()=>$("detail").querySelector(`[data-leaving="${g.id}"]`);
+  try{
+    for(const [kind,wait,start] of [[leaving,{part:0},{part:.4}],[coming,{begun:false,part:null},{begun:true,part:.4,total:1e9}]]){
+      const x={game:g,until,...wait};
+      coming.clear();leaving.clear();kind.set(g.id,x);openGame("steam:1");
+      same([box.children.length,box.lastChild.title,row().hidden,$("stripBusy").children.length],[2,"Only hides this message. To cancel, use Steam.",false,1],"Waiting");
+      box.lastChild.querySelector("u").click();
+      same([box.children.length,row().hidden,$("stripBusy").children.length,kind.has(g.id)],[0,true,0,true],"Hidden, but still watched");
+      Object.assign(x,start);showLeaving();
+      same([box.children.length,box.textContent.includes("40%"),row().hidden,!!row().querySelector("button")],[1,true,false,false],"Back with its progress, and no way to hide it");
+      Object.assign(x,{hidden:false,...wait});showLeaving();row().querySelector("button").click();
+      same([box.children.length,row().hidden],[0,true],"Hidden from the game's window");
+    }
+  }finally{coming.clear();leaving.clear();showLeaving();$("detail").close()}
+});
 test("The left side folds away, stays that way and shows what matters",roomy(async()=>{
   const seen=e=>e.getClientRects().length>0,key=()=>document.dispatchEvent(new KeyboardEvent("keydown",{key:"b",ctrlKey:true,bubbles:true,cancelable:true}));
   try{
@@ -1548,6 +1619,21 @@ test("Games found in a folder are chosen and added one by one",()=>{
     same(inspected.length,4,"Each was looked at");
   });
 });
+test("A custom game's files say which game it is, unless a title was typed",()=>answering("custom",body=>{
+  if(body.action==="inspect")return {program:"D:\\Invented\\M\\m.exe",folder:"D:\\Invented\\M",choices:[],title:"m final",developer:"File Dev"};
+  if(body.action==="covers")return body.folder?{covers:[{title:"Moon 2",from:"Steam",url:"https://example.com/a.jpg",exact:true}],known:{title:"Moon 2",at:"Steam"},failed:[],
+    facts:{developer:"Wiki Dev",year:"2009",summary:"Fun"},sources:{developer:"PCGamingWiki",year:"PCGamingWiki",summary:"Steam"}}:{covers:[],facts:{},sources:{},failed:[],known:null};
+},async sent=>{
+  const d=$("own"),says=()=>d.querySelector("[data-csay]").textContent,asked=()=>sent.filter(b=>b.action==="covers");
+  editOwn();const f=d.querySelector("form");f.program.value="D:\\Invented\\M\\m.exe";f.program.onchange();
+  await patient(()=>says().includes("Filled"));
+  same([f.title.value,f.developer.value,f.year.value,f.summary.value],["Moon 2","Wiki Dev","2009","Fun"],"Filled in");
+  same(says(),"Its files say that it's “Moon 2” on Steam. Filled in the developer, release year and description from PCGamingWiki and Steam. ","What was done");
+  same([asked().length,asked()[0].program],[1,"D:\\Invented\\M\\m.exe"],"Asked once, with the files");
+  f.title.value="Sun";f.title.onchange();await patient(()=>says().includes("No cover"));
+  same([asked()[1],f.title.value],[{action:"covers",title:"Sun"},"Sun"],"A typed title goes by itself");
+  d.close();
+}));
 test("What was typed for a custom game stays when it can't be saved",()=>answering("custom",body=>body.action==="save"?{error:"custom-games.json couldn't be saved."}:{covers:[],facts:{},failed:[]},async()=>{
   const d=$("own");editOwn();const f=d.querySelector("form");f.title.value="Mine";f.requestSubmit();await patient(()=>d.querySelector(".wrong").textContent);
   same([d.open,f.title.value,d.querySelector(".wrong").textContent,f.querySelector(".main").disabled],[true,"Mine","custom-games.json couldn't be saved.",false],"Still there");d.close();

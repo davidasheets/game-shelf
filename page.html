@@ -53,10 +53,10 @@ h1{font-size:18px;margin:0 8px 12px}
 /* stays in the corner while the window scrolls, without taking up a line */
 #detail h2{padding-right:32px}.shut{position:sticky;top:0;height:0;z-index:3;text-align:right}.shut .btn{width:34px;height:34px;padding:0;margin:-8px -8px 0 0}
 .dlc{margin:12px 0 0}.dlc summary{cursor:pointer;font-weight:600}.dlc ul{margin:6px 0 0;padding-left:22px;max-height:220px;overflow:auto}.dlc small{display:block;margin-top:6px;color:var(--dim)}.dlc a{color:inherit}.cost{color:var(--dim);margin-left:4px}.dlc .dlc{margin-left:14px}
-#compare h3{margin:18px 0 4px}#compare h4{margin:0 0 4px}#compare ul{margin:0;padding-left:18px}#compare a{color:inherit}#compare small{color:var(--dim)}#compare .both{columns:2 300px;column-gap:24px}#compare .each li small{display:block}#compare .each{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 24px}#compare table{width:100%;border-collapse:collapse}#compare th,#compare td{text-align:left;padding:4px 14px 4px 0;border-bottom:1px solid var(--line);vertical-align:top}#compare s{color:var(--dim)}#compare .acts{position:sticky;bottom:-20px;background:var(--panel);margin:14px 0 -20px;padding:10px 0 20px}p.dlc{color:var(--dim)}
+#compare h3{margin:18px 0 4px}#compare h4{margin:0 0 4px}#compare ul{margin:0;padding-left:18px}#compare a{color:inherit}#compare small{color:var(--dim)}#compare .both{columns:2 300px;column-gap:24px}#compare .each li small{display:block}#compare .each{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 24px}#compare table{width:100%;border-collapse:collapse}#compare th,#compare td{text-align:left;padding:4px 14px 4px 0;border-bottom:1px solid var(--line);vertical-align:top}#compare s{color:var(--dim)}#compare .acts{position:sticky;bottom:-20px;background:var(--panel);margin:14px 0 -20px;padding:10px 0 20px}#compare .go{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}p.dlc{color:var(--dim)}
 .leave{flex:1 0 100%;color:var(--dim)}.leave progress,.busy progress{display:block;width:100%;height:8px;margin-top:4px;accent-color:var(--accent)}
 .busy{margin:0 8px 8px;color:var(--dim)}.busy:empty{display:none}
-.leave,#leaveBusy>button{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-left:4px solid var(--accent);border-radius:6px;padding:8px 10px;color:var(--text)}#leaveBusy{margin:0 0 8px}#leaveBusy>button+button{margin-top:6px}#leaveBusy>button{display:block;width:100%;text-align:left;font:inherit}#leaveBusy>button:hover,#stripBusy>button:hover{border-color:var(--accent)}#stripBusy>button{width:44px;padding:5px 2px;border-radius:6px;font:inherit;font-size:12px;color:inherit;background:none;border:1px solid transparent}
+.leave,#leaveBusy>button{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-left:4px solid var(--accent);border-radius:6px;padding:8px 10px;color:var(--text)}#leaveBusy{margin:0 0 8px}#leaveBusy>button+button{margin-top:6px}#leaveBusy>button{display:block;width:100%;text-align:left;font:inherit}#leaveBusy>button:hover,#stripBusy>button:hover{border-color:var(--accent)}#leaveBusy>button:has(+.hide){border-bottom:0;border-radius:6px 6px 0 0;padding-bottom:2px}#leaveBusy>button.hide{margin-top:0;border-top:0;border-radius:0 0 6px 6px;padding-top:2px;color:var(--dim);font-size:12px}#leaveBusy>.hide u,.leave .link{color:var(--accent)}#leaveBusy>.hide u{white-space:nowrap}#leaveBusy>.roll[aria-expanded=true]{background:none;border-color:transparent;padding:2px 10px;color:var(--dim);text-align:right}#stripBusy>button{width:44px;padding:5px 2px;border-radius:6px;font:inherit;font-size:12px;color:inherit;background:none;border:1px solid transparent}
 #size{width:88px;accent-color:var(--accent)}
 .warn{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;background:var(--panel)}
 .warn span{flex:1 1 300px}
@@ -1594,18 +1594,20 @@ function editOwn(g,from){
   };
   const sizing=()=>{d.querySelector("[data-size]").hidden=f.autoSize.checked};
   const find=async()=>{
-    const title=f.title.value.trim(),mine=++turn;
+    const title=f.title.value.trim(),mine=++turn,typed=title!==(filled.title??g?.title);  // a title the user typed counts for more than the game's files
     if(!title)return say("Fill in the title first.");
     looked=title;say(`Looking for “${title}” on Steam, GOG, PCGamingWiki and Wikipedia…`);
     try{
-      const {covers,facts,failed}=await own({action:"covers",title});
+      const {covers,facts,sources,failed,known}=await own({action:"covers",title,...(typed||from?.loose?{}:{folder:f.folder.value,program:f.program.value})});
       if(mine!==turn||!f.isConnected)return;
+      if(known&&f.title.value.trim()===title){put({title:known.title});looked=f.title.value.trim()}
       offers=covers;
       if(!picked)choice=covers.find(o=>o.exact)?.url||"";
       else if(choice&&choice!==mineAt&&!covers.some(o=>o.url===choice)){picked=false;choice=covers.find(o=>o.exact)?.url||""}
       showCovers();
       const done=put(facts);
-      say((done.length?`Filled in the ${done.map(k=>k==="year"?"release year":k).join(", ").replace(/, ([^,]*)$/," and $1")} from PCGamingWiki. `:"")+(covers.length?covers.some(o=>o.exact)?"":"No exact match, so check these are the right game.":`No cover found for “${title}”. Try a different title, or use your own picture.`)+(failed.length?` Couldn't reach ${failed.join(" or ")}.`:""));
+      const all=l=>l.join(", ").replace(/, ([^,]*)$/," and $1");
+      say((known?`Its files say that it's “${known.title}” on ${known.at}. `:"")+(done.length?`Filled in the ${all(done.map(k=>({year:"release year",summary:"description"})[k]||k))} from ${all([...new Set(done.map(k=>sources[k]))])}. `:"")+(covers.length?covers.some(o=>o.exact)?"":"No exact match, so check these are the right game.":`No cover found for “${title}”. Try a different title, or use your own picture.`)+(failed.length?` Couldn't reach ${failed.join(" or ")}.`:""));
     }catch(e){if(mine===turn)say(e.message)}
   };
   const fill=async(path,found)=>{
@@ -1776,8 +1778,10 @@ function compareDlc(id){
     return [unsold&&`${n(unsold)} more on ${name} ${unsold===1?"isn't":"aren't"} for sale.`,unasked&&`${n(unasked)} more on ${name} ${unasked===1?"hasn't":"haven't"} been looked up yet. <button class="link" data-names>Get online information</button>`].filter(Boolean);
   });
   const sold=sellers.flatMap(c=>(c.dlc.unowned||[]).map(x=>[c.store+":"+x.id,x]));
+  const go=d.asking&&all.find(c=>c.id===d.asking),free=go?all.filter(c=>!c.installed||c===go):[],most=Math.max(...all.map(dlcCount)),chosen=d.querySelector("[data-from]")?.value||go?.id;
+  const install=(c,text)=>`<button class="btn${dlcCount(c)===most?" main":""}" data-install="${esc(c.id)}">${text}</button>`;
   d.dataset.id=id;
-  d.innerHTML=`<h2 id="cmtitle">DLC of ${esc(g.title)}</h2><p class="meta" style="margin:0">Matched by name, so this is only a guide. Stores name and bundle DLC differently: what one lists by itself can be part of the game, or of other DLC, in another.</p>
+  d.innerHTML=`<h2 id="cmtitle">${go?`Install ${esc(g.title)} from ${STORES[go.store]}?`:`DLC of ${esc(g.title)}`}</h2>${go?`<p role="alert"><b>You may have more DLC on ${listOf(all.filter(c=>dlcCount(c)>dlcCount(go)).map(c=>`${esc(storeAndSharer(c))} (${n(dlcCount(c))}${c.installed?", already installed":""})`))}.</b> The ${STORES[go.store]} copy has ${dlcCount(go)?n(dlcCount(go)):"none"}.</p>`:""}<p class="meta" style="margin:0">Matched by name, so this is only a guide. Stores name and bundle DLC differently: what one lists by itself can be part of the game, or of other DLC, in another.</p>
    <h3>Owned in ${all.length===2?"both stores":"more than one store"} (${n(both.length)})</h3>${both.length?`<ul class="both">${both.map(r=>`<li>${esc(r.name)}${all.length>2?`<small> · ${owned(r).map(c=>STORES[c.store]).join(", ")}</small>`:""}</li>`).join("")}</ul>`:'<p class="meta">None</p>'}
    <h3>Owned in one store only</h3><div class="each">${all.map(c=>{
      const only=rows.filter(r=>owned(r).length===1&&r.in[c.store]?.owned);
@@ -1785,13 +1789,27 @@ function compareDlc(id){
    <h3>Not owned in any store (${n(none.length)})</h3>${none.length?`<table><thead><tr><th>DLC</th>${sellers.map(c=>`<th>${STORES[c.store]}</th>`).join("")}</tr></thead><tbody>${none.map(r=>`<tr><td>${esc(r.name)}</td>${sellers.map(c=>{const x=r.in[c.store];return `<td>${x?`<span${best(r)!==null&&x.price?.[0]===best(r)?' class="hit"':""}>${dlcCost(x)}</span> ${link(c,x,"View")}`:"<small>Not listed</small>"}</td>`}).join("")}</tr>`).join("")}</tbody></table>`:'<p class="meta">None that we have a name for</p>'}
    ${left.map(t=>`<p class="meta" style="margin:6px 0 0">${t}</p>`).join("")}
    ${sold.length?`<p class="meta" role="status" style="margin:10px 0 0">${pricedOn(sold.map(([,x])=>x))}</p>`:""}
-   <div class="acts">${sold.length?`<button class="btn" data-prices title="Asks ${listOf(sellers.map(c=>STORES[c.store]))} in US dollars. Only the DLC's numbers are sent.">Update prices</button>`:""}<button class="btn" data-close style="margin-left:auto">Close</button></div>`;
+   <div class="acts">${sold.length?`<button class="btn" data-prices title="Asks ${listOf(sellers.map(c=>STORES[c.store]))} in US dollars. Only the DLC's numbers are sent.">Update prices</button>`:""}${go?`<span class="go">${free.length>2?`<label>Install from <select data-from>${free.map(c=>`<option value="${esc(c.id)}"${c.id===chosen?" selected":""}>${esc(storeAndSharer(c))} (${n(dlcCount(c))} DLC)</option>`).join("")}</select></label><button class="btn main" data-install>Install</button>`
+     :install(go,`Install from ${STORES[go.store]} anyway`)+free.filter(c=>c!==go).map(c=>install(c,`Install from ${STORES[c.store]} instead`)).join("")}<button class="btn" data-close>Cancel</button></span>`
+    :'<button class="btn" data-close style="margin-left:auto">Close</button>'}</div>`;
   d.asks=sold.map(([i])=>i);
   if(!d.open){d.showModal();d.scrollTop=0}
+}
+// The copy to install: this one, unless another may have more DLC and the user picks that. null if they'd rather not install.
+const dlcCount=c=>c.dlc?.owned.length||0;
+function copyToInstall(id,g){
+  const d=$("compare"),all=dlcCopies(id);
+  if(!all.some(c=>c.id===g.id)||!all.some(c=>dlcCount(c)>dlcCount(g)))return g;
+  return new Promise(done=>{
+    d.innerHTML="";d.returnValue="";d.asking=g.id;
+    d.addEventListener("close",()=>{d.asking=null;done(all.find(c=>c.id===d.returnValue)||null)},{once:true});
+    compareDlc(id);
+  });
 }
 $("compare").addEventListener("click",attempt(async e=>{
   const d=$("compare"),b=e.target;
   if(b===d||"close" in b.dataset)return d.close();
+  if("install" in b.dataset)return d.close(b.dataset.install||d.querySelector("[data-from]").value);
   if("names" in b.dataset){d.close();$("detail").close();return $("online").click()}
   if(!("prices" in b.dataset))return;
   const id=d.dataset.id,at=()=>d.open&&d.dataset.id===id;
@@ -1922,6 +1940,7 @@ $("detail").addEventListener("click",attempt(async e=>{
     return;
   }
   if(act==="compare")return compareDlc(entry.id);
+  if(act==="quiet")return hideWaiting([hit.dataset.copy]);
   if(act==="online"){$("detail").close();return $("online").click()}
   if(act==="hide"){
     const on=!entry.hid;
@@ -1934,8 +1953,8 @@ $("detail").addEventListener("click",attempt(async e=>{
     if(name){await changeCat({op:"add",name,ids:entry.all.map(c=>c.id)});openGame(entry.id)}
     return;
   }
-  const g=entry.all.find(c=>c.id===hit.dataset.copy);
-  if(act==="uninstall"&&ABOUT[g.store]?.confirmUninstall&&!await ask({title:`Uninstall ${g.title}?`,text:ABOUT[g.store].confirmUninstall,ok:"Uninstall"}))return;
+  let g=entry.all.find(c=>c.id===hit.dataset.copy);
+  if(act==="install"&&!(g=await copyToInstall(entry.id,g)))return;
   if(act==="forget"){if(await forget([g.id],g.title)){const next=entries.find(x=>x.all.some(c=>entry.all.includes(c)||entry.all.some(o=>o.id===c.id)));next?openGame(next.id):$("detail").close()}return}
   if(act==="edit")return editOwn(g);
   if(act==="unlist"){
@@ -1947,7 +1966,7 @@ $("detail").addEventListener("click",attempt(async e=>{
   const opening=(ABOUT[g.store]?.opening?.[act]||`Opening ${STORES[g.store]}. Finish there, then come back.`).replace("{title}",()=>g.title),starting=`Starting ${g.title} through ${STORES[g.store]}. This can take a moment.`;
   if(ABOUT[g.store]?.slowStart&&!(act==="play"&&g.loader)&&["play","install","view"].includes(act))toast(act==="play"?starting:opening); // the answer waits for the launcher
   await api("launch",{id:g.id,action:act,path:hit.dataset.path});
-  if(act==="install"){settled.delete(g.id);if(!coming.has(g.id))coming.set(g.id,{game:g,until:Date.now()+2*PATIENCE,part:null,begun:false});showLeaving()}
+  if(act==="install"){settled.delete(g.id);if(!coming.has(g.id)||waits(coming.get(g.id)))coming.set(g.id,{game:g,until:Date.now()+2*PATIENCE,part:null,begun:false});showLeaving()}
   if(act==="uninstall"){leaving.set(g.id,{game:g,until:Date.now()+PATIENCE,part:0});showLeaving()}
   if(act==="play"&&g.loader)return toast(`Starting ${fileName(g.loader.path)} for ${g.title}. This can take a moment.`);
   if(act==="play"&&g.custom)return toast(`Starting ${g.title}. This can take a moment.`);
@@ -2618,7 +2637,11 @@ $("refresh").onclick=async()=>{$("refresh").disabled=true;await reload();$("refr
 const leaving=new Map(); // copies sent to their store to be uninstalled: {game, until: when to stop looking, part: how much is removed}
 const coming=new Map();  // copies being installed: the same, plus begun: whether the store has started. part is null when unknown
 const settled=new Set(); // installs already dealt with, so they aren't noticed twice
+let rolled=false;  // whether more than two of them are shown as one
 const PATIENCE=5*60000;  // without any change, it was probably cancelled in the store
+// Whether its store hasn't started yet. Only then can its message be hidden: beside progress, that would look like a way to cancel.
+const waits=x=>coming.get(x.game.id)===x?!x.begun:!(x.part>=.005);
+const hiding=x=>`Only hides this message. To cancel, use ${STORES[x.game.store]}.`;
 function showLeaving(){
   const line=(x,name)=>{
     const store=STORES[x.game.store],on=x.part>=.005,pc=Math.min(99,Math.round(x.part*100));
@@ -2634,24 +2657,44 @@ function showLeaving(){
   };
   for(const row of $("detail").querySelectorAll("[data-leaving]")){
     const x=leaving.get(row.dataset.leaving),y=coming.get(row.dataset.leaving);
-    row.hidden=!x&&!y;row.innerHTML=x?line(x,false):y?inLine(y,false):"";
+    const z=x||y,html=!z||z.hidden&&waits(z)?"":(x?line(x,false):inLine(y,false))+(waits(z)?` <button class="link" data-act="quiet" data-copy="${esc(z.game.id)}" title="${esc(hiding(z))}">Hide this</button>`:"");
+    row.hidden=!html;if(row.shown!==html)row.innerHTML=row.shown=html;
   }
   const small=(x,part)=>`<span>${part==null?"…":part+"%"}</span><progress max="100"${part==null?"":` value="${part}"`} aria-label="${esc(x.game.title)}"></progress>`;
-  const all=[...[...leaving.values()].map(x=>[x,line(x,true),null]),...[...coming.values()].map(x=>[x,inLine(x,true),x.begun&&x.part!==null?Math.min(99,Math.floor((x.part||0)*100)):null])];
-  busyButtons($("stripBusy"),all.map(([x,text,part])=>[x,small(x,part),`${plain(text)} Click to show the game.`]));
-  busyButtons($("leaveBusy"),all.map(([x,text])=>[x,text,"Show the game"]));
+  const all=[...[...leaving.values()].map(x=>[x,line(x,true),null]),...[...coming.values()].map(x=>[x,inLine(x,true),x.begun&&x.part!==null?Math.min(99,Math.floor((x.part||0)*100)):null])].filter(([x])=>!(x.hidden&&waits(x)));
+  const strip=all.map(([x,text,part])=>[x,small(x,part),`${plain(text)} Click to show the game.`]),side=all.flatMap(([x,text])=>[[x,text,"Show the game"],...(waits(x)?[[null,"Cancelled there? <u>Hide this</u>",hiding(x),[x.game.id]]]:[])]);
+  if(all.length>2&&rolled){
+    const on=[...leaving.values()].filter(x=>x.part>=.005),begun=[...coming.values()].filter(x=>x.begun),wait=all.length-on.length-begun.length,known=[...on,...begun].filter(x=>x.part!==null);
+    const says=[begun.length&&`Installing ${begun.length}`,on.length&&`Uninstalling ${on.length}`,wait&&`Waiting for the store: ${wait}`].filter(Boolean).join(" · ");
+    const bar=on.length+begun.length?`<progress max="100"${known.length?` value="${Math.min(99,Math.floor(known.reduce((n,x)=>n+x.part,0)/known.length*100))}"`:""} aria-label="Progress of all"></progress>`:"";
+    strip.splice(0,Infinity,[null,`<span>${all.length} ▾</span>${bar}`,`${says}. Click to show each game.`]);side.splice(0,Infinity,[null,`${says} ▾${bar}`,"Show each game"]);
+    const quiet=all.map(([x])=>x).filter(waits).map(x=>x.game.id);
+    if(quiet.length)side.push([null,`Cancelled there? <u>Hide the ${quiet.length===1?"one":quiet.length} waiting</u>`,`Only hides ${quiet.length===1?"this message":"these messages"}. To cancel, use the store.`,quiet]);
+  }else if(all.length>2){strip.unshift([null,"<span>▴</span>","Show these as one"]);side.unshift([null,"Show as one ▴","Roll these up, so they take less room"])}
+  busyButtons($("stripBusy"),strip);busyButtons($("leaveBusy"),side);
+}
+// Game-Shelf keeps watching these, so they show again once the store starts.
+function hideWaiting(ids){
+  for(const id of ids)for(const x of [leaving.get(id),coming.get(id)])if(x&&waits(x))x.hidden=true;
+  showLeaving();
 }
 // The buttons stay while what they say changes every second, or a click in between would be lost.
 const plain=html=>{const t=document.createElement("template");t.innerHTML=html;return t.content.textContent};
-function busyButtons(box,all){
+function busyButtons(box,all){  // all: [[the copy, or null for the button that rolls them up or out, what it says, its hint, and for one that hides messages: whose]]
   while(box.children.length>all.length)box.lastElementChild.remove();
-  all.forEach(([x,html,title],i)=>{
+  all.forEach(([x,html,title,quiet],i)=>{
     const b=box.children[i]||box.appendChild(document.createElement("button"));
-    b.dataset.busy=x.game.id;if(b.title!==title)b.title=title;
+    b.className=x?"":quiet?"hide":"roll";b.quiet=quiet;
+    if(x)b.dataset.busy=x.game.id;else delete b.dataset.busy;
+    if(x||quiet)b.removeAttribute("aria-expanded");else b.setAttribute("aria-expanded",!rolled);
+    if(b.title!==title)b.title=title;
     if(b.shown!==html)b.innerHTML=b.shown=html;
   });
 }
 for(const box of [$("stripBusy"),$("leaveBusy")])box.addEventListener("click",e=>{
+  const quiet=e.target.closest(".hide")?.quiet;
+  if(quiet)return hideWaiting(quiet);
+  if(e.target.closest(".roll")){rolled=!rolled;return showLeaving()}
   const id=e.target.closest("[data-busy]")?.dataset.busy;
   if(id)openCopy(id);
 });

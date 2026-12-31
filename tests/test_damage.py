@@ -333,7 +333,7 @@ class Websites(Files):
                     self.check_kinds(cover, {"title": "x", "from": "x", "url": "x", "exact": True})
                     self.assertTrue(cover["title"] and cover["url"] and cover["from"] in custom.SOURCES, cover)
                     self.check_address(cover["url"])
-                self.assertLessEqual(covers["facts"].keys(), {"developer", "publisher", "year", "genres"})
+                self.assertLessEqual(covers["facts"].keys(), {"developer", "publisher", "year", "genres", "summary"})
                 self.assertTrue(datafiles.are_texts(list(covers["facts"].values())), covers["facts"])
             elif step == "update":
                 found = ask(updates.check, "1.2.0", True)

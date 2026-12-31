@@ -21,7 +21,6 @@ STARTER = "Battle.net Launcher.exe"  # what the Start menu opens. It updates Bat
 PAGE = {"name": "Battle.net", "slowStart": True,
         "gives": ["installedAt", "updatedAt", "lastPlayed", "genres", "developer", "publisher"],
         "folderHelp": "Paste the path of the folder Battle.net is in, such as D:\\Battle.net.",
-        "confirmUninstall": "This starts Battle.net's own uninstaller, which removes the game from your drive. Windows may ask for permission first.",
         "opening": {"install": "Opening {title} in Battle.net. Use the Install button there. If it still says Play, press that first.",
                     "uninstall": "Starting Battle.net's uninstaller for {title}."}}
 SIGN_IN_WAIT, ANSWER_WAIT, TRIES = 60, 5, 5  # seconds, seconds, and how often a command is given before giving up
