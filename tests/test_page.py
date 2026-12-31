@@ -68,6 +68,7 @@ def run_page():
         case.replace(gameinfo, "table", {"gog": {}, "steam": {}})
         case.replace(addons, "table", {"steam": {}, "gog": {}})
         fill()
+        case.replace(app, "refresh", lambda: None)  # the page does that by itself now and then, and the games here, which no store has, would change
         case.replace(online, "ALL", {name: lambda games, name=name: f"{name}: {len(games)} games" for name in online.ALL})  # none goes online
 
         def offline(source):

@@ -1163,7 +1163,8 @@ const measuringWith=async(version,sizes,run)=>{  // the server's answers, given 
     if(url==="/api/library"){asked.push("library");return reply(after)}
     return real(url,o);
   };
-  try{take(JSON.parse(JSON.stringify(data)));await run(async()=>{answer();await new Promise(r=>setTimeout(r,20))},asked)}finally{window.fetch=real}
+  try{take(JSON.parse(JSON.stringify(data)));await run(async()=>{answer();await new Promise(r=>setTimeout(r,20))},asked)}
+  finally{window.fetch=async(url,o)=>url==="/api/library"?reply(after):real(url,o);answer?.();await patient(()=>!measuring);window.fetch=real}  // also after a failure, or the next ones wait forever
 };
 const measuringSaid=()=>$("info").textContent.includes("still measuring"),fullSize=()=>entries.find(g=>g.title==="Full").size;
 test("A new size is shown as soon as it's measured",()=>measuringWith(2,[null,7e9],async(finish,asked)=>{

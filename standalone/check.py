@@ -6,6 +6,7 @@ and closes it again. It ends with an error if anything is wrong, which stops a r
 All of that happens on a desktop of its own that's never shown, so no windows appear while you work. To see them, add --show.
 """
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -137,6 +138,45 @@ def check_update(built, place):
     try_update(exe, lambda data: signed("main", data), lambda data: signed("spare", data))
 
 
+# Goes into the unpacked web.py of a copy made here: GitHub's answers come from a folder, and once a file called "go" is there,
+# the server is asked to install the update, with the same request that the button on the page sends.
+MADE_UP = """
+
+import json, os, threading, time
+RELEASE = %r
+
+
+def made_up(request, timeout):
+    return open(os.path.join(RELEASE, request.full_url.rpartition("/")[2]), "rb")
+
+
+def press():
+    while not os.path.exists(os.path.join(RELEASE, "go")):
+        time.sleep(.1)
+    import __main__ as app
+    body = json.dumps({"action": "install", "version": "99.0.0"}).encode()
+    with urllib.request.urlopen(urllib.request.Request(app.URL + "api/updates", body, {"X-Token": app.TOKEN}), timeout=60) as reply:
+        reply.read()
+
+
+opener.open = made_up
+threading.Thread(target=press, daemon=True).start()
+"""
+
+
+def release(folder, new, signature):
+    """Version 99.0.0 as GitHub would describe it."""
+    assets = []
+    os.makedirs(folder)
+    for name, data in (("Game-Shelf.exe", new), ("Game-Shelf.exe.sig", signature)):
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(data)
+        assets.append({"name": name, "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+                       "browser_download_url": f"https://github.com/davidasheets/game-shelf/releases/download/v99.0.0/{name}"})
+    with open(os.path.join(folder, "latest"), "w", encoding="utf-8") as f:
+        json.dump({"tag_name": "v99.0.0", "assets": assets}, f)
+
+
 def try_update(exe, first_signature, second_signature):
     """Without a second signature, the exe shouldn't accept the first. With one, the first is for a file that's no program."""
     home = os.path.join(os.path.dirname(exe), "Game-Shelf-data")
@@ -170,6 +210,11 @@ def try_update(exe, first_signature, second_signature):
     try:
         wait(40, lambda: "Game-Shelf" in windows(first) and drawing(home))
         time.sleep(2)
+        if second_signature:  # for the copy that opens next: it's only unpacked again for another version
+            made = os.path.join(os.path.dirname(exe), "release")
+            release(made, after, second_signature(after))
+            with open(os.path.join(home, "program", "web.py"), "a", encoding="utf-8") as f:
+                f.write(MADE_UP % made)
         replace(first, b"This isn't a program." if second_signature else after, first_signature)
         told = wait(40, lambda: next((w for title, w in windows(first).items() if title == "Game-Shelf"), None) if not drawing(home) else None)
         check("an update that doesn't work is undone, and says so" if second_signature else "an update signed by someone else is refused, and says so", told)
@@ -183,9 +228,10 @@ def try_update(exe, first_signature, second_signature):
             return
         time.sleep(2)
         old = app.pid
-        replace(app, after, second_signature)
+        with open(os.path.join(made, "go"), "w"):
+            pass
         app = wait(60, lambda: opened(old))
-        check("an update signed with the spare key opens the new version", app)
+        check("an update signed with the spare key is downloaded, put in place and opened", app)
         with open(exe, "rb") as f:
             check("the new version is in place of the old one", f.read() == after)
         check("nothing is left of the update", cleared())

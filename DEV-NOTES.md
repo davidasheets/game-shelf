@@ -152,6 +152,12 @@ That goes on for ten minutes, or until it finds something. Then it gives the com
 
 `tests/test_closing.py` runs the real program with made-up websites, closes it in the middle of each look-up, and starts it again. A new look-up needs `start_over`, an entry in `LEFT` in `online.py`, and a case there.
 
+`tests/test_running.py` also runs the real program: opened twice, left alone, and installing an update up to the moment it hands over to the new version. `standalone/check.py` does the rest of that with the real exe. It has generous time limits for a library of 10,000 games too.
+
+`tests/test_registry.py` puts wrong values in every place where a launcher leaves something in the registry. The registry is made up there, so the PC's own is never touched. Read it only with `reg_text` and `reg_folder` in `windows.py`, which give None for anything unusable.
+
+GitHub runs the unit tests on every push, and builds the exe and checks it beside them (`.github/workflows/tests.yml`). That exe is thrown away.
+
 A new field in a data file needs a good sample in `GOOD` in `tests/test_malformed.py`. Both the fixed and the random damage tests work from those.
 
 Save with `datafiles.save`, which tries again for a moment when another program has the file open and says `NotSaved` if it stays that way. When a command changes something in memory before saving it, or saves more than one file, do that within `datafiles.change(...)`: then either all of it happens or nothing does.

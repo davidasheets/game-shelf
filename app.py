@@ -1296,8 +1296,9 @@ def stop_with_window(server):
 
 
 def already_running():
+    """Whether it's Game-Shelf that has the port. One that has just been started answers only once it has read the stores."""
     try:
-        with urllib.request.urlopen(URL + "api/hello", timeout=2) as r:
+        with urllib.request.urlopen(URL + "api/hello", timeout=20) as r:
             return json.load(r).get("app") == "game-shelf"
     except (OSError, ValueError):
         return False

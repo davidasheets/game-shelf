@@ -38,8 +38,27 @@ def reg_value(root, key, name):
     try:
         with winreg.OpenKey(root, key) as k:
             return winreg.QueryValueEx(k, name)[0]
-    except OSError:
+    except (OSError, ValueError):  # ValueError: a name that only Windows itself could make
         return None
+
+
+def reg_text(root, key, name):
+    """A value that should be text, or None. Any program can write there, so it may be of another kind, or have what no text of ours can."""
+    value = reg_value(root, key, name)
+    if not isinstance(value, str):
+        return None
+    value = value.partition("\0")[0].strip()
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:  # half a character
+        return None
+    return value or None
+
+
+def reg_folder(root, key, name):
+    """A value that should be the full path of a folder, or None. Whether it's there is for the caller to see."""
+    path = os.path.expandvars(reg_text(root, key, name) or "").strip('" ')
+    return path if is_full_path(path) and not re.match(r"[\\/]{2}\.[\\/]", path) else None  # \\.\NUL is a device, where Windows says every file exists
 
 
 def private_folder():
@@ -48,11 +67,11 @@ def private_folder():
 
 
 def steam_folder():
-    return reg_value(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")
+    return reg_folder(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")
 
 
 def epic_folder():
-    return reg_value(winreg.HKEY_CURRENT_USER, r"Software\Epic Games\EpicGamesLauncher", "AppDataPath")
+    return reg_folder(winreg.HKEY_CURRENT_USER, r"Software\Epic Games\EpicGamesLauncher", "AppDataPath")
 
 
 def gog_folder():
@@ -62,14 +81,15 @@ def gog_folder():
 def gog_account():
     """(id, name) of who is signed in to GOG Galaxy."""
     key = r"Software\GOG.com\Galaxy\settings"
-    return tuple(str(reg_value(winreg.HKEY_CURRENT_USER, key, n) or "") for n in ("userId", "username"))
+    number = reg_value(winreg.HKEY_CURRENT_USER, key, "userId")
+    return str(number) if type(number) is int and number else reg_text(winreg.HKEY_CURRENT_USER, key, "userId") or "", reg_text(winreg.HKEY_CURRENT_USER, key, "username") or ""
 
 
 UNINSTALL = r"SOFTWARE\%sMicrosoft\Windows\CurrentVersion\Uninstall"
 
 
 def battlenet_folder():
-    return reg_value(winreg.HKEY_LOCAL_MACHINE, UNINSTALL % "WOW6432Node\\" + r"\Battle.net", "InstallLocation")
+    return reg_folder(winreg.HKEY_LOCAL_MACHINE, UNINSTALL % "WOW6432Node\\" + r"\Battle.net", "InstallLocation")
 
 
 def battlenet_places():
@@ -83,12 +103,14 @@ def uninstall_commands():
     """The command for each program in Windows' list of installed programs, for all users of the PC."""
     found = []
     for part in ("WOW6432Node\\", ""):
+        names = []
         try:
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, UNINSTALL % part) as listed:
-                names = [winreg.EnumKey(listed, i) for i in range(winreg.QueryInfoKey(listed)[0])]
-        except OSError:
-            continue
-        found += [str(reg_value(winreg.HKEY_LOCAL_MACHINE, UNINSTALL % part + "\\" + n, "UninstallString") or "") for n in names]
+                for i in range(winreg.QueryInfoKey(listed)[0]):
+                    names.append(winreg.EnumKey(listed, i))
+        except OSError:  # not there, or a program was removed meanwhile: go on with what was listed
+            pass
+        found += [reg_text(winreg.HKEY_LOCAL_MACHINE, UNINSTALL % part + "\\" + n, "UninstallString") for n in names]
     return [command for command in found if command]
 
 
@@ -111,7 +133,7 @@ def documents():
 def save_places():
     """What the parts of a path like <winAppData> in the list of save locations stand for here."""
     home, env = os.path.expanduser("~"), os.environ.get
-    ubisoft = reg_value(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Ubisoft\Launcher", "InstallDir") or os.path.join(
+    ubisoft = reg_folder(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Ubisoft\Launcher", "InstallDir") or os.path.join(
         env("PROGRAMFILES(X86)", ""), "Ubisoft", "Ubisoft Game Launcher")
     return {
         "<osUserName>": env("USERNAME", ""), "<winAppData>": env("APPDATA"), "<winLocalAppData>": env("LOCALAPPDATA"),
@@ -142,7 +164,7 @@ def can_open(address):
     kind = address.partition(":")[0]
     if reg_value(winreg.HKEY_CLASSES_ROOT, kind, "URL Protocol") is None:
         return False
-    command = os.path.expandvars(reg_value(winreg.HKEY_CLASSES_ROOT, kind + r"\shell\open\command", "") or "")
+    command = os.path.expandvars(reg_text(winreg.HKEY_CLASSES_ROOT, kind + r"\shell\open\command", "") or "")
     program = re.match(r'"([^"]+)"', command)  # left behind by an uninstall, it names a program that's gone
     return not program or os.path.isfile(program[1])
 
@@ -164,7 +186,7 @@ def start_program(program, args):
 
 def start_gog(number, folder):
     """Have GOG Galaxy start an installed game. False if Galaxy isn't there."""
-    place = reg_value(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\GOG.com\GalaxyClient\paths", "client")
+    place = reg_folder(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\GOG.com\GalaxyClient\paths", "client")
     client = os.path.join(place or "", "GalaxyClient.exe")
     if not os.path.isfile(client):
         return False

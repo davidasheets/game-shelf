@@ -109,7 +109,10 @@ def check_launcher(store, address):
 
 def open_link(store, address):
     check_launcher(store, address)
-    system.open_address(address)
+    try:
+        system.open_address(address)
+    except OSError as e:  # what Windows has on record for these links is damaged
+        raise StoreError(f"{system.NAME} couldn't open {ALL[store].LAUNCHER} ({e.strerror or e}). Installing it again may help.") from e
 
 
 def open_launcher(store):
