@@ -246,11 +246,43 @@ class Commands(Case):
             stores.play(self.game)
         self.assertEqual(self.started, [])
 
+    INSTALLING = "[GameController] {Main} Install: uniqueId=Quest_retail regionCode=US productId=Quest"
+    PAGE = ("Battle.net.exe", '--uri="battlenet://Quest"')
+
+    def not_here(self):
+        made_up.battlenet(self, {"Quest": PAID}, licenses=[40])
+        self.game, = battlenet.read()
+
+    def test_install_opens_the_install_window(self):
+        self.not_here()
+        self.replies = {1: self.INSTALLING}
+        stores.open_game(self.game, "install")
+        self.assertEqual((self.started, self.shown), ([self.PLAY], 1))
+
+    def test_install_opens_the_page_when_there_is_no_install_window(self):
+        self.not_here()
+        self.replies = {1: self.INSTALLING.replace("productId=Quest", "productId=Quest2"), battlenet.TRIES + 1: "Handling URI: battlenet://Quest/"}
+        stores.open_game(self.game, "install")
+        self.assertEqual(self.started, [self.PLAY] * battlenet.TRIES + [self.PAGE])
+
+    def test_install_never_starts_a_game_that_is_here_in_whole_or_in_part(self):
+        for done in (True, False):
+            made_up.battlenet(self, {"Quest": PAID}, licenses=[40], installed={"quest": {"done": done}})
+            self.started, self.replies = [], {1: "Handling URI: battlenet://Quest/"}
+            stores.open_game({**self.game, "installed": False}, "install")
+            self.assertEqual(self.started, [self.PAGE], done)
+
+    def test_nobody_signs_in_to_install(self):
+        self.not_here()
+        self.open, self.replies = False, {1: "Connecting"}
+        with self.assertRaisesRegex(stores.StoreError, "sign in"):
+            stores.open_game(self.game, "install")
+        self.assertEqual(len(self.started), 1)
+
     def test_the_page_of_a_game(self):
-        for action in ("view", "install"):
-            self.started, self.shown, self.replies = [], 0, {1: "Handling URI: battlenet://Quest/"}
-            stores.open_game(self.game, action)
-            self.assertEqual((self.started, self.shown), ([("Battle.net.exe", '--uri="battlenet://Quest"')], 1))
+        self.replies = {1: "Handling URI: battlenet://Quest/"}
+        stores.open_game(self.game, "view")
+        self.assertEqual((self.started, self.shown), ([self.PAGE], 1))
 
     def test_a_window_closed_to_its_icon_is_opened_again(self):
         self.window, real = False, self.start

@@ -53,7 +53,7 @@ h1{font-size:18px;margin:0 8px 12px}
 /* stays in the corner while the window scrolls, without taking up a line */
 #detail h2{padding-right:32px}.shut{position:sticky;top:0;height:0;z-index:3;text-align:right}.shut .btn{width:34px;height:34px;padding:0;margin:-8px -8px 0 0}
 .dlc{margin:12px 0 0}.dlc summary{cursor:pointer;font-weight:600}.dlc ul{margin:6px 0 0;padding-left:22px;max-height:220px;overflow:auto}.dlc small{display:block;margin-top:6px;color:var(--dim)}.dlc a{color:inherit}.cost{color:var(--dim);margin-left:4px}.dlc .dlc{margin-left:14px}
-#compare h3{margin:18px 0 4px}#compare h4{margin:0 0 4px}#compare ul{margin:0;padding-left:18px}#compare a{color:inherit}#compare small{color:var(--dim)}#compare .both{columns:2 300px;column-gap:24px}#compare .each li small{display:block}#compare .each{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 24px}#compare table{width:100%;border-collapse:collapse}#compare th,#compare td{text-align:left;padding:4px 14px 4px 0;border-bottom:1px solid var(--line);vertical-align:top}#compare s{color:var(--dim)}#compare .acts{position:sticky;bottom:-20px;background:var(--panel);margin:14px 0 -20px;padding:10px 0 20px}#compare .caution{position:relative;margin:10px 0 14px;padding:10px 14px 10px 46px;border:1px solid var(--caution);border-left-width:5px;border-radius:6px;background:color-mix(in srgb,var(--caution) 14%,var(--panel))}#compare .caution b{display:block;font-size:1.12em;color:var(--caution)}#compare .caution::before{content:"⚠"/"";position:absolute;left:13px;top:4px;font-size:22px;color:var(--caution)}#compare .go{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}p.dlc{color:var(--dim)}
+#compare h3{margin:18px 0 4px}#compare h4{margin:0 0 4px}#compare ul{margin:0;padding-left:18px}#compare a{color:inherit}#compare small{color:var(--dim)}#compare .both{columns:2 300px;column-gap:24px}#compare .each li small{display:block}#compare .each{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 24px}#compare table{width:100%;border-collapse:collapse}#compare th,#compare td{text-align:left;padding:4px 14px 4px 0;border-bottom:1px solid var(--line);vertical-align:top}#compare s{color:var(--dim)}#compare .acts{position:sticky;bottom:-20px;background:var(--panel);margin:14px 0 -20px;padding:10px 0 20px}#compare .caution{position:relative;margin:10px 0 14px;padding:10px 14px 10px 46px;border:1px solid var(--caution);border-left-width:5px;border-radius:6px;background:color-mix(in srgb,var(--caution) 14%,var(--panel))}#compare .caution p{margin:0 0 8px;overflow-wrap:anywhere}#compare .caution p:last-child{margin:0}#compare .caution b{display:block;font-size:1.12em;color:var(--caution)}#compare .caution::before{content:"⚠"/"";position:absolute;left:13px;top:4px;font-size:22px;color:var(--caution)}#compare .go{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}p.dlc{color:var(--dim)}
 .leave{flex:1 0 100%;color:var(--dim)}.leave progress,.busy progress{display:block;width:100%;height:8px;margin-top:4px;accent-color:var(--accent)}
 .busy{margin:0 8px 8px;color:var(--dim)}.busy:empty{display:none}
 .leave,#leaveBusy>button{background:color-mix(in srgb,var(--accent) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-left:4px solid var(--accent);border-radius:6px;padding:8px 10px;color:var(--text)}#leaveBusy{margin:0 0 8px}#leaveBusy>button+button{margin-top:6px}#leaveBusy>button{display:block;width:100%;text-align:left;font:inherit}#leaveBusy>button:hover,#stripBusy>button:hover{border-color:var(--accent)}#leaveBusy>button:has(+.hide){border-bottom:0;border-radius:6px 6px 0 0;padding-bottom:2px}#leaveBusy>button.hide{margin-top:0;border-top:0;border-radius:0 0 6px 6px;padding-top:2px;color:var(--dim);font-size:12px}#leaveBusy>.hide u,.leave .link{color:var(--accent)}#leaveBusy>.hide u{white-space:nowrap}#leaveBusy>.roll[aria-expanded=true]{background:none;border-color:transparent;padding:2px 10px;color:var(--dim);text-align:right}#stripBusy>button{width:44px;padding:5px 2px;border-radius:6px;font:inherit;font-size:12px;color:inherit;background:none;border:1px solid transparent}
@@ -584,6 +584,11 @@ function toast(text){
   if(time!=="stay")return void(toastTimer=setTimeout(()=>box.hidden=true,time*1000));
   const close=document.createElement("button");close.textContent="×";close.title="Close";close.setAttribute("aria-label","Close message");close.onclick=()=>box.hidden=true;box.append(close);
 }
+// A click beside a window, on what's behind it. Its own margin doesn't count, nor does pressing inside it and letting go outside, as when selecting text.
+const beside=(d,e)=>{const r=d.getBoundingClientRect();return e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom};
+let pressed=null;
+addEventListener("pointerdown",e=>pressed=e.target.tagName==="DIALOG"&&beside(e.target,e)?e.target:null,true);
+const clickedBeside=(d,e)=>e.target===d&&pressed===d&&beside(d,e);
 const attempt=fn=>async(...a)=>{try{return await fn(...a)}catch(e){toast(e.message)}};
 
 // What's on screen is kept in last-view.json, a moment after each change, because closing the window gives no time for it.
@@ -831,7 +836,7 @@ $("wbring").onclick=attempt(async()=>{
    <div data-own role="status"></div>
    <div class="acts"><button class="btn main" data-go${known.length?"":" disabled"}>Bring in</button><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
   const go=d.querySelector("[data-go]"),says=(s,t)=>{d.querySelector(`[data-said="${s}"]`).textContent=t};
-  d.onclick=e=>{if(e.target===d||e.target.closest("[data-close]"))d.close()};
+  d.onclick=e=>{if(clickedBeside(d,e)||e.target.closest("[data-close]"))d.close()};
   go.onclick=async()=>{
     if(busy)return;
     busy=go.disabled=true;
@@ -1781,7 +1786,7 @@ function compareDlc(id){
   const go=d.asking&&all.find(c=>c.id===d.asking),free=go?all.filter(c=>!c.installed||c===go):[],most=Math.max(...all.map(dlcCount)),chosen=d.querySelector("[data-from]")?.value||go?.id;
   const install=(c,text)=>`<button class="btn${dlcCount(c)===most?" main":""}" data-install="${esc(c.id)}">${text}</button>`;
   d.dataset.id=id;
-  d.innerHTML=`<h2 id="cmtitle">${go?`Install ${esc(g.title)} from ${STORES[go.store]}?`:`DLC of ${esc(g.title)}`}</h2>${go?`<p role="alert" class="caution"><b>You may have more DLC on ${listOf(all.filter(c=>dlcCount(c)>dlcCount(go)).map(c=>`${esc(storeAndSharer(c))} (${n(dlcCount(c))}${c.installed?", already installed":""})`))}.</b> The ${STORES[go.store]} copy has ${dlcCount(go)?n(dlcCount(go)):"none"}.</p>`:""}<p class="meta" style="margin:0">Matched by name, so this is only a guide. Stores name and bundle DLC differently: what one lists by itself can be part of the game, or of other DLC, in another.</p>
+  d.innerHTML=`<h2 id="cmtitle">${go?`Install ${esc(g.title)} from ${STORES[go.store]}?`:`DLC of ${esc(g.title)}`}</h2>${go?`<div role="alert" class="caution">${haveIt(id,go)}<b>You may have more DLC on ${listOf(all.filter(c=>dlcCount(c)>dlcCount(go)).map(c=>`${esc(storeAndSharer(c))} (${n(dlcCount(c))})`))}.</b> The ${STORES[go.store]} copy has ${dlcCount(go)?n(dlcCount(go)):"none"}.</div>`:""}<p class="meta" style="margin:0">Matched by name, so this is only a guide. Stores name and bundle DLC differently: what one lists by itself can be part of the game, or of other DLC, in another.</p>
    <h3>Owned in ${all.length===2?"both stores":"more than one store"} (${n(both.length)})</h3>${both.length?`<ul class="both">${both.map(r=>`<li>${esc(r.name)}${all.length>2?`<small> · ${owned(r).map(c=>STORES[c.store]).join(", ")}</small>`:""}</li>`).join("")}</ul>`:'<p class="meta">None</p>'}
    <h3>Owned in one store only</h3><div class="each">${all.map(c=>{
      const only=rows.filter(r=>owned(r).length===1&&r.in[c.store]?.owned);
@@ -1795,20 +1800,27 @@ function compareDlc(id){
   d.asks=sold.map(([i])=>i);
   if(!d.open){d.showModal();d.scrollTop=0}
 }
+// What to say about copies of this game that are installed already, other than this one.
+const haveIt=(id,g)=>(copies.get(id)||[]).filter(c=>c.id!==g.id&&c.installed&&!c.gone).map(c=>
+  `<p><b>You already have it installed ${c.custom?"as a custom game":`from ${esc(storeAndSharer(c))}`}.</b> ${c.path?`It's in ${esc(c.path)}${c.onDisk&&c.installSize?` and uses ${bytes(c.installSize)}`:""}.`:""}</p>`).join("");
 // The copy to install: this one, unless another may have more DLC and the user picks that. null if they'd rather not install.
 const dlcCount=c=>c.dlc?.owned.length||0;
 function copyToInstall(id,g){
-  const d=$("compare"),all=dlcCopies(id);
-  if(!all.some(c=>c.id===g.id)||!all.some(c=>dlcCount(c)>dlcCount(g)))return g;
+  const d=$("compare"),all=dlcCopies(id),more=all.some(c=>c.id===g.id)&&all.some(c=>dlcCount(c)>dlcCount(g)),have=haveIt(id,g);
+  if(!more&&!have)return g;
   return new Promise(done=>{
     d.innerHTML="";d.returnValue="";d.asking=g.id;
-    d.addEventListener("close",()=>{d.asking=null;done(all.find(c=>c.id===d.returnValue)||null)},{once:true});
-    compareDlc(id);
+    d.addEventListener("close",()=>{d.asking=null;done(copies.get(id)?.find(c=>c.id===d.returnValue)||(d.returnValue===g.id?g:null))},{once:true});
+    if(more)return compareDlc(id);
+    d.dataset.id=id;
+    d.innerHTML=`<h2 id="cmtitle">Install ${esc(g.title)} from ${STORES[g.store]}?</h2><div role="alert" class="caution">${have}</div>
+     <div class="acts"><span class="go"><button class="btn" data-install="${esc(g.id)}">Install from ${STORES[g.store]} anyway</button><button class="btn" data-close>Cancel</button></span></div>`;
+    d.showModal();
   });
 }
 $("compare").addEventListener("click",attempt(async e=>{
   const d=$("compare"),b=e.target;
-  if(b===d||"close" in b.dataset)return d.close();
+  if(clickedBeside(d,e)||"close" in b.dataset)return d.close();
   if("install" in b.dataset)return d.close(b.dataset.install||d.querySelector("[data-from]").value);
   if("names" in b.dataset){d.close();$("detail").close();return $("online").click()}
   if(!("prices" in b.dataset))return;
@@ -1920,7 +1932,7 @@ async function showSaves(row){
   if(openManage()?.contains(row))placeManage(openManage());
 }
 $("detail").addEventListener("click",attempt(async e=>{
-  if(e.target===$("detail"))return $("detail").close();
+  if(clickedBeside($("detail"),e))return $("detail").close();
   const heart=e.target.closest(".heart");
   if(heart){
     const id=$("detail").dataset.id;
@@ -2136,7 +2148,7 @@ $("cats").addEventListener("change",attempt(async e=>{
   try{await changeCat({op:box.checked?"show":"hide",name:box.value})}catch(err){box.checked=!box.checked;throw err}
 }));
 $("cats").addEventListener("click",attempt(async e=>{
-  if(e.target===$("cats")||e.target.dataset.m==="close")return $("cats").close();
+  if(clickedBeside($("cats"),e)||e.target.dataset.m==="close")return $("cats").close();
   if(e.target.dataset.m==="new"){
     const name=await ask({title:"New category",ok:"Create",value:""});
     if(name){await changeCat({op:"add",name,ids:[]});drawManager(`“${name}” was created.`)}
@@ -2187,7 +2199,7 @@ $("settings").onclick=()=>{
    <p role="status"></p><div class="acts"><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
   $("prefs").showModal();
 };
-$("prefs").onclick=e=>{if(e.target===$("prefs")||e.target.closest("[data-close]"))$("prefs").close()};
+$("prefs").onclick=e=>{if(clickedBeside($("prefs"),e)||e.target.closest("[data-close]"))$("prefs").close()};
 $("prefs").onchange=async e=>{
   const box=e.target.closest("[data-setting]"),says=$("prefs").querySelector("[role=status]");
   if(!box)return;
@@ -2204,7 +2216,7 @@ $("offers").addEventListener("change",attempt(async e=>{
   $("offers").querySelector("[data-all]").disabled=!OFF.size;
 }));
 $("offers").addEventListener("click",attempt(async e=>{
-  if(e.target===$("offers")||"close" in e.target.dataset)return $("offers").close();
+  if(clickedBeside($("offers"),e)||"close" in e.target.dataset)return $("offers").close();
   if("all" in e.target.dataset){await turn([...OFF],true);drawOffers();$("offers").querySelector("[data-close]").focus()}
 }));
 // ---- the size slider: cover width or list text, remembered for each of the two
@@ -2312,7 +2324,7 @@ const openShops=attempt(async()=>{await drawShops();if(!$("shops").open)$("shops
 $("accounts").onclick=openShops;
 $("shops").addEventListener("click",attempt(async e=>{
   const d=$("shops"),b=e.target,{open,folder,auto,clear,prefer}=b.dataset;
-  if(b===d||"close" in b.dataset)return d.close();
+  if(clickedBeside(d,e)||"close" in b.dataset)return d.close();
   if(open){await api("store",{store:open,action:"open"});return}
   if(prefer){if(prefer===preferred())return;await setPreferred(prefer);await drawShops();return void d.querySelector(`[data-prefer="${prefer}"]`).focus()}
   if(clear){const ids=lib.games.filter(g=>g.store===clear&&(g.gone||lib.missing.includes(clear))).map(g=>g.id);if(await forget(ids,`${ids.length.toLocaleString()} ${STORES[clear]} ${ids.length===1?"game":"games"}`))await drawShops();return}
@@ -2405,12 +2417,7 @@ $("about").onclick=attempt(async()=>{
   d.querySelector(".pick").onclick=e=>{if(e.target.dataset.license)show(+e.target.dataset.license)};
   show(0);d.showModal();
 });
-{
-  // Selecting text and letting go outside the window isn't a click beside it.
-  const d=$("licenses");let beside=false;
-  d.addEventListener("pointerdown",e=>beside=e.target===d);
-  d.addEventListener("click",e=>{if(e.target===d&&beside||"close" in e.target.dataset)d.close()});
-}
+$("licenses").addEventListener("click",e=>{if(clickedBeside($("licenses"),e)||"close" in e.target.dataset)$("licenses").close()});
 $("dataFolder").onclick=attempt(()=>api("data-folder",{}));
 $("export").onclick=attempt(async()=>{
   const b=$("export");b.disabled=true;
@@ -2497,7 +2504,7 @@ $("online").onclick=attempt(async()=>{
   if(online.now)followOnline();
 });
 $("lookups").addEventListener("click",attempt(async e=>{
-  if(e.target===$("lookups")||"close" in e.target.dataset)return $("lookups").close();
+  if(clickedBeside($("lookups"),e)||"close" in e.target.dataset)return $("lookups").close();
   const k=e.target.dataset.get;
   if(!k)return;
   const now=await api("online",{start:k==="all"?Object.keys(LOOKUPS):[k]});

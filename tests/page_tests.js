@@ -1009,6 +1009,26 @@ test("Installing asks nothing when no other copy has more DLC",async()=>{
     await installing(copy,...dlcs)((d,sent)=>same([d.open,sent],[false,[copy]],copy));
   await installing("steam:1",null,some("Moon"))((d,sent)=>same([d.querySelector("[role=alert]").textContent,sent],["You may have more DLC on GOG (1). The Steam copy has none.",[]],"None at all"));
 });
+test("Installing a game that another store has installed already warns first",async()=>{
+  const has=(id,more={})=>{Object.assign(lib.games.find(g=>g.id===id),{installed:true,path:"D:\\Invented\\Full",...more});take(lib)};
+  const ask=async(d,wait)=>{openGame("steam:1");copyToInstall("steam:1",byId.get("steam:1").all.concat(copies.get("steam:1")).find(c=>c.id==="steam:1")).then(g=>answer=g);await wait()};
+  let answer;
+  await installing("steam:1",some("Moon"),some("Moon"))(async(d,sent,wait)=>{
+    same([d.open,sent],[false,["steam:1"]],"None installed");sent.length=0;
+    has("gog:77");await ask(d,wait);
+    same([d.querySelector("h2").textContent,d.querySelector("[role=alert]").textContent.trim(),[...d.querySelectorAll("button")].map(b=>b.textContent)],
+      ["Install Full from Steam?","You already have it installed from GOG. It's in D:\\Invented\\Full.",["Install from Steam anyway","Cancel"]],"Asked");
+    d.querySelector("[data-close]").click();await patient(()=>answer!==undefined);same(answer,null,"Cancelled");
+    answer=undefined;await ask(d,wait);d.querySelector("[data-install]").click();await patient(()=>answer);same(answer.id,"steam:1","Anyway");
+  });
+  answer=undefined;
+  await installing("gog:77",some("Moon"),some("Moon","Sun"))(async(d,sent,wait)=>{
+    has("gog:77");await ask(d,wait);
+    same([d.querySelector("[role=alert]").textContent.replace(/\s+/g," "),[...d.querySelectorAll(".go button")].map(b=>b.textContent)],
+      ["You already have it installed from GOG. It's in D:\\Invented\\Full.You may have more DLC on GOG (2). The Steam copy has 1.",["Install from Steam anyway","Cancel"]],"Both in one window");
+    d.close();await patient(()=>answer!==undefined);same(answer,null,"Closed with Esc");
+  });
+});
 test("With three stores, a list chooses which to install from",()=>installing("steam:1",some("Moon"),some("Moon","Sun"),some("Moon","Sun","Mars"))(async(d,sent,wait)=>{
   const list=d.querySelector("[data-from]");
   same(d.querySelector("[role=alert]").textContent,"You may have more DLC on GOG (2) and Epic (3). The Steam copy has 1.","Warning");
@@ -1245,6 +1265,20 @@ test("Refreshing never brings in the real stores on this PC",async()=>{
   lastRefresh=0;await reload();same(titles(),ALL,"Games");same($("toast").textContent,"","Error");
 });
 
+test("A click beside a window closes it, but not one on its edge",async()=>{
+  for(const id of ["detail","compare","cats","prefs","offers","shops","licenses","lookups"]){
+    const d=$(id),was=d.innerHTML;
+    try{
+      if(!was.trim())d.innerHTML="<p>Something to show</p>";
+      d.showModal();const r=d.getBoundingClientRect(),y=r.top+r.height/2;
+      const at=(type,x,to=d)=>to.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y}));
+      const click=(from,to=from)=>{at("pointerdown",from);at("click",to);return d.open};
+      same([click(r.left+1),click(r.right-2),click(r.left+10,r.left-5),click(r.left-5,r.left+10)],[true,true,true,true],id+" stays: on its edges, or let go elsewhere");
+      at("pointerdown",r.left+30,d.firstElementChild);at("click",r.left-5);same(d.open,true,id+" stays after selecting text");
+      same(click(r.left-5),false,id+" closes");
+    }finally{if(d.open)d.close();d.innerHTML=was}
+  }
+});
 test("About shows the version",async()=>{
   await $("about").onclick();
   const shown=$("version")?.textContent;$("licenses").close();

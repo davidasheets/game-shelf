@@ -21,7 +21,7 @@ STARTER = "Battle.net Launcher.exe"  # what the Start menu opens. It updates Bat
 PAGE = {"name": "Battle.net", "slowStart": True,
         "gives": ["installedAt", "updatedAt", "lastPlayed", "genres", "developer", "publisher"],
         "folderHelp": "Paste the path of the folder Battle.net is in, such as D:\\Battle.net.",
-        "opening": {"install": "Opening {title} in Battle.net. Use the Install button there. If it still says Play, press that first.",
+        "opening": {"install": "Opening Battle.net's install window for {title}. Finish there, then come back.",
                     "uninstall": "Starting Battle.net's uninstaller for {title}."}}
 SIGN_IN_WAIT, ANSWER_WAIT, TRIES = 60, 5, 5  # seconds, seconds, and how often a command is given before giving up
 
@@ -380,6 +380,10 @@ def logged(pattern, before, seconds):
         time.sleep(0.25)
 
 
+class NotTaken(StoreError):
+    """Battle.net is there, but didn't do what it was told."""
+
+
 def command(args, taken, trouble):
     """Give Battle.net a command, opening it first if needed. taken: the line that says it was taken. trouble: what to say if it isn't."""
     client, starter = program(MARK), program(STARTER)
@@ -397,7 +401,7 @@ def command(args, taken, trouble):
             if logged(taken, before, ANSWER_WAIT):
                 return
         show()
-        raise StoreError(trouble)
+        raise NotTaken(trouble)
     finally:
         commanding.release()
 
@@ -429,6 +433,12 @@ def open_game(game, action):
     if action == "uninstall":
         return uninstall(game)
     name = safe_name(game)
+    if action == "install" and not read_installs().keys() & set(game["_uids"]):  # with any of it on this PC, "launch" could start the game
+        try:
+            command(f'--exec="launch {name}"', r"Install: uniqueId=.* productId=" + name + r"\b", "It showed no install window.")
+            return show()
+        except NotTaken:
+            pass  # its page has an Install button too
     command(f'--uri="battlenet://{name}"', r"Handling URI: battlenet://" + name + r"\b",
             f"Battle.net didn't open {game['title']}. See if it wants a sign-in there, then try again.")
     show()
