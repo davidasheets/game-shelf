@@ -45,8 +45,8 @@ GOOD = {
     "my-details.json": {"gog:1": {"score": 5}},
     "save-locations.json": {"checked": 1.5, "etag": "x", "games": {"Moon": {"ids": ["gog:1"], "also": [], "files": {}}}},
     "settings.json": {"messages": "10", "skippedVersion": "1.3.0", "preferredStore": "gog", "saveList": "asked"},
-    "steam-reviews.json": {"checked": 1, "games": {"gog:1": {"app": 4, "name": "Moon", "percent": 80, "level": 8, "count": 9}}, "none": ["steam:2"]},
-    "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True, "quickStart": True},
+    "steam-reviews.json": {"checked": 1, "games": {"gog:1": {"app": 4, "name": "Moon", "percent": 80, "level": 8, "count": 9}}, "none": ["steam:2"], "part": {"since": 1700000000, "ids": ["gog:1"]}},
+    "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True, "quickStart": True, "lookups": {"version": app.VERSION, "since": 5, "left": {"saves": 0, "reviews": 9, "sizes": 5, "details": 0, "dlc": 7}}},
     "turned-off.json": {"options": ["store"]},
     "views.json": {"All": {"q": ""}},
     "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "from": ["steam"], "gog": "3", "gogAt": 7, "low": [1.5, 1700000000], "ownSeen": True, "usual": 9, "page": "https://www.gog.com/game/star", "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}]}],
@@ -90,6 +90,7 @@ class Files(AppCase):
                        mock.patch.object(saves, "update"), mock.patch.object(app, "import_categories")):
             change.start()
             self.addCleanup(change.stop)
+        self.replace(reviews, "PART_KEPT", 10 ** 10)  # so the unfinished look-up in GOOD still counts
         self.addCleanup(custom.mine.clear)
         self.addCleanup(deals.wishes.clear)
 
@@ -118,7 +119,7 @@ class Files(AppCase):
         """What the page gets now."""
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             sent = {"library": app.snapshot(), "online": app.online.about(app.listed_games()), "deals": deals.public(), "giveaways": giveaways.public(),
-                    "seconds": app.online.seconds(app.listed_games()),
+                    "goOn": {"unfinished": app.online.far(app.listed_games()), "over": app.online.begun["over"], "seconds": app.online.seconds(app.listed_games())},
                     "quickStart": app.handle_quick_start({"action": "progress"})}
         text = json.dumps(sent)
         json.dumps(sent, ensure_ascii=False).encode()  # as the server sends it
@@ -137,8 +138,10 @@ class Files(AppCase):
             self.assertTrue(all(isinstance(d["name"], str) for d in (game["dlc"] or {"owned": []})["owned"]))
             for d in (game["dlc"] or {"unowned": []})["unowned"]:
                 self.assertTrue(isinstance(d["name"], str) and datafiles.is_number(d["priced"]) and (d["price"] is None or addons.is_price(d["price"])), d)
-        self.assertTrue(all(datafiles.is_number(n) and n >= 0 for n in sent["seconds"].values()), sent["seconds"])
-        self.assertEqual([type(v) for v in (sent["library"]["quickStart"], sent["quickStart"]["due"])], [bool] * 2)
+        go_on = sent["goOn"]
+        self.assertTrue(set(go_on["unfinished"]) <= set(app.online.ALL) and all(type(n) is int for x in go_on["unfinished"].values() for n in (x["total"], x["left"])), go_on)
+        self.assertTrue(type(go_on["over"]) is bool and all(datafiles.is_number(n) and n >= 0 for n in go_on["seconds"].values()), go_on)
+        self.assertEqual([type(v) for v in (sent["library"]["quickStart"], sent["library"]["unfinished"], sent["quickStart"]["due"])], [bool] * 3)
         for wish in sent["deals"]["games"]:
             self.assertTrue(all(fits(wish[k], v) for k, v in GOOD["wishlist.json"]["games"][0].items() if k in wish), wish)
 
@@ -150,6 +153,10 @@ class Files(AppCase):
 class Malformed(Files):
     def test_every_data_file_is_tried(self):
         self.assertEqual(GOOD.keys(), datafiles.FORMATS.keys())
+        tried = {(name, where.partition("=")[0]) for name in GOOD for where, _ in spoiled(GOOD[name])}
+        for name, field in (("store-settings.json", "quickStart"), ("store-settings.json", "lookups"), ("store-settings.json", "lookups.version"), ("store-settings.json", "lookups.since"), ("store-settings.json", "lookups.left"),
+                            ("store-settings.json", "lookups.left.sizes"), ("steam-reviews.json", "part"), ("steam-reviews.json", "part.since"), ("steam-reviews.json", "part.ids"), ("steam-reviews.json", "part.ids.0")):
+            self.assertIn((name, field), tried)
         self.all_good()
         sent = self.start()
         self.check(sent)

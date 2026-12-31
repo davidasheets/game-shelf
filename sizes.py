@@ -26,6 +26,7 @@ FILE = os.path.join(
 lock = threading.Lock()
 table = {"gog": {}, "epic": {}, "checked": 0}  # epic: {name: bytes}, checked: when GOG was asked last
 # gog: {number: [address of the file, bytes, add-ons counted, add-ons not owned then]}
+AT_ONCE = 100  # games, before what was found is saved
 state = {"done": 0, "total": 0, "message": "", "error": ""}
 
 
@@ -104,6 +105,13 @@ def current(number, link, owned):
     return len(saved) == 4 and saved[0] == link and owned.issuperset(saved[2]) and owned.isdisjoint(saved[3])
 
 
+def start_over(since):
+    """Have all sizes looked up again. They stay until then."""
+    if table["gog"]:
+        table["gog"] = {n: ["", *found[1:]] for n, found in table["gog"].items()}  # another address counts as a new version
+        save()
+
+
 def about(games):
     """For the window that offers this look-up."""
     numbers = gog_numbers(games)
@@ -149,10 +157,14 @@ def look_up(games):
             state["done"] += 1
 
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(one, ask))
-    if found or not failed:  # what did arrive is kept, so trying again goes on from there
-        table["gog"] = {**table["gog"], **found}
-        table["checked"] = table["checked"] if failed else int(time.time())
+        for at in range(0, len(ask), AT_ONCE):
+            list(pool.map(one, ask[at:at + AT_ONCE]))
+            if found:  # what did arrive is kept, so trying again goes on from there
+                table["gog"] = {**table["gog"], **found}
+                save()
+                found.clear()
+    if not failed:
+        table["checked"] = int(time.time())
         save()
     if failed:
         raise LookupFailed(failed[0])

@@ -23,9 +23,12 @@ FILE = os.path.join(
 SEARCH = "https://store.steampowered.com/api/storesearch/?"
 ITEMS = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?"
 BATCH = 50
+AT_ONCE = 100  # games, before what was found is saved
+PART_KEPT = 7 * 86400
 
 lock = threading.Lock()
 table = {"checked": 0, "games": {}, "none": []}  # games: {game id: {"app", "name", "percent", "level", "count"}}, none: ids nothing was found for
+# "part": {"since": when it began, "ids": the games done so far}, only while a look-up hasn't got to its end
 state = {"done": 0, "total": 0, "message": "", "error": ""}
 
 
@@ -41,6 +44,9 @@ def load():
             table = datafiles.fitted(data, {"checked": 0, "games": {}, "none": []})
             table["games"] = {i: g for i, g in data["games"].items()
                               if isinstance(g, dict) and all(datafiles.is_number(g.get(k)) for k in ("app", "percent", "level"))}
+            part = table.pop("part", None)
+            if isinstance(part, dict) and datafiles.is_number(part.get("since")) and datafiles.are_texts(part.get("ids")):
+                table["part"] = part
     except (OSError, ValueError, AttributeError):
         pass  # never fetched, or damaged: the button fetches it again
 
@@ -150,11 +156,51 @@ def step(message, total=None):
         state["message"] = message
 
 
+def begun(now=None):
+    """Ids of the games a look-up that didn't get to its end has done already. After a week it starts over."""
+    part = table.get("part") or {}
+    return set(part["ids"]) if part and 0 <= (now or time.time()) - part["since"] < PART_KEPT else set()
+
+
+def start_over(since):
+    """Forget how far an unfinished look-up got. Its scores stay until they're looked up again."""
+    if table.pop("part", None):
+        datafiles.save(FILE, table, indent=0)
+
+
+def left(games):
+    """How many games are still to be looked up."""
+    done = begun()
+    return sum(not done.issuperset(g["id"] for g in group) for group in wanted(games).values())
+
+
 def look_up(games):
+    """Saves after every few games, so one that's cut short goes on from there the next time."""
     global table
     if not saves.by_id:  # without the list, every title would have to be sent
         raise LookupFailed("The PCGamingWiki list isn't here yet. Press Refresh PCGamingWiki save information first.")
-    groups, known, apps, names, main = wanted(games), numbers(), {}, {}, {}
+    groups, known, done, now = wanted(games), numbers(), begun(), int(time.time())
+    since = table["part"]["since"] if done else now
+    todo = [key for key, group in groups.items() if not done.issuperset(g["id"] for g in group)]
+    step("Getting Steam reviews", len(todo))
+    for at in range(0, len(todo), AT_ONCE):
+        some = {key: groups[key] for key in todo[at:at + AT_ONCE]}
+        found, ids = find(some, known), {g["id"] for group in some.values() for g in group}
+        done |= ids
+        table = {"checked": table["checked"], "games": {**{i: f for i, f in table["games"].items() if i not in ids}, **found},
+                 "none": sorted(set(table.get("none") or []) - ids | ids - set(found)), "part": {"since": since, "ids": sorted(done)}}
+        datafiles.save(FILE, table, indent=0)
+    every = {g["id"] for group in groups.values() for g in group}
+    out = {i: f for i, f in table["games"].items() if i in every}
+    table = {"checked": int(time.time()), "games": out, "none": sorted(every - set(out))}
+    datafiles.save(FILE, table, indent=0)
+    matched = sum(any(g["id"] in out for g in group) for group in groups.values())
+    return f"Found Steam reviews for {matched:,} of {len(groups):,} games."
+
+
+def find(groups, known):
+    """{game id: its reviews} for those of these games that Steam has."""
+    apps, names, main, failed = {}, {}, {}, []
     for key, group in groups.items():
         pages = filter(None, map(saves.page_for, group))
         # The list sometimes files a store number under a related game, so the page's name has to fit.
@@ -162,36 +208,25 @@ def look_up(games):
         main[key] = [int(i[6:]) for i in saves.table["games"].get(page, {}).get("ids", []) if i.startswith("steam:")]
         apps[key] = known.get(page) or []
         names[key] = {key, saves.title_key(page)} if page else {key}
-    searches = [key for key in groups if not apps[key]]
-    step("Searching Steam by title", len(searches))
 
     def one(key):
-        if not state["error"]:  # stop asking once a request has failed for good
+        if not apps[key] and not failed:  # stop asking once a request has failed for good
             try:
                 apps[key] = search(groups[key][0]["title"])
             except LookupFailed as e:
-                state["error"] = str(e)
-        step("Searching Steam by title")
+                failed.append(str(e))
+        step("Getting Steam reviews")
 
     with ThreadPoolExecutor(3) as pool:
-        list(pool.map(one, searches))
-    if state["error"]:
-        raise LookupFailed(state["error"])
-    every = sorted({a for list_ in apps.values() for a in list_})
-    batches = [every[i:i + BATCH] for i in range(0, len(every), BATCH)]
-    step("Getting reviews", len(batches))
-    info = {}
-    for batch in batches:
-        info.update(details(batch))
-        step("Getting reviews")
+        list(pool.map(one, groups))
+    if failed:
+        raise LookupFailed(failed[0])
+    every, info = sorted({a for list_ in apps.values() for a in list_}), {}
+    for at in range(0, len(every), BATCH):
+        info.update(details(every[at:at + BATCH]))
     out = {}
     for key, group in groups.items():
         found = best(apps[key], names[key], info, main[key])
         if found:
             out.update((g["id"], found) for g in group)
-    none = sorted(g["id"] for group in groups.values() for g in group if g["id"] not in out)
-    data = {"checked": int(time.time()), "games": out, "none": none}
-    datafiles.save(FILE, data, indent=0)
-    table = data
-    matched = sum(any(g["id"] in out for g in group) for group in groups.values())
-    return f"Found Steam reviews for {matched:,} of {len(groups):,} games."
+    return out

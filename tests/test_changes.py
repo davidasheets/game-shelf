@@ -60,7 +60,7 @@ class Page(Files):
             self.replace(module, name, instead)
         self.settings, self.marks = copy.deepcopy(deals.settings), copy.deepcopy(giveaways.marks)
         self.kept = [app.categories, app.hidden, app.imported, app.imported_notes, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders,
-                     app.games, app.switched, custom.mine, deals.wishes, deals.settings, giveaways.marks, addons.table, addons.daily, stores.chosen_folders, app.quick]
+                     app.games, app.switched, custom.mine, deals.wishes, deals.settings, giveaways.marks, addons.table, addons.daily, stores.chosen_folders, app.quick, online.unfinished]
         server = app.Server(("127.0.0.1", 0), app.Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -108,7 +108,7 @@ class Page(Files):
             ("view", {"op": "delete", "name": "All"}), ("options", {"names": ["tags"], "on": False}), ("last-view", {"name": "New", "settings": {"q": "y"}}), ("forget", {"ids": ["steam:3"]}), ("favorite", {"ids": ["steam:2"], "on": True}),
             ("updates", {"action": "check"}), ("updates", {"action": "progress"}), ("updates", {"action": "cancel"}), ("settings", {"name": "messages", "value": settings.SETTINGS["messages"]["choices"][0][0]}),
             ("details", {**ids, "hidden": True, "progress": "done", "score": 9}), ("loader", {**one, "op": "set", "path": self.loader, "args": "-x"}), ("loader", {**one, "op": "clear"}), ("loader-choices", one), ("wiki", ids),
-            ("online", {"start": ["dlc"], "about": True}), ("dlc-prices", {"ids": ["steam:7"]}), ("dlc-daily", {"action": "turn", "on": False}), ("dlc-daily", {"action": "check"}),
+            ("online", {"start": ["dlc"], "about": True}), ("online", {"action": "forget"}), ("dlc-prices", {"ids": ["steam:7"]}), ("dlc-daily", {"action": "turn", "on": False}), ("dlc-daily", {"action": "check"}),
             *(("dlc-mark", {"ids": ["gog:8", "steam:7"], "what": what}) for what in addons.MARKS), ("folder-sizes", {}),
             ("custom", new), ("custom", {**new, "id": "custom:c1", "cover": None}), ("custom", {"action": "remove", "id": "custom:c2"}), ("custom", {"action": "inspect", "path": self.game}), ("custom", {"action": "covers", "title": "Moon"}),
             ("custom", {"action": "browse", "what": "folder", "start": self.game}), ("wishlist", {"action": "stores"}), ("wishlist", {"action": "bring", "store": "steam"}), ("wishlist", {"action": "bringing"}), ("wishlist", {"action": "list"}),

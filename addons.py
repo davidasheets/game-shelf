@@ -217,6 +217,13 @@ def due(store, numbers):
     return sorted((n for n in numbers if not 0 <= now - table[store].get(n, {}).get("checked", 0) < KEPT), key=int)
 
 
+def start_over(since):
+    """Have what was fetched since then looked up again. It stays until that's done."""
+    for store in table:
+        table[store] = {n: {**found, "checked": 0} if found.get("checked", 0) >= since else found for n, found in table[store].items()}
+    save()
+
+
 def about(games):
     """For the window that offers this look-up. Counts DLC, not games."""
     out = {"at": max((f["checked"] for found in table.values() for f in found.values()), default=0), "could": 0, "again": 0, "nothing": 0}
@@ -288,6 +295,7 @@ def look_up_now(games):
                 for n, f in found.items():
                     f.update(news(table[store].get(n), f, now, store in first))
                 table[store] = {**table[store], **found}
+                save()  # so closing Game-Shelf loses no more than one of these
                 state["done"] += 1
         except (reviews.LookupFailed, sizes.LookupFailed) as e:
             problems.append(str(e))

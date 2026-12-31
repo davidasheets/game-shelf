@@ -160,10 +160,10 @@ class RandomFiles(Files):
                     for name in some:
                         self.write(name, data=GOOD[name])
 
-    def test_the_first_start(self):
-        """This is a small part of its file, so the test above seldom hits it."""
+    def test_what_is_unfinished(self):
+        """The first start and look-ups that were cut short are small parts of their files, so the test above seldom hits them."""
         self.all_good()
-        for name, field in (("store-settings.json", "quickStart"),):
+        for name, field in (("store-settings.json", "quickStart"), ("store-settings.json", "lookups"), ("steam-reviews.json", "part")):
             good, tried = GOOD[name][field], 0
             for n in range(self.CASES * 4):
                 try:

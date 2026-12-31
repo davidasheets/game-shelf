@@ -1609,6 +1609,27 @@ test("The store with the most games is marked, unless one was chosen before",asy
   await quickly({library:{games:two,settings:{preferredStore:"epic"}}},async({d,until,go})=>{await until("Which store");same(marked(d),"epic","Chosen");d.close();await go});
 });
 
+// ---- going on with online look-ups after Game-Shelf was closed
+const offered=async(more,run)=>{
+  const real=window.fetch,sent=[],was=online,dialog=()=>$("ask").innerText;
+  window.fetch=async(url,q)=>{
+    if(url!=="/api/online")return real(url,q);
+    const body=JSON.parse(q.body);if(!body.about)sent.push(body);
+    return new Response(JSON.stringify({now:"",message:"",done:0,total:0,waiting:[],results:{},finished:0,...(body.about?{about:{},seconds:{sizes:100,dlc:80},unfinished:{sizes:{total:1136,left:436},dlc:{total:0,left:4000}},over:false,...more}:{})}));
+  };
+  try{const go=offerToGoOn();await patient(()=>$("ask").open,more.unfinished?.1:4);await run({sent,dialog,go});await go;await patient(()=>!followingOnline)}
+  finally{if($("ask").open)$("ask").close();window.fetch=real;online=was;$("onlineBusy").textContent=""}
+};
+test("Online look-ups that were cut short can go on",()=>offered({},async({sent,dialog,go})=>{
+  same(["GOG install sizes (700 of 1,136 done) and DLC names and prices.","What it had by then is kept","about 3 minutes"].filter(t=>!dialog().includes(t)),[],"What's said");
+  $("ask").querySelector("[value=ok]").click();await go;same(sent[0],{start:["sizes","dlc"]},"Sent");
+}));
+test("Look-ups that were cut short are forgotten on request",()=>offered({over:true},async({sent,dialog,go})=>{
+  same([dialog().includes("It was updated since, so this starts from the beginning."),dialog().includes("is kept")],[true,false],"What's said");
+  $("ask").querySelector(".btn:not(.main)").click();await go;same(sent,[{action:"forget"}],"Sent");
+}));
+test("Nothing is asked when no look-up was cut short",()=>offered({unfinished:{}},async({sent})=>same([$("ask").open,sent],[false,[]],"Nothing")));
+
 (async()=>{
   const results={};
   try{

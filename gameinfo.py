@@ -167,10 +167,12 @@ def ask_gog(numbers):
         step("Getting GOG details")
 
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(one, ask))
-    if found:
-        table["gog"] = {**table["gog"], **found}
-        save()
+        for at in range(0, len(ask), BATCH):
+            list(pool.map(one, ask[at:at + BATCH]))
+            if found:
+                table["gog"] = {**table["gog"], **found}
+                save()
+                found.clear()
     return failed[0] if failed else ""
 
 
@@ -196,13 +198,18 @@ def ask_steam(numbers, described=()):
                 if n in found:
                     found[n]["rating"] = from_steam(answer)
             table["steam"] = {**table["steam"], **found}
+            save()
             step("Getting Steam details")
     except reviews.LookupFailed as e:
         return str(e)
-    finally:
-        if batches:
-            save()
     return ""
+
+
+def start_over(since):
+    """Have what was fetched since then looked up again. It stays until that's done."""
+    for store in table:
+        table[store] = {n: {**found, "checked": 0} if found.get("checked", 0) >= since else found for n, found in table[store].items()}
+    save()
 
 
 def about(games):
@@ -223,6 +230,14 @@ def about(games):
             unasked = new_at_gog or bool(app) and said is None
             out["rating" if unasked else "nothing" if app or store == "gog" else "waiting"] += 1
     return out
+
+
+def left(games):
+    """About how many numbers GOG and Steam are still to be asked about."""
+    games = [g for g in games if not g["gone"] and g["store"] != "custom"]
+    rated = {n for n, f in table["gog"].items() if f.get("rating")}
+    steam = {steam_number(g["id"]) for g in games if g["store"] in BORROWED or not (g["store"] == "gog" and g["id"][4:] in rated)} - {None}
+    return len(missing("gog", [g["id"][4:] for g in games if g["store"] == "gog"])) + len(missing("steam", steam))
 
 
 def look_up(games):

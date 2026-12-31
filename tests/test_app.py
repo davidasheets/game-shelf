@@ -31,6 +31,8 @@ class AppCase(Case):
         for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.switched,
                      app.hidden, app.imported, app.imported_notes, app.epic_names, custom.mine):
             kept.clear()
+        app.online.unfinished.clear()
+        app.online.begun.update(version="", since=0, over=False)
         app.quick.update(due=False, reading=False, done=0, total=0, store="")
         self.replace(app, "SOURCES", {})
         self.replace(app, "NOTED", {})

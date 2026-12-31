@@ -2333,21 +2333,21 @@ const reload=attempt(async()=>{lastRefresh=Date.now();due=true;take(await api("r
 // ---- Get online information: five look-ups that only run when asked. The server does them one after the other, see online.py
 const count=(n,one="game")=>`${n.toLocaleString()} ${one}${n===1?"":"s"}`;
 const LOOKUPS={
-  saves:{name:"Refresh PCGamingWiki save information",sends:"Nothing about you or your games.",
+  saves:{short:"save folders",name:"Refresh PCGamingWiki save information",sends:"Nothing about you or your games.",
     gets:"From GitHub, one list of save folders and wiki pages for every game PCGamingWiki knows, about 2.5 MB. Game-Shelf also fetches a newer one by itself once a week, unless you turn that off in Settings.",
     fills:a=>["No filters. It gives save folders, PCGamingWiki links and the Steam numbers of other stores' games."],also:a=>[`${a.covered.toLocaleString()} of your ${count(a.games)} are in the list.`]},
-  reviews:{name:"Get Steam reviews for other stores' games",sends:"To Steam, for games you don't own there: their Steam numbers, or their titles where no number is known.",
+  reviews:{short:"Steam reviews",name:"Get Steam reviews for other stores' games",sends:"To Steam, for games you don't own there: their Steam numbers, or their titles where no number is known.",
     gets:"From Steam, the player reviews, and the Steam numbers that age ratings and details need. It takes a minute or two.",
     fills:a=>[a.could&&`Reviews for up to ${count(a.could)}.`],also:a=>[a.nothing&&`${count(a.nothing)} looked up before, without a result.`],
     needs:all=>all.saves.at?"":"Refresh the PCGamingWiki save information first. It has the Steam numbers."},
-  sizes:{name:"Get install sizes for GOG games",sends:"To GOG: which of your GOG games it is about.",
+  sizes:{short:"GOG install sizes",name:"Get install sizes for GOG games",sends:"To GOG: which of your GOG games it is about.",
     gets:"From GOG, a small public file for each game. It takes a few minutes the first time, and later only fetches games with a new version or other add-ons.",
     fills:a=>[a.could&&`Install sizes for up to ${count(a.could)}.`,a.newer&&`Newer sizes for ${count(a.newer)}.`],also:a=>[a.nothing&&`GOG has no size for ${count(a.nothing)}.`]},
-  details:{name:"Get age ratings and missing details",sends:"To GOG and Steam: their own numbers for your games, and no titles.",
+  details:{short:"age ratings and details",name:"Get age ratings and missing details",sends:"To GOG and Steam: their own numbers for your games, and no titles.",
     gets:"From GOG, age ratings, features and tags. From Steam, age ratings, and the publisher, release year and tags of Epic games. It takes a minute or two the first time, and later only asks about new games and ones last looked up over half a year ago.",
     fills:a=>[a.rating&&`Age ratings for up to ${count(a.rating)}.`,a.features&&`Features and tags for up to ${count(a.features,"GOG game")}.`,a.borrowed&&`Publisher, release year and tags for up to ${count(a.borrowed,"Epic game")}.`],
     also:(a,all)=>[a.nothing&&`${count(a.nothing)} looked up before, without an age rating.`,a.waiting&&`${count(a.waiting)} can't be looked up yet, because no Steam number is known.${all.reviews.at?"":" Get Steam reviews first to find more of them."}`]},
-  dlc:{name:"Get names and prices of DLC you don't own",sends:"To Steam and GOG: their own numbers for that DLC, and no titles.",
+  dlc:{short:"DLC names and prices",name:"Get names and prices of DLC you don't own",sends:"To Steam and GOG: their own numbers for that DLC, and no titles.",
     gets:"From Steam and GOG, the names, the prices in US dollars, and which are for sale. It takes about a minute the first time, and later only asks about new DLC and what was last looked up over a month ago. Epic doesn't give names.",
     fills:a=>[a.could&&`Names and prices for up to ${a.could.toLocaleString()} DLC, in the windows of their games.`,a.again&&`News about ${a.again.toLocaleString()} DLC last looked up over a month ago.`],
     also:a=>[a.nothing&&`${a.nothing.toLocaleString()} looked up before ${a.nothing===1?"isn't":"aren't"} for sale.`]},
@@ -2536,6 +2536,15 @@ async function quickStart(pause=500){
   }catch(e){toast(e.message)}  // then it comes back at the next start, unless all questions were answered
   finally{d.oncancel=d.onclose=null;if(d.open)d.close();lib.quickStart=false;setTimeout(()=>{warnSharing();lookGive();lookDlc();lookWish()})}
 }
+// Game-Shelf was closed before it had all the online information that was asked for.
+async function offerToGoOn(){
+  const {unfinished,seconds,now,over}=await api("online",{about:true}),ks=Object.keys(unfinished);
+  if(now||!ks.length)return;
+  const what=ks.map(k=>{const {total,left}=unfinished[k],done=total-left;return LOOKUPS[k].short+(done>0?` (${done.toLocaleString()} of ${total.toLocaleString()} done)`:"")});
+  const yes=await ask({title:"Continue getting online information?",text:`Game-Shelf was closed before it had everything you asked for. ${over?"It was updated since, so this starts from the beginning. To get:":"What it had by then is kept. Still to get:"} ${listOf(what)}. That takes ${duration(ks.reduce((n,k)=>n+seconds[k],0))}, and you can use Game-Shelf meanwhile.`,ok:"Continue",no:"Don't continue"});
+  const said=await api("online",yes?{start:ks}:{action:"forget"});
+  if(yes){online={about:online?.about,...said};followOnline()}else toast("You can still get the rest with Get online information in the settings menu.");
+}
 $("refresh").onclick=async()=>{$("refresh").disabled=true;await reload();$("refresh").disabled=false};
 // Coming back from a launcher: pick up what was installed or removed.
 // ---- notice when a game has been uninstalled, and close its view
@@ -2666,6 +2675,6 @@ document.addEventListener("keydown",e=>{
   else return;
   e.preventDefault();box.scrollTop=to;
 });
-attempt(async()=>{take(await api("library"));if(lib.quickStart)await quickStart();if(setting("updates")==="start")lookForUpdate().catch(()=>{})})(); // offline: it asks again next time
+attempt(async()=>{take(await api("library"));if(lib.quickStart)await quickStart();if(lib.unfinished)await offerToGoOn().catch(e=>toast(e.message));if(setting("updates")==="start")lookForUpdate().catch(()=>{})})(); // offline: it asks again next time
 </script>
 </html>

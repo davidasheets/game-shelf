@@ -248,6 +248,11 @@ def load_store_settings():
     switched.update(s for s in LABELS if isinstance(found, list) and s in found)
     global sharing_checked
     sharing_checked = saved.get("sharingChecked") is True
+    lookups = datafiles.fitted(saved["lookups"], {"version": "", "since": 0, "left": {}}) if isinstance(saved.get("lookups"), dict) else {"version": "", "since": 0, "left": {}}
+    asked = lookups["left"]
+    online.begun.update(version=lookups["version"], since=lookups["since"], over=False)
+    online.unfinished.clear()
+    online.unfinished.update((name, asked[name]) for name in online.ALL if type(asked.get(name)) is int)
     first = not os.path.exists(LIBRARY) and not os.path.exists(CATEGORIES)
     quick["due"] = first or saved.get("quickStart") is True
     if first:
@@ -259,7 +264,18 @@ def load_store_settings():
 
 def save_store_settings():
     save_json(STORE_SETTINGS, {"folders": stores.chosen_folders, "accounts": accounts, "switched": sorted(switched),
-                               "sharingChecked": sharing_checked, "quickStart": quick["due"]})
+                               "sharingChecked": sharing_checked, "quickStart": quick["due"], "lookups": {"version": online.begun["version"], "since": online.begun["since"], "left": dict(online.unfinished)}})
+
+
+def keep_unfinished():
+    with lock:
+        try:
+            save_store_settings()
+        except datafiles.NotSaved:  # then it just can't be offered to go on after a restart
+            logs.problem()
+
+
+online.keep, online.version = keep_unfinished, VERSION
 
 
 def handle_quick_start(body):
@@ -922,7 +938,7 @@ def snapshot():
         return {"games": listed, "errors": dict(errors), "categories": dict(categories), "hidden": sorted(hidden),
                 "categorySources": category_sources(),
                 "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "settings": dict(chosen), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
-                "online": bool(online.state["now"]), "quickStart": quick["due"], "switched": sorted(switched),
+                "online": bool(online.state["now"]), "quickStart": quick["due"], "unfinished": bool(online.unfinished) and not online.state["now"], "switched": sorted(switched),
                 "sharingProblem": store_steam.sharing["problem"], "warnSharing": bool(store_steam.sharing["problem"]) and not sharing_checked,
                 "missing": sorted(s for s in LABELS if not stores.find_root(s))}
 
@@ -1136,7 +1152,13 @@ class Handler(BaseHTTPRequestHandler):
                     if not datafiles.are_texts(body["start"]):
                         raise BadRequest("That request can't be read.")
                     online.start(body["start"], listed_games)
-                return self.reply(200, {**online.status(), **({"about": online.about(listed_games())} if body.get("about") else {})})
+                if body.get("action") == "forget":
+                    with lock, datafiles.change(online.unfinished):
+                        online.forget()
+                        save_store_settings()
+                listed = listed_games() if body.get("about") else []
+                about = {"about": online.about(listed), "seconds": online.seconds(listed), "unfinished": online.far(listed), "over": online.begun["over"]} if body.get("about") else {}
+                return self.reply(200, {**online.status(), **about})
             elif self.path == "/api/dlc-prices":
                 return self.reply(200, addons.update_prices((body.get("ids") or [])[:1000]))
             elif self.path == "/api/dlc-daily":
@@ -1283,7 +1305,7 @@ def already_running():
 
 def load_everything():
     global COVER_KEY
-    datafiles.upgrade(DATA)
+    converted = datafiles.upgrade(DATA)
     COVER_KEY = cover_key()
     load_store_settings()
     my_details.update(details.from_file(load_or_empty(MY_DETAILS)))
@@ -1303,6 +1325,10 @@ def load_everything():
     deals.load()
     giveaways.load()
     custom.load()
+    try:
+        online.check_version(converted)
+    except datafiles.NotSaved:  # it's tried again at the next start
+        logs.problem()
 
 
 if __name__ == "__main__":
@@ -1338,7 +1364,12 @@ if __name__ == "__main__":
     print("Game-Shelf is running at", URL)
     if show:
         webbrowser.open(f"{URL}?key={KEY}")
-    server.serve_forever()
-    if updates.restart:
-        sys.stdout.flush()
-        os._exit(updates.RESTART)  # not sys.exit: the thread that waits for the window can make that crash, and the window needs this code
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    sys.stdout.flush()
+    lock.acquire(timeout=3)  # so no change is cut off halfway
+    # Not sys.exit: the thread that waits for the window can make that crash, and the window needs this code. It would also wait for
+    # downloads, and cut a look-up off with an error, as if it had ended. Like this it's still unfinished, and the page offers to go on.
+    os._exit(updates.RESTART if updates.restart else 0)

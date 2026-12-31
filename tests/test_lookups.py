@@ -101,7 +101,7 @@ class Real(Lookups):
         self.assertEqual(online.ALL["saves"]([]), "Save information downloaded for 1,200 games. Nothing has changed since last time.")
 
     def test_reviews_without_the_list_keep_the_earlier_ones(self):
-        with self.assertRaisesRegex(stores.StoreError, "PCGamingWiki .* first. Your earlier scores are unchanged."):
+        with self.assertRaisesRegex(stores.StoreError, "PCGamingWiki .* first. The scores you have are kept."):
             online.ALL["reviews"](app.listed_games())
 
 

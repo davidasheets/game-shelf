@@ -275,6 +275,7 @@ def upgrade(folder):
     """Bring every file to the version used now, before anything else reads or writes them.
 
     All new contents are worked out first and the old files copied to "backup", so a step that fails changes nothing.
+    Returns the names of the files that were changed.
     """
     ready, newer = {}, []
     for name, wanted in FORMATS.items():
@@ -306,7 +307,7 @@ def upgrade(folder):
         raise CantStart(f"Your data was saved by a newer version of Game-Shelf, so this older one can't use it ({', '.join(newer)}). "
                         "Nothing was changed. Open it with the newer version.")
     if not ready:
-        return
+        return []
     backup = os.path.join(folder, "backup", time.strftime("%Y-%m-%d %H%M%S"))
     try:
         os.makedirs(backup, exist_ok=True)
@@ -324,3 +325,4 @@ def upgrade(folder):
     for name in old[:-KEPT_BACKUPS]:
         shutil.rmtree(os.path.join(os.path.dirname(backup), name), ignore_errors=True)
     print(f"Upgraded {len(ready)} data files. The old ones are in {backup}")
+    return sorted(ready)
