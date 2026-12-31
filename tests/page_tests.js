@@ -812,6 +812,38 @@ test("Drawing the rest of the list waits while someone types, and goes on by its
     same(count(),900,"Afterwards");
   }finally{clearTimeout(typing);clearTimeout(filling);lib.games=was;take(lib)}
 });
+test("A free item goes only with the game it names",()=>{
+  const mine=new Map(["Path of Exile","Tomb Raider","World of Tanks","World of Tanks Blitz","The Witcher® 3: Wild Hunt","Warframe","EVERSPACE™ 2","Magic: The Gathering Arena","Idle Champions","Free Realms","Destiny 2"].map(t=>[sameKey(t),t]));
+  for(const [title,want] of Object.entries({
+    "Path of Exile 2: Mystery Box":null,"Path of Exile II Box":null,"Path of Exile: Box":"Path of Exile","Tomb Raider Legacy of Atlantis: Lara Croft Wetsuit Skin":null,"Tomb Raider - Skin":"Tomb Raider",
+    "World of Tanks Blitz - Welcome Bundle":"World of Tanks Blitz","World of Tanks: 600 Gold + Tank":"World of Tanks","World of Tanks Holiday Ops Bonus Code":"World of Tanks","World of Warships: Holiday Pack":null,
+    "The Witcher 3: Wild Hunt - Scarlet Crest Armor":"The Witcher® 3: Wild Hunt","Warframe Igaro Syandana":"Warframe","Warframe":"Warframe","Warframes Unite":null,"EVERSPACE 2 Decal DLC":"EVERSPACE™ 2",
+    "Magic: The Gathering Arena Sliver Overlord Sleeve":"Magic: The Gathering Arena","Free Destiny 2 Emblem":"Destiny 2","Free Realms: Hat":"Free Realms","Idle Champions 100 Coins":null,"":null,":":null}))
+    same(itemGame(title,mine)?.games??null,want,title);
+});
+test("Free items show for games you own, in a store they work with, with older ones folded away",async()=>{
+  const real=api,was=[lib.games,give,gshow,golder],full=lib.games.find(g=>g.title==="Full"),sent=[],ago=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);
+  const item=(title,more)=>({id:"items:"+title,store:"items",title,link:"https://www.gamerpower.com/x",image:"",worth:"",steam:"",starts:null,ends:null,endDay:"",works:"",added:ago(5),...more});
+  const rows=box=>[...box.querySelectorAll("[data-ghide]")].map(b=>b.closest(".wgame").querySelector("b").textContent),part=()=>$("golder")?rows($("golder")):[],all=()=>rows($("glist")),recent=()=>all().filter(t=>!part().includes(t));
+  try{
+    lib.games=[{...full,id:"steam:1",title:"Quest",sharedBy:"",dlc:{owned:[],total:1,unsold:0,unasked:0,unowned:[{id:"9",name:"Quest: Free Hat",page:"",price:[0,0],priced:1}]}},{...full,id:"gog:2",store:"gog",title:"Realm",sharedBy:"",dlc:null},
+      {...full,id:"steam:3",title:"Lent out",sharedBy:"Friend",dlc:null},{...full,id:"steam:4",title:"Lost",sharedBy:"",gone:true,dlc:null}];take(lib);showPage("give");
+    give={games:[],items:[],itemsChecked:0,hidden:[],seen:[],daily:false,due:false,checked:1,problems:[]};gshow=golder=false;drawGive();
+    same($("glist").textContent.includes("Free items for your gamesNot checked yet."),true,"Before the first look");
+    const count=$("gcount").textContent;
+    give={...give,itemsChecked:1,items:[item("Quest: <b>Cape",{works:"epic steam",worth:"$2.99"}),item("Quest 2: Cape"),item("Quest: Free Hat"),item("Realm: Steam Cape",{works:"steam"}),item("Realm: Cape",{added:ago(9)}),
+      item("Quest: Old",{added:ago(400)}),item("Quest: Old, still on",{added:ago(500),endDay:ago(-3)}),item("Quest: No date",{added:""}),item("Lent out: Cape"),item("Lost: Cape"),item("Other: Cape")]};drawGive();
+    same([recent(),part(),$("golder").open,$("golder").firstChild.textContent],[["Quest: <b>Cape","Realm: Cape","Quest: Old, still on"],["Quest: Old","Quest: No date"],false,"Older, may have run out (2)"],"Shown");
+    const first=$("glist").querySelector('[data-ghide="items:Quest: <b>Cape"]').closest(".wgame").textContent;
+    same(["For Quest, works with Epic and Steam","Usually $2.99","Open on GamerPower","Claim"].map(t=>first.includes(t)),[true,true,true,false],"What it says");
+    same($("gcount").textContent,count,"Not counted beside Giveaways");
+    api=async(path,body)=>{if(path!=="giveaways")return real(path,body);sent.push(body);return {...give,hidden:body.action==="hide"?[body.id]:[]}};
+    $("glist").querySelector('[data-ghide="items:Realm: Cape"]').click();await patient(()=>!recent().includes("Realm: Cape"));
+    same([sent,$("glist").querySelector("[data-gshow]").textContent],[[{action:"hide",id:"items:Realm: Cape"}],"Show hidden (1)"],"Hidden");
+    $("glist").querySelector("[data-gshow]").click();same(recent().includes("Realm: Cape"),true,"And shown again");
+    $("golder").open=true;drawGive();same($("golder").open,true,"Stays open");
+  }finally{api=real;[lib.games,give,gshow,golder]=was;take(lib);showPage("games")}
+});
 test("DLC that is newly always free stands out for a week, or until it's hidden",async()=>{
   const real=api,was=lib.games,full=was.find(g=>g.title==="Full"),now=Date.now()/1000,sent=[];
   const x=(id,name,days,price=[0,0])=>({id,name,page:"",price,priced:now,...days==null?{}:{new:now-days*86400}});

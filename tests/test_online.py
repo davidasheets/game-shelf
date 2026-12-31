@@ -169,7 +169,7 @@ class Giveaways(Case):
         super().setUp()
         self.replace(giveaways, "found", {})
         self.replace(giveaways, "marks", {"hidden": [], "seen": [], "daily": True, "lunaAt": 0})
-        self.answers = {"epic": epic_list(), "steam": {"results_html": ""}, "gamerpower": []}
+        self.answers = {"epic": epic_list(), "steam": {"results_html": ""}, "gamerpower": [], "items": []}
         self.replace(giveaways, "fetch", self.fetch)
 
     def fetch(self, source):
@@ -208,6 +208,38 @@ class Giveaways(Case):
         giveaways.datafiles.save(giveaways.FILE, saved)
         giveaways.load()
         self.assertEqual([g["title"] for g in giveaways.public()["games"]], ["Quest 0", "Quest 2", "Quest 3"])
+
+    def test_free_items_say_which_copies_they_work_with(self):
+        page = "https://www.gamerpower.com/quest-hat"
+        self.answers["items"] = [power("Quest: Hat (Steam) DLC Giveaway", "PC, Steam", gamerpower_url=page, published_date="2026-12-17 13:00:00", end_date="2099-12-31 23:59:00"),
+                                 power("Quest Decal DLC Steam Key Giveaway"), power("Quest 2 Skin Key Giveaway", "PC, Playstation 5, Xbox One", worth="N/A", published_date="x"),
+                                 power("Quest Box", "PC, Steam, Epic Games Store, Android"), power("Quest Cape", "PC, Itch.io"),
+                                 power("Over", end_date="2020-05-31 23:59:00"), power("Bad", open_giveaway_url="javascript:alert(1)"), power(" ")]
+        sent = self.check()
+        self.assertEqual([(i["title"], i["works"]) for i in sent["items"]], [("Quest: Hat", "steam"), ("Quest Decal DLC", "steam"), ("Quest 2 Skin", ""), ("Quest Box", "epic steam"), ("Quest Cape", "itch")])
+        self.assertEqual([sent["items"][0][k] for k in ("link", "added", "endDay", "worth")], [page, "2026-12-17", "2099-12-31", "$9.99"])
+        self.assertEqual([sent["items"][2][k] for k in ("link", "added", "endDay", "worth")], ["https://www.gamerpower.com/open/quest", "", "", ""])
+        self.assertEqual((sent["games"], giveaways.handle({"action": "seen"})["seen"]), ([], []))  # they're no giveaways to claim
+        giveaways.handle({"action": "hide", "id": sent["items"][0]["id"]})
+        giveaways.found.clear()
+        giveaways.marks["hidden"] = []
+        giveaways.load()
+        self.assertEqual((giveaways.public()["items"], giveaways.public()["hidden"]), (sent["items"], [sent["items"][0]["id"]]))
+
+    def test_free_items_that_were_never_looked_up_are_due(self):
+        """As right after an update of Game-Shelf: the giveaways themselves are still up to date."""
+        checked = self.check()["checked"]
+        del giveaways.found["items"]
+        now = giveaways.public()
+        self.assertEqual((now["checked"], now["itemsChecked"], now["due"]), (checked, 0, True))
+        asked = []
+        self.replace(giveaways, "fetch", lambda source: asked.append(source) or [])
+        self.assertFalse(giveaways.handle({"action": "daily-check"})["due"])
+        self.assertEqual(asked, ["items"])
+
+    def test_gamerpower_in_trouble_is_said_once(self):
+        self.answers["gamerpower"] = self.answers["items"] = OSError()
+        self.assertEqual(self.check()["problems"], ["Couldn't reach GamerPower."])
 
     def test_the_same_giveaway_in_two_lists_is_shown_once(self):
         self.answers["epic"] = epic_list(epic("Quest", -100, 100))

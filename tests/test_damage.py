@@ -223,6 +223,7 @@ def answers():
         giveaways.ADDRESS["steam"]: {"results_html": '<a href="https://store.steampowered.com/app/77/x"><img src="https://example.com/a.jpg"><span class="title">Pear</span><div data-price-final="0" data-discount="100">'
                                                      '<div class="discount_original_price">$5.00</div></a>'},
         giveaways.ADDRESS["gamerpower"]: [{"title": "Quince (GOG) Giveaway", "open_giveaway_url": "https://www.gamerpower.com/open/x", "platforms": "PC, GOG", "end_date": soon[:10] + " 23:59:00", "worth": "$3.99", "thumbnail": "https://example.com/a.jpg"}],
+        giveaways.ADDRESS["items"]: [{"title": "Plum: Hat (Steam) Giveaway", "gamerpower_url": "https://www.gamerpower.com/x", "platforms": "PC, Steam", "end_date": soon[:10] + " 23:59:00", "worth": "$3.99", "published_date": "2026-12-17 13:00:00", "thumbnail": "https://example.com/a.jpg"}],
         "https://catalog.gog.com/": {"products": [{"title": "Damson", "coverVertical": "https://example.com/a.png"}]},
         "https://en.wikipedia.org/": {"query": {"pages": {"1": page}}},
         custom.WIKI: {"query": {"pages": {"1": page, "2": {**page, "title": "File:Damson.jpg"}}, "normalized": [{"from": "File:Damson.jpg", "to": "File:Damson.jpg"}]}},
@@ -360,8 +361,9 @@ class Websites(Files):
 
     def check(self, sent):
         super().check(sent)
-        for g in sent["giveaways"]["games"]:
-            self.check_kinds(g, {**dict.fromkeys(("id", "store", "title", "link", "image", "worth", "steam", "endDay"), ""), "starts": None, "ends": None})
+        for g in sent["giveaways"]["games"] + sent["giveaways"]["items"]:
+            more = ("works", "added") if g["store"] == "items" else ()
+            self.check_kinds(g, {**dict.fromkeys(("id", "store", "title", "link", "image", "worth", "steam", "endDay", *more), ""), "starts": None, "ends": None})
             self.assertTrue(g["title"].strip() and g["link"], g)
             self.assertRegex(g["endDay"], r"^(\d{4}-\d\d-\d\d)?$")
             for address in (g["link"], g["image"]):
@@ -415,7 +417,7 @@ class FixedWebsites(Websites):
         self.assertEqual(self.asked, self.good.keys())
         sent = self.sent()
         self.check(sent)
-        self.assertEqual((len(sent["deals"]["games"]), len(sent["giveaways"]["games"])), (3, 3))
+        self.assertEqual((len(sent["deals"]["games"]), len(sent["giveaways"]["games"]), len(sent["giveaways"]["items"])), (3, 3, 1))
 
     def steps_for(self):
         """{address: what asks for it, with what has to be done before that}"""

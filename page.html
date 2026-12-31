@@ -327,7 +327,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <div class="wtop"><h2>Giveaways</h2><small id="gwhen" class="meta"></small><button class="btn" id="gcheck">Check now</button></div>
   <div id="gnote" role="status"></div><div id="glist"></div>
   <p class="wline" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label><input type="checkbox" id="gdaily"> Look for new giveaways each day while Game-Shelf is open</label></p>
-  <p class="meta" style="margin:0">From Epic's and Steam's own lists, and <a href="https://www.gamerpower.com/" target="_blank" rel="noopener">GamerPower</a> for GOG and other shops. Looking for giveaways sends nothing about you or your games. Claiming happens on the shop's own site, signed in to your account there.</p>
+  <p class="meta" style="margin:0">From Epic's and Steam's own lists, and <a href="https://www.gamerpower.com/" target="_blank" rel="noopener">GamerPower</a> for GOG, other shops and free items. Looking for giveaways sends nothing about you or your games. Claiming happens on the shop's own site, signed in to your account there.</p>
   <p class="wline" style="margin-top:14px"><label><input type="checkbox" id="ddaily"> Update DLC prices and look for new DLC each day while Game-Shelf is open</label></p>
   <p class="meta" style="margin:0">Only for DLC you don't own, on Steam and GOG. They're sent the numbers of that DLC, and nothing else about you. Off unless you turn it on.</p>
  </section>
@@ -1004,7 +1004,7 @@ setInterval(()=>{for(const e of $("wlist").querySelectorAll("[data-checked]"))e.
 setInterval(()=>{if(wish.daily)askWish({action:"list"}).then(now=>{if(now.due&&!wbusy){wish=now;dailyWish()}}).catch(()=>{})},36e5);
 
 // ---- giveaways: what each shop is giving away now, looked up once a day
-let give={games:[],hidden:[],seen:[],lunaAt:0,daily:false,due:false,checked:0,problems:[]},gbusy=false,gfresh=new Set(),gshow=false,gother=false,gfree=false,dshow=false,dlcBusy="",dlcDay={on:false,due:false};
+let give={games:[],hidden:[],seen:[],lunaAt:0,daily:false,due:false,checked:0,problems:[]},gbusy=false,gfresh=new Set(),gshow=false,gother=false,golder=false,gfree=false,dshow=false,dlcBusy="",dlcDay={on:false,due:false};
 const GIVERS=[["epic","Epic"],["steam","Steam"],["gog","GOG"],["luna","Amazon Luna"]];
 const askGive=body=>api("giveaways",body);
 // Games whose Claim button was pressed. The store's launcher has to notice the claim before Game-Shelf can, so look again for an hour.
@@ -1104,6 +1104,45 @@ function foundDlc(before,quiet){
   sayNews(news.length===1?"New free DLC":`${news.length} new free DLC`,news.map(x=>x.name));
   return true;
 }
+// Free items from GamerPower's list, for games of your own. The list has only a title such as "Moon 2: Red Hat", so the game's name has to
+// be found in it: the longest title of yours it starts with. A name has to end where the title's own parts do, or else before a word that
+// isn't a number, so nothing for "Moon 2" or "Moon Tactics: Hat" is taken to be for "Moon".
+function itemGame(title,mine){
+  for(const t of new Set([title,title.replace(/^free\s+/i,"")])){
+    const parts=t.split(/\s*[:–—]\s+|\s+-\s+/).map(keyWords),all=parts.flat(),ends=new Set();
+    let n=0;
+    for(const p of parts)ends.add(n+=p.length);
+    const last=all.length-parts.at(-1).length;  // where the part after the last colon or dash starts
+    for(let k=all.length;k>0;k--){
+      const found=mine.get(all.slice(0,k).join(""));
+      if(found&&(ends.has(k)||k>last&&!/^\d+$/.test(all[k])))return {games:found,rest:all.slice(k).join("")};
+    }
+  }
+  return null;
+}
+function freeItems(){
+  if(!lib||!give.items?.length)return [];
+  const mine=new Map(),hid=new Set(entries.filter(g=>g.hid).flatMap(g=>g.all.map(c=>c.id))),dlc=new Set(),free=freeDlc();
+  for(const g of lib.games)if(!g.gone&&!g.sharedBy&&!hid.has(g.id)){const k=sameKey(g.title);if(k)mine.set(k,[...mine.get(k)||[],g])}
+  for(const x of[...free.now,...free.fresh,...free.always])dlc.add(sameKey(x.name)).add(sameKey(x.game.title)+sameKey(x.name));
+  const old=new Date(Date.now()-365*864e5).toISOString().slice(0,10);
+  return give.items.flatMap(x=>{
+    const found=itemGame(x.title,mine),works=x.works?x.works.split(" "):null,game=found?.games.find(g=>!works||works.includes(g.store));
+    if(!game||dlc.has(sameKey(x.title)))return [];  // the free DLC above has it already
+    return [{...x,game,works,older:!x.endDay&&x.added<old}];
+  }).sort((a,b)=>(a.added<b.added)-(a.added>b.added)||collator.compare(a.title,b.title));
+}
+function freeItemsPart(hid){
+  const all=freeItems().filter(x=>gshow||!hid.has(x.id)),now=all.filter(x=>!x.older),older=all.filter(x=>x.older);
+  const row=x=>{
+    const off=hid.has(x.id),key=esc(x.id),stores=x.works?.filter(s=>s in STORES).map(s=>STORES[s]);
+    return `<div class="wgame${off?" off":""}"><div class="wrow"><div class="wpic">${x.image?`<img alt="" loading="lazy" src="${esc(x.image)}">`:""}</div>
+     <div class="wname"><b>${esc(x.title)}</b><small>For ${gameLink(x.game)}${stores?`, works with ${listOf(stores)}`:""}</small><small>${[x.endDay?giveEnds(x):x.added?"Listed since "+new Date(x.added+"T12:00").toLocaleDateString(undefined,{dateStyle:"medium"}):"",x.worth?"Usually "+esc(x.worth):""].filter(Boolean).join(" · ")}</small></div>
+     <div class="wacts"><a class="btn" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer" data-key="item${key}" title="Its page says how to get it" aria-label="Open ${esc(x.title)} on GamerPower">Open on GamerPower</a><button class="btn" data-ghide="${key}" data-on="${off?"":1}" data-key="hide${key}" aria-label="${off?"Show":"Hide"} ${esc(x.title)}">${off?"Unhide":"Hide"}</button></div></div></div>`};
+  return "<h3>Free items for your games</h3>"+(now.map(row).join("")||`<p class="meta">${!give.itemsChecked?gbusy?"Looking…":"Not checked yet.":older.length?"Nothing from the past year.":"Nothing for games you own right now."}</p>`)
+   +(older.length?`<details id="golder"${golder?" open":""}><summary data-key="older">Older, may have run out (${older.length})</summary>${older.map(row).join("")}</details>`:"")
+   +'<p class="meta">In-game items and DLC from GamerPower\'s list. Many need a code or steps inside the game, and Game-Shelf can\'t tell which you have already, so hide those yourself.</p>';
+}
 function freeDlcPart(){
   if(!lib)return "";
   const {known,unasked,hidden,...found}=freeDlc(),[now,fresh,always]=[found.now,found.fresh,found.always].map(all=>all.filter(x=>dshow||!x.hidden)),store=x=>STORES[x.game.store];
@@ -1143,14 +1182,14 @@ function drawGive(){
      <div class="wacts">${soon(g)&&!got?`<span class="meta">${giveStarts(g)}</span>`:""}${soon(g)||got?"":`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" data-claim="${esc(g.id)}" data-key="claim${esc(g.id)}" aria-label="Claim ${esc(g.title)}">Claim</a>`}${soon(g)?"":`${storeButton(g.title,shopStore(),shop,"shop"+g.id)}`}${soon(g)?"":`<button class="btn" data-ghide="${esc(g.id)}" data-on="${off?"":1}" data-key="hide${esc(g.id)}" aria-label="${off?"Show":"Hide"} ${esc(g.title)}">${off?"Unhide":"Hide"}</button>`}</div></div></div>`};
   const end=g=>g.ends||(g.endDay?Date.parse(g.endDay)/1000+86400:Infinity),rank=g=>gotIt(g)?2:soon(g)?1:0,order=(a,b)=>rank(a)-rank(b)||(end(a)===end(b)?0:end(a)-end(b))||collator.compare(a.title,b.title);
   const seen=live.filter(g=>gshow||!hid.has(g.id)).sort(order),none=give.checked?"Nothing free here right now.":gbusy?"Looking…":"Not checked yet.";
-  gother=$("gother")?.open??gother;gfree=$("gfree")?.open??gfree;
+  gother=$("gother")?.open??gother;golder=$("golder")?.open??golder;gfree=$("gfree")?.open??gfree;
   const at=document.activeElement,key=$("glist").contains(at)?at.dataset.key:null;
   $("glist").innerHTML=GIVERS.map(([k,name])=>{
     const some=seen.filter(g=>g.store===k);
     return `<h3>${name}</h3>${some.map(row).join("")}${k==="luna"?'<p>Prime members get free games here each month. Game-Shelf can\'t read Amazon\'s list, so look there now and then. <a class="btn" style="color:inherit;margin-left:6px" href="https://luna.amazon.com/claims/home" target="_blank" rel="noopener noreferrer" data-key="luna">Open Luna\'s free games</a></p>'+`<p class="meta">${lunaLooked()}</p>`:some.length?"":`<p class="meta">${none}</p>`}`}).join("")
-   +freeDlcPart()
+   +freeDlcPart()+freeItemsPart(hid)
    +(n=>n.length?`<details id="gother"${gother?" open":""}><summary data-key="other">Other shops (${n.length})</summary>${n.map(row).join("")}</details>`:"")(seen.filter(g=>!mainShop(g)))
-   +(n=>n?`<p><button class="link" data-gshow data-key="show">${gshow?"Leave out hidden":`Show hidden (${n})`}</button></p>`:"")(live.filter(g=>hid.has(g.id)).length);
+   +(n=>n?`<p><button class="link" data-gshow data-key="show">${gshow?"Leave out hidden":`Show hidden (${n})`}</button></p>`:"")(live.filter(g=>hid.has(g.id)).length+freeItems().filter(x=>hid.has(x.id)).length);
   $("gnote").innerHTML=give.problems.length?`<p class="warn"><span>${esc(give.problems.join(" "))} ${give.games.length?"Showing what was found before. ":""}</span></p>`:"";
   $("gwhen").textContent=give.checked?"Checked "+checkedAt(give.checked):"";
   $("gcheck").disabled=gbusy;$("gcheck").textContent=gbusy?"Checking…":"Check now";$("gdaily").checked=give.daily;$("ddaily").checked=dlcDay.on;

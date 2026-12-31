@@ -1,7 +1,8 @@
 """Games that can be claimed for free right now.
 
 Three public lists: Epic's own, Steam's own search, and GamerPower (https://www.gamerpower.com/api-read), which also
-covers GOG and smaller shops and asks for a link back. Nothing about the user or the library is sent to any of them.
+covers GOG and smaller shops and asks for a link back. GamerPower has another one of free DLC and in-game items. The page shows
+only those for the user's own games, and works that out itself. Nothing about the user or the library is sent to any of them.
 Amazon Luna has no list a program may use, so the page only links to it.
 """
 import html
@@ -20,11 +21,13 @@ from store_common import tidy
 
 FILE = os.path.join(
     os.environ.get("GAME_SHELF_DATA") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"), "giveaways.json")
-NAMES = {"epic": "Epic", "steam": "Steam", "gamerpower": "GamerPower"}
+NAMES = {"epic": "Epic", "steam": "Steam", "gamerpower": "GamerPower", "items": "GamerPower"}
+SOURCES = ("epic", "steam", "gamerpower")  # those that list whole games
 ADDRESS = {
     "epic": "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US",
     "steam": "https://store.steampowered.com/search/results/?query&maxprice=free&specials=1&category1=998&cc=us&l=english&infinite=1",
-    "gamerpower": "https://www.gamerpower.com/api/giveaways?platform=pc&type=game"}
+    "gamerpower": "https://www.gamerpower.com/api/giveaways?platform=pc&type=game",
+    "items": "https://www.gamerpower.com/api/giveaways?platform=pc&type=loot"}
 EPIC_FREE = "https://store.epicgames.com/en-US/free-games"
 RETRY = 3600  # seconds before a list that failed is tried again
 
@@ -50,7 +53,7 @@ def load():
         for source in NAMES:
             s = data["found"].get(source)
             if s and all(isinstance(g["id"], str) and isinstance(g["title"], str) for g in s["games"]):
-                texts = dict.fromkeys(("id", "store", "title", "link", "image", "worth", "steam", "endDay"), "")
+                texts = dict.fromkeys(("id", "store", "title", "link", "image", "worth", "steam", "endDay", *(("works", "added") if source == "items" else ())), "")
                 found[source] = {"games": [*filter(None, (usable(datafiles.fitted(g, {**texts, "starts": None, "ends": None})) for g in s["games"]))], "checked": passed(s["checked"]), "tried": passed(s["tried"]), "problem": str(s["problem"])}
         for name in ("hidden", "seen"):
             marks[name] = [i for i in data[name] if isinstance(i, str)]
@@ -164,7 +167,27 @@ def read_gamerpower(data):
     return games
 
 
-READ = {"epic": read_epic, "steam": read_steam, "gamerpower": read_gamerpower}
+WORKS = (("steam", "steam"), ("epic games", "epic"), ("gog", "gog"), ("battle.net", "battlenet"), ("itch.io", "itch"), ("ubisoft", "ubisoft"), ("origin", "ea"), ("ea app", "ea"))
+
+
+def read_items(data):
+    """"works": the stores whose copy of the game an item is for, such as "steam epic", or "" for any, which is usual for codes."""
+    items = []
+    for g in data if isinstance(data, list) else []:
+        link = next((a for a in (g.get("gamerpower_url"), g.get("open_giveaway_url")) if re.fullmatch(r"https://www\.gamerpower\.com/[\w/-]+", str(a or ""), re.A)), "")
+        if not link:
+            continue
+        name = str(g["title"])
+        title = re.sub(r"\s*(\([^()]*\))?\s*((steam|epic games|epic|gog|pc)\s+)?((dlc|keys?|codes?)\s+)?giveaway\s*$", "", name, flags=re.I).strip() or name
+        where = (name[len(title):] + " " + str(g.get("platforms") or "")).lower()
+        end, added, worth = str(g.get("end_date") or "")[:10], str(g.get("published_date") or "")[:10], str(g.get("worth") or "")
+        items.append({**game("items", title, link, image=picture(g.get("thumbnail")), worth=worth if worth.startswith("$") else "",
+                             endDay=end if re.fullmatch(r"\d{4}-\d\d-\d\d", end) else ""),
+                      "works": " ".join(sorted({store for word, store in WORKS if word in where})), "added": added if re.fullmatch(r"\d{4}-\d\d-\d\d", added) else ""})
+    return items
+
+
+READ = {"epic": read_epic, "steam": read_steam, "gamerpower": read_gamerpower, "items": read_items}
 
 
 def ask(source):
@@ -195,7 +218,7 @@ def over(g, now):
 def current():
     """Every giveaway once, with a shop's own list first and GamerPower filling in what it leaves out."""
     now, games, ended = time.time(), {}, set()
-    for source in NAMES:
+    for source in SOURCES:
         for g in found.get(source, {}).get("games", []):
             if over(g, now) or g["id"] in ended:
                 ended.add(g["id"])  # so a list with only a date can't keep it going
@@ -204,6 +227,11 @@ def current():
             for field in ("worth", "image", "endDay"):
                 first[field] = first[field] or g[field]
     return list(games.values())
+
+
+def current_items():
+    now = time.time()
+    return list({g["id"]: g for g in found.get("items", {}).get("games", []) if not over(g, now)}.values())
 
 
 def stale(source):
@@ -216,7 +244,7 @@ def stale(source):
     if s["problem"] or time.localtime(s["checked"])[:3] != time.localtime(now)[:3]:
         return True
     turns = [t for one in found.values() for g in one["games"] if g["store"] == "epic" for t in (g["starts"], g["ends"]) if t]
-    return source != "steam" and any(s["checked"] < t <= now for t in turns)
+    return source not in ("steam", "items") and any(s["checked"] < t <= now for t in turns)
 
 
 def upcoming():
@@ -226,10 +254,10 @@ def upcoming():
 
 def public():
     with lock:
-        return {"games": current(), "hidden": marks["hidden"], "seen": marks["seen"], "daily": marks["daily"], "lunaAt": marks["lunaAt"],
+        return {"games": current(), "items": current_items(), "itemsChecked": found.get("items", {}).get("checked", 0), "hidden": marks["hidden"], "seen": marks["seen"], "daily": marks["daily"], "lunaAt": marks["lunaAt"],
                 "due": marks["daily"] and any(map(stale, NAMES)),
-                "checked": min((found[s]["checked"] if s in found else 0 for s in NAMES), default=0),
-                "problems": [found[s]["problem"] for s in NAMES if found.get(s, {}).get("problem")]}
+                "checked": min((found[s]["checked"] if s in found else 0 for s in SOURCES), default=0),
+                "problems": [*dict.fromkeys(found[s]["problem"] for s in NAMES if found.get(s, {}).get("problem"))]}
 
 
 def handle(body):
@@ -253,7 +281,7 @@ def handle(body):
     with lock, datafiles.change(marks):
         if action in ("hide", "show"):
             number = body.get("id")
-            if number not in {g["id"] for g in current()}:
+            if number not in {g["id"] for g in (*current(), *current_items())}:
                 raise GiveawayError("That giveaway is no longer on the list.")
             marks["hidden"] = [i for i in marks["hidden"] if i != number] + [number] * (action == "hide")
             marks["hidden"] = marks["hidden"][-2000:]
