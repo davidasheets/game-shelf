@@ -1,6 +1,6 @@
 """The names and prices of DLC the user doesn't own.
 
-The launchers only keep the numbers of those. Steam and GOG tell anyone both, and are sent nothing but the numbers.
+The launchers only keep the numbers of those. Steam and GOG tell anyone both, and are sent nothing but the numbers and the country whose prices are wanted.
 Epic has no public address for it. It's only looked up when the user asks, or once a day if they turned that on.
 """
 import json
@@ -13,12 +13,14 @@ import urllib.parse
 import datafiles
 import gogshop
 import pace
+import region
 import reviews
 import sizes
 from store_common import tidy
 
 FILE = os.path.join(
     os.environ.get("GAME_SHELF_DATA") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"), "dlc-names.json")
+STEAM_PRICES = "https://store.steampowered.com/api/appdetails?appids=620,220,413150,105600&filters=price_overview&cc="  # games sold nearly everywhere
 NAMES = "https://api.gog.com/products?ids="
 BATCH = {"steam": 100, "gog": 50}
 FRESH = 12 * 3600  # the daily check leaves out prices from the last half day
@@ -27,8 +29,9 @@ KEPT = 30 * 86400  # ask again after a month: things come on sale and go
 lock = threading.Lock()
 asking = threading.RLock()  # one look-up at a time: the daily check and the button do the same
 table = {"steam": {}, "gog": {}}  # {number: {"checked", "name": "" if the store knows none, "sold", "page": the end of its address at GOG,
-# "price": [now, usually] in US dollars or None, "priced": when that was, "new": when it turned out to be always free, or 0,
+# "price": [now, usually] as region.py keeps it, or None, "priced": when that was, "new": when it turned out to be always free, or 0,
 # "hidden": if the user hid it among the free ones, "unseen": it became free, always or for now, since the Giveaways page was last open}}
+currencies = {}  # {country: the currency Steam takes there}, as far as it was asked since the start
 whole = set()  # the stores of which all was looked up once. Before that, everything is new, so nothing is called new
 daily = {"on": False, "checked": 0, "tried": 0}  # the check once a day: when it last worked, and when it last began
 state = {"done": 0, "total": 0, "message": "", "error": ""}
@@ -39,7 +42,7 @@ def load():
         data = datafiles.load(FILE)
         for store in table:
             if isinstance(data.get(store), dict):
-                table[store] = {n: datafiles.fitted(found, {"checked": 0, "name": "", "sold": False, "page": "", "price": None, "priced": 0, "new": 0, "hidden": False, "unseen": False}, price=datafiles.or_none(is_price))
+                table[store] = {n: datafiles.fitted(found, {"checked": 0, "name": "", "sold": False, "page": "", "price": None, "priced": 0, "new": 0, "hidden": False, "unseen": False}, price=datafiles.or_none(region.is_price))
                                 for n, found in data[store].items() if isinstance(found, dict)}
         kept = data.get("whole")
         whole.clear()
@@ -52,10 +55,6 @@ def load():
 def save():
     with lock:
         datafiles.save(FILE, {**table, "whole": sorted(whole), "daily": daily["on"], "checked": daily["checked"], "tried": daily["tried"]}, indent=0)
-
-
-def is_price(value):
-    return isinstance(value, list) and len(value) == 2 and all(map(datafiles.is_number, value))
 
 
 def always_free(price):
@@ -130,7 +129,7 @@ def add_to(public, ignore_unsold=False):
 
 def steam_items(numbers):
     """What Steam says about these, without the ones it doesn't show."""
-    query = {"ids": [{"appid": int(n)} for n in numbers], "context": {"language": "english", "country_code": "US"}, "data_request": {}}
+    query = {"ids": [{"appid": int(n)} for n in numbers], "context": {"language": "english", "country_code": region.country()}, "data_request": {}}
     with pace.timed("items" if len(numbers) == BATCH["steam"] else ""):
         reply = reviews.fetch(reviews.ITEMS + urllib.parse.urlencode({"input_json": json.dumps(query, separators=(",", ":"))}))
     items = (reply.get("response") or {}).get("store_items")
@@ -139,31 +138,47 @@ def steam_items(numbers):
     return [i for i in items if i.get("appid") and i.get("visible")]
 
 
-def steam_price(item):
+def steam_currency(country):
+    """What Steam takes there. The answer with the prices only has a sign, and "¥" could be yen or yuan. So it's asked for once, with a few well-known games."""
+    if country != region.USUAL and country not in currencies:
+        reply = reviews.fetch(STEAM_PRICES + country)
+        found = [((game.get("data") or {}).get("price_overview") or {}).get("currency") for game in reply.values() if isinstance(game, dict) and isinstance(game.get("data"), dict)]
+        code = next(filter(region.is_currency, found), None)
+        if not code:
+            raise reviews.LookupFailed("Steam didn't say which currency it takes in your country.")
+        currencies[country] = code
+    return currencies.get(country, "USD")
+
+
+def steam_price(item, currency="USD"):
     offer = item.get("best_purchase_option") or {}
     now = int(offer.get("final_price_in_cents") or 0)
     usual = int(offer.get("original_price_in_cents") or now)
     if usual:  # also when it's free for now
-        return [now / 100, usual / 100]
+        return region.tagged(now / 100, usual / 100, currency)
     return [0, 0] if item.get("is_free") else None
 
 
 def ask_steam(numbers):
+    currency = steam_currency(region.country())
     return {str(i["appid"]): {"name": tidy(i.get("name")), "sold": bool(i.get("best_purchase_option") or i.get("is_free") or i.get("is_coming_soon")), "page": "",
-                              "price": steam_price(i)} for i in steam_items(numbers)}
+                              "price": steam_price(i, currency)} for i in steam_items(numbers)}
 
 
 def steam_prices(numbers):
-    return {str(i["appid"]): steam_price(i) for at in range(0, len(numbers), BATCH["steam"]) for i in steam_items(numbers[at:at + BATCH["steam"]])}
+    currency = steam_currency(region.country())
+    return {str(i["appid"]): steam_price(i, currency) for at in range(0, len(numbers), BATCH["steam"]) for i in steam_items(numbers[at:at + BATCH["steam"]])}
 
 
 def gog_prices(numbers):
+    if region.country() != region.USUAL:
+        return gogshop.local_prices(numbers, region.country())
     return {n: [now, now if usual is None else usual] for n, (now, usual) in gogshop.prices(numbers).items()}
 
 
 def update_prices(ids):
     """Get today's prices for "steam:12" and the like, and keep them. Only for DLC whose name was looked up."""
-    out, problems, now = {}, [], int(time.time())
+    out, problems, now, country = {}, [], int(time.time()), region.country()
     for store, ask in (("steam", steam_prices), ("gog", gog_prices)):
         numbers = sorted({i.partition(":")[2] for i in ids if isinstance(i, str) and re.fullmatch(store + r":\d{1,12}", i, re.A)
                           and i.partition(":")[2] in table[store]}, key=int)
@@ -171,6 +186,8 @@ def update_prices(ids):
             continue
         try:
             found = ask(numbers)
+            if region.country() != country:  # it was changed meanwhile, and these are looked up again
+                break
             new = {n: {"price": found.get(n), "priced": now} for n in numbers}
             for n, p in new.items():
                 p.update(news(table[store][n], p, now))
@@ -224,6 +241,13 @@ def start_over(since):
     """Have what was fetched since then looked up again. It stays until that's done."""
     for store in table:
         table[store] = {n: {**found, "checked": 0} if found.get("checked", 0) >= since else found for n, found in table[store].items()}
+    save()
+
+
+def forget_prices():
+    """For another country: the prices of this one go, and all is asked about again, also whether it's for sale. What is always free stays."""
+    for store in table:
+        table[store] = {n: {**found, "checked": 0, **({} if always_free(found["price"]) else {"price": None, "priced": 0})} for n, found in table[store].items()}
     save()
 
 

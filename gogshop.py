@@ -9,11 +9,13 @@ import urllib.request
 
 import datafiles
 import logs
+import region
 import reviews
 import saves
 import web
 
 PRICES = "https://api.gog.com/products/prices?countryCode=US&currency=USD&ids="
+LOCAL = "https://api.gog.com/products/prices?countryCode={}&ids="  # in each currency GOG takes there
 PRODUCTS = "https://api.gog.com/products?ids="
 AT_ONCE = 50
 
@@ -22,26 +24,52 @@ class GogError(Exception):
     """What went wrong, in words for the user."""
 
 
-def amount(text):
-    """'1499 USD' as 14.99."""
-    found = re.fullmatch(r"(\d{1,7}) USD", text) if isinstance(text, str) else None
+def amount(text, currency="USD"):
+    """'1499 USD' as 14.99. GOG counts every currency in hundredths, also yen."""
+    found = re.fullmatch(r"(\d{1,12}) " + currency, text) if isinstance(text, str) else None
     return int(found[1]) / 100 if found else None
 
 
 def prices(numbers):
-    """{GOG's number: (price, usual price)}, without the games GOG has no price for."""
+    """{GOG's number: (price, usual price)} in the US, without the games GOG has no price for."""
+    return {n: costs["USD"] for n, costs in every_price(PRICES, numbers).items() if "USD" in costs}
+
+
+def local_prices(numbers, country):
+    """The same as a price of region.py, in the currency of that country if GOG takes it, or else in euros or US dollars."""
+    try:
+        found = every_price(LOCAL.format(country), numbers)
+    except NoSuchCountry:
+        found = every_price(PRICES, numbers)
+    out = {}
+    for n, costs in found.items():
+        code = next(iter(sorted(costs, key=lambda c: ({"EUR": 1, "USD": 2}.get(c, 0), c))))  # the list isn't in an order that says it
+        price, usual = costs[code]
+        out[n] = region.tagged(price, price if usual is None else usual, code)
+    return out
+
+
+class NoSuchCountry(GogError):
+    pass
+
+
+def every_price(address, numbers):
+    """{GOG's number: {currency: (price, usual price)}}"""
     found = {}
     for at in range(0, len(numbers), AT_ONCE):
-        url = PRICES + urllib.parse.quote(",".join(numbers[at:at + AT_ONCE]))
+        url = address + urllib.parse.quote(",".join(numbers[at:at + AT_ONCE]))
         try:
             with web.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-shelf"}), timeout=20) as reply:
                 items = datafiles.parsed(reply.read(5_000_000))["_embedded"]["items"]
             for inside in (i["_embedded"] for i in items):
                 for p in inside["prices"]:
-                    now = amount(p.get("finalPrice"))
-                    if now is not None and p["currency"]["code"] == "USD":
-                        found[str(inside["product"]["id"])] = now, amount(p.get("basePrice"))
+                    code = p["currency"]["code"]
+                    now = amount(p.get("finalPrice"), code) if region.is_currency(code) else None
+                    if now is not None:
+                        found.setdefault(str(inside["product"]["id"]), {})[code] = now, amount(p.get("basePrice"), code)
         except urllib.error.HTTPError as e:
+            if e.code == 400 and address != PRICES:
+                raise NoSuchCountry("GOG has no prices for that country.") from e
             raise GogError(f"GOG's prices couldn't be read (error {e.code}). Try again later.") from e
         except OSError as e:
             raise GogError("Couldn't reach GOG for its prices. Check your internet connection and try again.") from e

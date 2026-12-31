@@ -1,5 +1,6 @@
 """What the user can choose in the Settings window. Kept in data/settings.json, which only has what differs from the usual."""
 
+import region
 import stores
 import updates
 
@@ -34,6 +35,7 @@ SETTINGS = {
         "choices": [["start", "When Game-Shelf starts"], ["asked", "Only when Check for updates is clicked"]]},
 }
 PREFERRED = "preferredStore"  # kept with them: the store marked under Stores and accounts, such as gog
+COUNTRY = "country"  # kept with them: whose prices are shown, such as DE. See region.py
 SKIPPED = "skippedVersion"  # kept with them: the new version the user doesn't want to be asked about, such as 1.3.0
 
 
@@ -46,6 +48,8 @@ def offered(name, value):
         return updates.numbers(value) is not None
     if name == PREFERRED:
         return isinstance(value, str) and value in stores.LABELS
+    if name == COUNTRY:
+        return isinstance(value, str) and value in region.COUNTRIES
     return isinstance(name, str) and name in SETTINGS and value in [v for v, _ in SETTINGS[name]["choices"]]
 
 

@@ -2,7 +2,7 @@
 
 Three public lists: Epic's own, Steam's own search, and GamerPower (https://www.gamerpower.com/api-read), which also
 covers GOG and smaller shops and asks for a link back. GamerPower has another one of free DLC and in-game items. The page shows
-only those for the user's own games, and works that out itself. Nothing about the user or the library is sent to any of them.
+only those for the user's own games, and works that out itself. Nothing about the user or the library is sent to any of them, only the country to Epic and Steam.
 Amazon Luna has no list a program may use, so the page only links to it.
 """
 import html
@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import datafiles
+import region
 import web
 from store_common import tidy
 
@@ -28,6 +29,7 @@ ADDRESS = {
     "steam": "https://store.steampowered.com/search/results/?query&maxprice=free&specials=1&category1=998&cc=us&l=english&infinite=1",
     "gamerpower": "https://www.gamerpower.com/api/giveaways?platform=pc&type=game",
     "items": "https://www.gamerpower.com/api/giveaways?platform=pc&type=loot"}
+LOCAL = {"epic": "country=US&allowCountries=US", "steam": "cc=us"}  # what differs by country: the prices, and sometimes what is free
 EPIC_FREE = "https://store.epicgames.com/en-US/free-games"
 RETRY = 3600  # seconds before a list that failed is tried again
 
@@ -74,8 +76,13 @@ def save():
 
 # ---------------------------------------------------------------- reading the three lists
 
+def address(source):
+    where = LOCAL.get(source, "")
+    return ADDRESS[source].replace(where, where.replace("US", region.country()).replace("us", region.country().lower())) if where else ADDRESS[source]
+
+
 def fetch(source):
-    request = urllib.request.Request(ADDRESS[source], headers={"User-Agent": "Game-Shelf/1.0"})
+    request = urllib.request.Request(address(source), headers={"User-Agent": "Game-Shelf/1.0"})
     with web.urlopen(request, timeout=20) as r:
         return datafiles.parsed(r.read(10_000_000))
 
@@ -191,7 +198,7 @@ READ = {"epic": read_epic, "steam": read_steam, "gamerpower": read_gamerpower, "
 
 
 def ask(source):
-    now = time.time()
+    now, country = time.time(), region.country()
     try:
         games = [*filter(None, map(usable, READ[source](fetch(source))))]
     except OSError:
@@ -201,6 +208,8 @@ def ask(source):
     else:
         with lock:
             found[source] = {"games": games, "checked": now, "tried": now, "problem": ""}
+            if country != region.country():  # it was changed meanwhile
+                ask_again()
         return
     with lock:
         found[source] = {"games": [], "checked": 0, **found.get(source, {}), "tried": now, "problem": problem}
@@ -245,6 +254,14 @@ def stale(source):
         return True
     turns = [t for one in found.values() for g in one["games"] if g["store"] == "epic" for t in (g["starts"], g["ends"]) if t]
     return source not in ("steam", "items") and any(s["checked"] < t <= now for t in turns)
+
+
+def ask_again():
+    """For another country: Epic's and Steam's lists are asked for again. Until then the last ones show."""
+    with lock:
+        for source in LOCAL:
+            if source in found:
+                found[source] = {**found[source], "checked": 0, "tried": 0}
 
 
 def upcoming():

@@ -13,7 +13,7 @@ import uuid
 import winreg
 from ctypes import wintypes
 
-__all__ = ["NAME", "LISTED_AS", "PROGRAMS", "SHORTCUTS", "KINDS_TEXT", "EXAMPLE_FOLDER", "EXAMPLE_PROGRAM", "EXAMPLE_LOADER", "Declined",
+__all__ = ["home_country", "NAME", "LISTED_AS", "PROGRAMS", "SHORTCUTS", "KINDS_TEXT", "EXAMPLE_FOLDER", "EXAMPLE_PROGRAM", "EXAMPLE_LOADER", "Declined",
            "private_folder", "steam_folder", "epic_folder", "gog_folder", "gog_account", "battlenet_folder", "battlenet_places",
            "uninstall_commands", "save_places", "is_full_path", "is_on_drive",
            "drive_ready", "bytes_written", "can_open", "open_address", "start_program", "start_gog", "is_running", "bring_forward_program", "open_folder", "about_program", "browse", "show_problem"]
@@ -59,6 +59,15 @@ def reg_folder(root, key, name):
     """A value that should be the full path of a folder, or None. Whether it's there is for the caller to see."""
     path = os.path.expandvars(reg_text(root, key, name) or "").strip('" ')
     return path if is_full_path(path) and not re.match(r"[\\/]{2}\.[\\/]", path) else None  # \\.\NUL is a device, where Windows says every file exists
+
+
+def home_country():
+    """The country Windows is set to, such as "DE", or "" if it doesn't say."""
+    try:
+        text = ctypes.create_unicode_buffer(16)
+        return text.value if ctypes.windll.kernel32.GetUserDefaultGeoName(text, len(text)) else ""
+    except (OSError, AttributeError):  # Windows from before 2017 doesn't have it
+        return ""
 
 
 def private_folder():

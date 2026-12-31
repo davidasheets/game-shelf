@@ -21,6 +21,7 @@ import giveaways
 import loaders
 import logs
 import online
+import region
 import saves
 import settings
 import stores
@@ -60,7 +61,7 @@ class Page(Files):
             self.replace(module, name, instead)
         self.settings, self.marks = copy.deepcopy(deals.settings), copy.deepcopy(giveaways.marks)
         self.kept = [app.categories, app.hidden, app.imported, app.imported_notes, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders,
-                     app.games, app.held, app.agreed, custom.mine, deals.wishes, deals.settings, giveaways.marks, addons.table, addons.daily, stores.chosen_folders, app.quick, online.unfinished]
+                     app.games, app.held, app.agreed, custom.mine, deals.wishes, deals.settings, giveaways.marks, addons.table, addons.daily, stores.chosen_folders, app.quick, online.unfinished, region.now]
         server = app.Server(("127.0.0.1", 0), app.Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -107,7 +108,7 @@ class Page(Files):
             ("category", {"op": "rename", "name": "Mine", "to": "Yours"}), ("category", {"op": "hide", "name": "Other"}), ("category", {"op": "show", "name": "Mine"}), ("view", {"op": "save", "name": "New", "settings": {"q": "x"}}),
             ("view", {"op": "delete", "name": "All"}), ("options", {"names": ["tags"], "on": False}), ("last-view", {"name": "New", "settings": {"q": "y"}}), ("forget", {"ids": ["steam:3"]}), ("favorite", {"ids": ["steam:2"], "on": True}),
             ("updates", {"action": "check"}), ("updates", {"action": "progress"}), ("updates", {"action": "cancel"}), ("settings", {"name": "messages", "value": settings.SETTINGS["messages"]["choices"][0][0]}),
-            ("details", {**ids, "hidden": True, "progress": "done", "score": 9}), ("loader", {**one, "op": "set", "path": self.loader, "args": "-x"}), ("loader", {**one, "op": "clear"}), ("loader-choices", one), ("wiki", ids),
+            ("settings", {"name": "country", "value": "JP"}), ("details", {**ids, "hidden": True, "progress": "done", "score": 9}), ("loader", {**one, "op": "set", "path": self.loader, "args": "-x"}), ("loader", {**one, "op": "clear"}), ("loader-choices", one), ("wiki", ids),
             ("online", {"start": ["dlc"], "about": True}), ("online", {"action": "forget"}), ("dlc-prices", {"ids": ["steam:7"]}), ("dlc-daily", {"action": "turn", "on": False}), ("dlc-daily", {"action": "check"}),
             *(("dlc-mark", {"ids": ["gog:8", "steam:7"], "what": what}) for what in addons.MARKS), ("folder-sizes", {}),
             ("custom", new), ("custom", {**new, "id": "custom:c1", "cover": None}), ("custom", {"action": "remove", "id": "custom:c2"}), ("custom", {"action": "inspect", "path": self.game}), ("custom", {"action": "covers", "title": "Moon"}),

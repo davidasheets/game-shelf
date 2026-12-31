@@ -327,9 +327,9 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <div class="wtop"><h2>Giveaways</h2><small id="gwhen" class="meta"></small><button class="btn" id="gcheck">Check now</button></div>
   <div id="gnote" role="status"></div><div id="glist"></div>
   <p class="wline" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label><input type="checkbox" id="gdaily"> Look for new giveaways each day while Game-Shelf is open</label></p>
-  <p class="meta" style="margin:0">From Epic's and Steam's own lists, and <a href="https://www.gamerpower.com/" target="_blank" rel="noopener">GamerPower</a> for GOG, other shops and free items. Looking for giveaways sends nothing about you or your games. Claiming happens on the shop's own site, signed in to your account there.</p>
+  <p class="meta" style="margin:0">From Epic's and Steam's own lists, and <a href="https://www.gamerpower.com/" target="_blank" rel="noopener">GamerPower</a> for GOG, other shops and free items. Looking for giveaways sends Epic and Steam the country in Settings, and nothing else about you or your games. Claiming happens on the shop's own site, signed in to your account there.</p>
   <p class="wline" style="margin-top:14px"><label><input type="checkbox" id="ddaily"> Update DLC prices and look for new DLC each day while Game-Shelf is open</label></p>
-  <p class="meta" style="margin:0">Only for DLC you don't own, on Steam and GOG. They're sent the numbers of that DLC, and nothing else about you. Off unless you turn it on.</p>
+  <p class="meta" style="margin:0">Only for DLC you don't own, on Steam and GOG. They're sent the numbers of that DLC and the country in Settings, and nothing else about you. Off unless you turn it on.</p>
  </section>
 </main>
 <div id="bulk" hidden></div>
@@ -356,6 +356,7 @@ const cover=g=>`/cover/${encodeURIComponent(g.id+(g.custom?".v"+g.custom.cover:"
 // __proto__:null, here and below, so that words every object knows, such as "constructor", don't count as entries.
 const ABOUT={__proto__:null,...%STORES%};  // from each store's own file: see PAGE in stores.py
 const namesOf=want=>({__proto__:null,...Object.fromEntries(Object.entries(ABOUT).filter(([,s])=>want(s)).map(([k,s])=>[k,s.name]))});
+const CURRENCIES=%CURRENCIES%,COUNTRIES="%COUNTRIES%".split(" ");  // see region.py
 const SETTINGS=%SETTINGS%;  // what the Settings window offers: see settings.py
 const PROGRESS={__proto__:null,...%PROGRESS%},STEPS=Object.keys(PROGRESS),TOP_SCORE=10;  // how far you got: see details.py
 const SHOPS=namesOf(()=>true),SELLERS=namesOf(s=>s.sells),TIMED=Object.keys(namesOf(s=>s.time)),STORES={__proto__:null,...SHOPS,custom:"Custom"}; // custom: added by the user
@@ -576,6 +577,16 @@ async function api(path,body){
   if(!r.ok)throw Error(data.error);
   return data;
 }
+const country=()=>lib?.settings?.country??"US",abroad=()=>country()!=="US";
+const COUNTRY_NAMES=new Intl.DisplayNames(["en"],{type:"region"}),countryName=(code=country())=>code==="EH"?"Western Sahara":COUNTRY_NAMES.of(code);  // Edge has no name for that one
+const inCountry=(name=countryName())=>(/^United|Islands$|^(Netherlands|Philippines|Bahamas|Gambia|Maldives|Dominican Republic|Central African Republic|Isle of Man)$/.test(name)?"the ":"")+name;  // within a sentence
+const countryOptions=()=>COUNTRIES.map(c=>[c,countryName(c)]).sort((a,b)=>collator.compare(a[1],b[1])).map(([c,name])=>`<option value="${c}"${c===country()?" selected":""}>${esc(name)}</option>`).join("");
+// "Currency: Euro (EUR)", or where they differ "Currency: US Dollar (USD) on Steam, Turkish Lira (TRY) on GOG"
+const CURRENCY_NAMES=new Intl.DisplayNames(["en"],{type:"currency"});
+function currencyText(code){
+  const at=Object.entries(CURRENCIES).map(([store,all])=>[store,Object.keys(all).find(c=>all[c].split(" ").includes(code))??"USD"]).filter(([,c])=>c),name=c=>`${CURRENCY_NAMES.of(c)} (${c})`;
+  return "Currency: "+(new Set(at.map(([,c])=>c)).size>1?at.map(([store,c])=>`${name(c)} on ${STORES[store]}`).join(", "):name(at[0][1]));
+}
 const setting=k=>lib.settings?.[k]??SETTINGS[k].choices[0][0];
 // A message can be a text, or a list of texts and games. A game's name is a link to its window, if it has one.
 const entryWith=id=>entries.find(g=>g.all.some(c=>c.id===id));
@@ -645,7 +656,7 @@ function take(data){
   if(!(viewName in lib.views))viewName="";
   buildEntries();
   if(lib.online)followOnline();
-  setTimeout(()=>attempt(warnStores)().then(warnSharing));
+  setTimeout(()=>attempt(warnStores)().then(warnSharing).then(attempt(askCountry)));
   if(page==="wish")drawWish();
   drawGive();
   if(lib.sizing)followFolders();
@@ -730,6 +741,29 @@ async function warnSharing(){
   await api("store",{store:"steam",action:"sharing"}).catch(()=>{});
 }
 
+// ---- whose prices are shown
+// Everything that has a price of the country before is looked up again, but nothing that never was.
+async function setCountry(code){
+  const was=country(),had=lib.games.some(g=>g.dlc&&(g.dlc.unowned?.length||g.dlc.unsold));
+  lib.settings=(await api("settings",{name:"country",value:code})).settings;lib.askCountry="";
+  if(code===was)return;
+  take(await api("library"));lookGive();
+  if(!had)return;
+  const {finished}=await api("online",{});
+  online={...await api("online",{start:["dlc"]}),about:online?.about,finished};
+  showLookups();followOnline();
+}
+// For someone who used Game-Shelf before it had this setting, and isn't in the US. Asked once.
+let askedCountry=false;
+async function askCountry(){
+  if(!lib.askCountry||lib.quickStart||askedCountry)return;
+  if(document.querySelector("dialog[open]"))return void setTimeout(attempt(askCountry),1000);
+  askedCountry=true;
+  const code=lib.askCountry,name=countryName(code);
+  const yes=await ask({title:`Show prices for ${inCountry(name)}?`,text:`Windows is set to ${inCountry(name)}, and Game-Shelf has shown US prices until now. It can show what DLC costs in ${inCountry(name)} instead, and look up the prices you have again. The wishlist stays in US dollars. You can change this in Settings.`,ok:`Use ${name}`,no:"Keep US prices"});
+  await setCountry(yes?code:"US");
+}
+
 // ---- the wishlist: its own page, with prices from CheapShark when a button is pressed (or daily, if that's turned on)
 let wish={games:[],daily:false,due:false},page="games",gamesTop=0,wopen="",wfound=null,wbusy="",wasked=new Set(),wsort="hit",wdown=false,wproblem="",wsaves=Promise.resolve();
 try{if([...$("wsort").options].some(o=>o.value===localStorage.shelfWishSort))wsort=localStorage.shelfWishSort;wdown=localStorage.shelfWishDown==="1"}catch{}
@@ -756,7 +790,16 @@ function wishPage(w,wstore=shopStore()){
   if(wstore==="steam"&&!w.steam)return {url:"https://store.steampowered.com/search/?term="+encodeURIComponent(w.title),how:"Searches for the title"};
   return {url:dlcPage(wstore,{id:w.steam,name:w.title}),how:wstore==="steam"?"The game's page":"Searches for the title"};
 }
-const usd=n=>n===0?"Free":"$"+n.toFixed(2);
+// A price as this PC writes them. The currency is US dollars unless another one is given; see region.py.
+const formats=new Map();
+function money(n,currency="USD"){
+  if(n===0)return "Free";
+  if(!formats.has(currency))formats.set(currency,new Intl.NumberFormat(undefined,{style:"currency",currency}));
+  return formats.get(currency).format(n);
+}
+const usd=n=>money(n);
+// GamerPower only knows US prices. Epic's and Steam's come with the sign of the country's own currency.
+const usualWorth=g=>"Usually "+(abroad()&&g.worth[0]==="$"&&g.link.startsWith("https://www.gamerpower.com/")?"US":"")+g.worth;
 const wbest=w=>w.deals[0],wreached=w=>!!w.deals.length&&(w.want!=null?wbest(w).price<=w.want:wish.off>0&&woff(w)>=wish.off);
 // Who gave the price shown, or said there is none, and when.
 const gogsPrice=w=>!!w.gogAt&&(w.deals.length?!wbest(w).link.startsWith("https://www.cheapshark.com/"):!w.ids.length);
@@ -1137,7 +1180,7 @@ function freeItemsPart(hid){
   const row=x=>{
     const off=hid.has(x.id),key=esc(x.id),stores=x.works?.filter(s=>s in STORES).map(s=>STORES[s]);
     return `<div class="wgame${off?" off":""}"><div class="wrow"><div class="wpic">${x.image?`<img alt="" loading="lazy" src="${esc(x.image)}">`:""}</div>
-     <div class="wname"><b>${esc(x.title)}</b><small>For ${gameLink(x.game)}${stores?`, works with ${listOf(stores)}`:""}</small><small>${[x.endDay?giveEnds(x):x.added?"Listed since "+new Date(x.added+"T12:00").toLocaleDateString(undefined,{dateStyle:"medium"}):"",x.worth?"Usually "+esc(x.worth):""].filter(Boolean).join(" · ")}</small></div>
+     <div class="wname"><b>${esc(x.title)}</b><small>For ${gameLink(x.game)}${stores?`, works with ${listOf(stores)}`:""}</small><small>${[x.endDay?giveEnds(x):x.added?"Listed since "+new Date(x.added+"T12:00").toLocaleDateString(undefined,{dateStyle:"medium"}):"",x.worth?esc(usualWorth(x)):""].filter(Boolean).join(" · ")}</small></div>
      <div class="wacts"><a class="btn" href="${esc(x.link)}" target="_blank" rel="noopener noreferrer" data-key="item${key}" title="Its page says how to get it" aria-label="Open ${esc(x.title)} on GamerPower">Open on GamerPower</a><button class="btn" data-ghide="${key}" data-on="${off?"":1}" data-key="hide${key}" aria-label="${off?"Show":"Hide"} ${esc(x.title)}">${off?"Unhide":"Hide"}</button></div></div></div>`};
   return "<h3>Free items for your games</h3>"+(now.map(row).join("")||`<p class="meta">${!give.itemsChecked?gbusy?"Looking…":"Not checked yet.":older.length?"Nothing from the past year.":"Nothing for games you own right now."}</p>`)
    +(older.length?`<details id="golder"${golder?" open":""}><summary data-key="older">Older, may have run out (${older.length})</summary>${older.map(row).join("")}</details>`:"")
@@ -1164,7 +1207,7 @@ function freeDlcPart(){
     +(found.always.length?`<div class="gfree"><details id="gfree"${gfree?" open":""}><summary data-key="gfree">Always free: ${(found.always.length-away).toLocaleString()}${away?` (${away.toLocaleString()} hidden)`:""}</summary>${byGame(always)}</details><button class="btn" data-dlcall="" data-what="${away<found.always.length?"hide":"show"}" data-key="allfree" aria-label="${away<found.always.length?"Hide":"Unhide"} all always free DLC">${away<found.always.length?"Hide all":"Unhide all"}</button></div>`:"")
     +(hidden?`<p><button class="link" data-dshow data-key="dshow">${dshow?"Leave out hidden DLC":`Show hidden DLC (${hidden.toLocaleString()})`}</button></p>`:"")
     +`<p class="meta">${pricedOn(known)} <button class="link" data-gprices data-key="gprices"${dlcBusy?" disabled":""}>${dlcBusy||"Update prices"}</button></p>`+(unasked?`<p class="meta">${unasked.toLocaleString()} DLC ${unasked===1?"hasn't":"haven't"} been looked up yet, so free ones may be missing here. <button class="link" data-glook data-key="glook">Get online information</button></p>`:""))
-    +'<p class="meta">Steam and GOG only: Epic doesn\'t name DLC you don\'t own. Updating sends the numbers of these DLC to Steam and GOG, and nothing about you.</p>';
+    +'<p class="meta">Steam and GOG only: Epic doesn\'t name DLC you don\'t own. Updating sends Steam and GOG the numbers of these DLC and the country in Settings, and nothing else about you.</p>';
 }
 function drawGive(){
   awaitTurn();
@@ -1178,7 +1221,7 @@ function drawGive(){
     // The picture opens the same page as Claim. Keys and screen readers have that button, so they skip the picture.
     const pic=`<a class="wpic" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true" title="Open where it's free${STORES[g.store]?", on "+STORES[g.store]:""}"${soon(g)||got?"":` data-claim="${esc(g.id)}"`}>${g.image?`<img alt="" loading="lazy" src="${esc(g.image)}">`:""}</a>`;
     return `<div class="wgame${off||got?" off":""}"><div class="wrow">${pic}
-     <div class="wname"><b>${esc(g.title)}</b>${gfresh.has(g.id)&&!got&&!off?' <small class="hit" style="display:inline">New</small>':""}<small>${giveEnds(g)}</small><small>${[mainShop(g)?"":esc(g.store),g.worth?"Usually "+esc(g.worth):""].filter(Boolean).join(" · ")}</small>${got?`<small class="hit">${ownLink(`Already in your ${STORES[g.store]} library`,g,g.store)}</small>`:own?`<small class="hit">${ownLink("You own this on "+own,g)}</small>`:""}${claiming.has(g.id)&&!got?`<small>Claimed it? It shows here once the ${STORES[g.store]} launcher has noticed. <button class="link" data-gopen="${g.store}" data-key="open${esc(g.id)}">Open ${STORES[g.store]}</button> to speed that up.</small>`:""}</div>
+     <div class="wname"><b>${esc(g.title)}</b>${gfresh.has(g.id)&&!got&&!off?' <small class="hit" style="display:inline">New</small>':""}<small>${giveEnds(g)}</small><small>${[mainShop(g)?"":esc(g.store),g.worth?esc(usualWorth(g)):""].filter(Boolean).join(" · ")}</small>${got?`<small class="hit">${ownLink(`Already in your ${STORES[g.store]} library`,g,g.store)}</small>`:own?`<small class="hit">${ownLink("You own this on "+own,g)}</small>`:""}${claiming.has(g.id)&&!got?`<small>Claimed it? It shows here once the ${STORES[g.store]} launcher has noticed. <button class="link" data-gopen="${g.store}" data-key="open${esc(g.id)}">Open ${STORES[g.store]}</button> to speed that up.</small>`:""}</div>
      <div class="wacts">${soon(g)&&!got?`<span class="meta">${giveStarts(g)}</span>`:""}${soon(g)||got?"":`<a class="btn" href="${esc(g.link)}" target="_blank" rel="noopener noreferrer" data-claim="${esc(g.id)}" data-key="claim${esc(g.id)}" aria-label="Claim ${esc(g.title)}">Claim</a>`}${soon(g)?"":`${storeButton(g.title,shopStore(),shop,"shop"+g.id)}`}${soon(g)?"":`<button class="btn" data-ghide="${esc(g.id)}" data-on="${off?"":1}" data-key="hide${esc(g.id)}" aria-label="${off?"Show":"Hide"} ${esc(g.title)}">${off?"Unhide":"Hide"}</button>`}</div></div></div>`};
   const end=g=>g.ends||(g.endDay?Date.parse(g.endDay)/1000+86400:Infinity),rank=g=>gotIt(g)?2:soon(g)?1:0,order=(a,b)=>rank(a)-rank(b)||(end(a)===end(b)?0:end(a)-end(b))||collator.compare(a.title,b.title);
   const seen=live.filter(g=>gshow||!hid.has(g.id)).sort(order),none=give.checked?"Nothing free here right now.":gbusy?"Looking…":"Not checked yet.";
@@ -1907,7 +1950,7 @@ function compareDlc(id){
   const link=(c,x,text)=>`<a href="${esc(dlcPage(c.store,x))}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`;
   const both=rows.filter(r=>owned(r).length>1),none=rows.filter(r=>!owned(r).length),sellers=all.filter(c=>c.store in DLC_NAMED&&c.dlc);
   const elsewhere=r=>all.filter(c=>r.in[c.store]&&!r.in[c.store].owned).map(c=>`<small>${link(c,r.in[c.store],`${STORES[c.store]} sells it too`)}${dlcCost(r.in[c.store])&&`, ${dlcCost(r.in[c.store])}`}</small>`).join("");
-  const best=r=>{const known=sellers.map(c=>r.in[c.store]?.price?.[0]).filter(p=>p!=null);return known.length>1&&new Set(known).size>1?Math.min(...known):null};
+  const best=r=>{const all=sellers.map(c=>r.in[c.store]).filter(x=>x?.price),known=all.map(x=>x.price[0]);return new Set(all.map(currencyOf).filter(Boolean)).size<2&&known.length>1&&new Set(known).size>1?Math.min(...known):null};
   const left=all.flatMap(c=>{
     if(!c.dlc)return [];
     const {unsold=0,unasked=0,total,owned:have}=c.dlc,name=STORES[c.store];
@@ -1926,7 +1969,7 @@ function compareDlc(id){
    <h3>Not owned in any store (${n(none.length)})</h3>${none.length?`<table><thead><tr><th>DLC</th>${sellers.map(c=>`<th>${STORES[c.store]}</th>`).join("")}</tr></thead><tbody>${none.map(r=>`<tr><td>${esc(r.name)}</td>${sellers.map(c=>{const x=r.in[c.store];return `<td>${x?`<span${best(r)!==null&&x.price?.[0]===best(r)?' class="hit"':""}>${dlcCost(x)}</span> ${link(c,x,"View")}`:"<small>Not listed</small>"}</td>`}).join("")}</tr>`).join("")}</tbody></table>`:'<p class="meta">None that we have a name for</p>'}
    ${left.map(t=>`<p class="meta" style="margin:6px 0 0">${t}</p>`).join("")}
    ${sold.length?`<p class="meta" role="status" style="margin:10px 0 0">${pricedOn(sold.map(([,x])=>x))}</p>`:""}
-   <div class="acts">${sold.length?`<button class="btn" data-prices title="Asks ${listOf(sellers.map(c=>STORES[c.store]))} in US dollars. Only the DLC's numbers are sent.">Update prices</button>`:""}${go?`<span class="go">${free.length>2?`<label>Install from <select data-from>${free.map(c=>`<option value="${esc(c.id)}"${c.id===chosen?" selected":""}>${esc(storeAndSharer(c))} (${n(dlcCount(c))} DLC)</option>`).join("")}</select></label><button class="btn main" data-install>Install</button>`
+   <div class="acts">${sold.length?`<button class="btn" data-prices title="Asks ${listOf(sellers.map(c=>STORES[c.store]))} for their prices. Only the DLC's numbers and the country in Settings are sent.">Update prices</button>`:""}${go?`<span class="go">${free.length>2?`<label>Install from <select data-from>${free.map(c=>`<option value="${esc(c.id)}"${c.id===chosen?" selected":""}>${esc(storeAndSharer(c))} (${n(dlcCount(c))} DLC)</option>`).join("")}</select></label><button class="btn main" data-install>Install</button>`
      :install(go,`Install from ${STORES[go.store]} anyway`)+free.filter(c=>c!==go).map(c=>install(c,`Install from ${STORES[c.store]} instead`)).join("")}<button class="btn" data-close>Cancel</button></span>`
     :'<button class="btn" data-close style="margin-left:auto">Close</button>'}</div>`;
   d.asks=sold.map(([i])=>i);
@@ -1962,9 +2005,14 @@ $("compare").addEventListener("click",attempt(async e=>{
   catch(e){if(at())compareDlc(id);throw e}
 }));
 const DLC_NAMED={steam:1,gog:1};  // see addons.py
-const dlcCost=x=>x.price?`${x.price[1]>x.price[0]?`<s>${usd(x.price[1])}</s> `:""}${usd(x.price[0])}`:"";
+const dlcCost=x=>x.price?`${x.price[1]>x.price[0]?`<s>${money(x.price[1],x.price[2])}</s> `:""}${money(x.price[0],x.price[2])}`:"";
+const currencyOf=x=>x.price&&(x.price[0]||x.price[1])?x.price[2]||"USD":"";  // "" when it's free or not known
+function pricesIn(all){
+  const known=[...new Set(all.map(currencyOf).filter(Boolean))].sort();
+  return abroad()?`Prices for ${inCountry()}${known.length?` in ${listOf(known)}`:""}`:"Prices in US dollars";
+}
 // When they were asked for last: the oldest of them, so it never looks newer than it is.
-const pricedOn=all=>{const times=all.map(x=>x.priced||0);return Math.min(...times)?`Prices in US dollars, last updated ${day(Math.min(...times))}.`:Math.max(...times)?"Prices in US dollars. Some haven't been looked up yet.":"Prices haven't been looked up yet."};
+const pricedOn=all=>{const times=all.map(x=>x.priced||0);return Math.min(...times)?`${pricesIn(all)}, last updated ${day(Math.min(...times))}.`:Math.max(...times)?`${pricesIn(all)}. Some haven't been looked up yet.`:"Prices haven't been looked up yet."};
 const dlcLinks=(store,all)=>`<ul>${all.map(x=>x.name?`<li><a href="${esc(dlcPage(store,x))}" target="_blank" rel="noopener noreferrer"${searches(dlcPage(store,x))?` title="Searches the ${STORES[store]} store for the name"`:""}>${esc(x.name)} ↗</a>${dlcCost(x)&&` <span class="cost">${dlcCost(x)}</span>`}</li>`:`<li>${esc(x)}</li>`).join("")}</ul>`;
 // What is known of the DLC someone doesn't own: names only once they were looked up, and never Epic's.
 const unownedBox=c=>`<div data-unowned="${esc(c.id)}">${unownedDlc(c)}</div>`;
@@ -2330,12 +2378,19 @@ function drawOffers(){
 // ---- Settings
 $("settings").onclick=()=>{
   $("prefs").innerHTML=`<h2 id="pftitle">Settings</h2>${Object.entries(SETTINGS).map(([k,s])=>s.tick?`<label><input type="checkbox" data-setting="${k}" aria-describedby="pf-${k}"${setting(k)===s.tick?" checked":""}> ${esc(s.name)}</label><small id="pf-${k}">${esc(s.about)}</small>`:`<label>${esc(s.name)}<select data-setting="${k}" aria-describedby="pf-${k}">${s.choices.map(([v,name])=>`<option value="${v}"${v===setting(k)?" selected":""}>${esc(name)}</option>`).join("")}</select></label><small id="pf-${k}">${esc(s.about)}</small>`).join("")}
+   <label>Country for prices<select data-country aria-describedby="pf-country">${countryOptions()}</select></label><small data-currency>${currencyText(country())}</small><small id="pf-country">For the prices of DLC, and what giveaways usually cost. Steam, GOG and Epic are told the country, and each decides its own currency. The wishlist stays in US dollars. After a change, the DLC prices you have are looked up again.</small>
    <p role="status"></p><div class="acts"><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
   $("prefs").showModal();
 };
 $("prefs").onclick=e=>{if(clickedBeside($("prefs"),e)||e.target.closest("[data-close]"))$("prefs").close()};
 $("prefs").onchange=async e=>{
   const box=e.target.closest("[data-setting]"),says=$("prefs").querySelector("[role=status]");
+  if("country" in e.target.dataset){
+    try{await setCountry(e.target.value);says.textContent="Saved."}
+    catch(x){says.textContent=x.message}
+    e.target.value=country();$("prefs").querySelector("[data-currency]").textContent=currencyText(country());
+    return;
+  }
   if(!box)return;
   const k=box.dataset.setting,{tick,choices}=SETTINGS[k],value=tick?(box.checked?tick:choices[0][0]):box.value;
   try{lib.settings=(await api("settings",{name:k,value})).settings;due=true;says.textContent="Saved."}
@@ -2576,8 +2631,8 @@ const LOOKUPS={
     gets:"From GOG, age ratings, features and tags. From Steam, age ratings, and the publisher, release year and tags of Epic games. After the first time, it only asks about new games and ones last looked up over half a year ago.",
     fills:a=>[a.rating&&`Age ratings for up to ${count(a.rating)}.`,a.features&&`Features and tags for up to ${count(a.features,"GOG game")}.`,a.borrowed&&`Publisher, release year and tags for up to ${count(a.borrowed,"Epic game")}.`],
     also:(a,all)=>[a.nothing&&`${count(a.nothing)} looked up before, without an age rating.`,a.waiting&&`${count(a.waiting)} can't be looked up yet, because no Steam number is known.${all.reviews.at?"":" Get Steam reviews first to find more of them."}`]},
-  dlc:{short:"DLC names and prices",name:"Get names and prices of DLC you don't own",sends:"To Steam and GOG: their own numbers for that DLC, and no titles.",
-    gets:"From Steam and GOG, the names, the prices in US dollars, and which are for sale. After the first time, it only asks about new DLC and what was last looked up over a month ago. Epic doesn't give names.",
+  dlc:{short:"DLC names and prices",name:"Get names and prices of DLC you don't own",sends:"To Steam and GOG: their own numbers for that DLC, the country in Settings, and no titles.",
+    gets:"From Steam and GOG, the names, the prices in your country, and which are for sale. After the first time, it only asks about new DLC and what was last looked up over a month ago. Epic doesn't give names.",
     fills:a=>[a.could&&`Names and prices for up to ${a.could.toLocaleString()} DLC, in the windows of their games.`,a.again&&`News about ${a.again.toLocaleString()} DLC last looked up over a month ago.`],
     also:a=>[a.nothing&&`${a.nothing.toLocaleString()} looked up before ${a.nothing===1?"isn't":"aren't"} for sale.`]},
 };
@@ -2650,16 +2705,16 @@ const duration=s=>s<50?"less than a minute":s<90?"about a minute":`about ${Math.
 // What each website gets and gives, for the look-ups that have something to do.
 const SITES=[
   ["GitHub",["saves"],()=>"the list of save folders and Steam numbers that PCGamingWiki keeps there. Nothing about you or your games is sent."],
-  ["Steam",["reviews","details","dlc"],()=>"player reviews, age ratings, missing details, and the names and prices of DLC. It's sent the numbers of your games and their DLC, or a title where a game's Steam number isn't known."],
-  ["GOG",["sizes","details","dlc"],()=>"install sizes, age ratings, features, tags, and the names and prices of DLC. It's sent the numbers of your GOG games and their DLC."]];
+  ["Steam",["reviews","details","dlc"],()=>"player reviews, age ratings, missing details, and the names and prices of DLC. It's sent the numbers of your games and their DLC, or a title where a game's Steam number isn't known, and your country for the prices."],
+  ["GOG",["sizes","details","dlc"],()=>"install sizes, age ratings, features, tags, and the names and prices of DLC. It's sent the numbers of your GOG games and their DLC, and your country for the prices."]];
 // What Game-Shelf does online by itself: [id, name, what's sent where, whether it's on now, turns it on or off]
 const setTo=async(name,value)=>{lib.settings=(await api("settings",{name,value})).settings};
 const BY_ITSELF=[
-  ["give","Look for giveaways, each day","Asks Epic, Steam and GamerPower what's free. Sends nothing about you or your games.",async()=>(await askGive({action:"list"})).daily,async on=>{give=await askGive({action:"daily",on});drawGive()}],
+  ["give","Look for giveaways, each day","Asks Epic, Steam and GamerPower what's free. Sends Epic and Steam your country, and nothing else about you or your games.",async()=>(await askGive({action:"list"})).daily,async on=>{give=await askGive({action:"daily",on});drawGive()}],
   ["saveList","Update the list of save folders, each week","Downloads PCGamingWiki's list from GitHub, so Game-Shelf can open a game's saves. Sends nothing about you or your games.",async()=>setting("saveList")==="weekly",on=>setTo("saveList",on?"weekly":"asked")],
   ["updates","Look for a new version of Game-Shelf, at each start","Asks GitHub. You're always asked before anything is downloaded.",async()=>setting("updates")==="start",on=>setTo("updates",on?"start":"asked")],
   ["wish","Check the prices of your wishlist, each day","Sends the games on your wishlist to CheapShark.",async()=>(await askWish({action:"list"})).daily,async on=>{wish=await askWish({action:"daily",on});drawWish()}],
-  ["dlc","Update DLC prices and look for new DLC, each day","Sends Steam and GOG the numbers of the DLC you don't own.",async()=>(await api("dlc-daily",{})).on,async on=>{dlcDay=await api("dlc-daily",{action:"turn",on});drawGive()}]];
+  ["dlc","Update DLC prices and look for new DLC, each day","Sends Steam and GOG the numbers of the DLC you don't own, and your country.",async()=>(await api("dlc-daily",{})).on,async on=>{dlcDay=await api("dlc-daily",{action:"turn",on});drawGive()}]];
 async function quickStart(pause=500){
   const d=$("quick"),wait=ms=>new Promise(r=>setTimeout(r,ms)),here=()=>lib.games.filter(g=>g.store in STORES&&!g.custom);
   const show=html=>{d.innerHTML=`<h2 id="qstitle">Welcome to Game-Shelf</h2>${html}`};
@@ -2703,11 +2758,16 @@ async function quickStart(pause=500){
     }
     if(d.open){
       const offers=BY_ITSELF.filter(([k])=>k!=="dlc"||found.includes("steam")||found.includes("gog")),was=await Promise.all(offers.map(o=>o[3]()));
-      show(`${top}<h3>What may Game-Shelf do online by itself?</h3><p>None of this has been done yet. It's only done while Game-Shelf is open.</p>
+      const which=abroad()?`<h3 id="qscountry">Which country's prices do you want to see?</h3><p><select aria-labelledby="qscountry" aria-describedby="qscurrency">${countryOptions()}</select> <span id="qscurrency" role="status">${currencyText(country())}</span></p>
+       <p class="meta">Game-Shelf takes this from Windows. The wishlist always shows US dollars. You can change the country later, in Settings.</p>`:"";  // in the US nobody expects the question
+      show(`${top}${which}<h3>What may Game-Shelf do online by itself?</h3><p>None of this has been done yet. It's only done while Game-Shelf is open.</p>
        ${offers.map(([k,name,about],i)=>`<label class="opt"><input type="checkbox" data-auto="${k}"${was[i]?" checked":""}><span>${name}</span><small>${about}</small></label>`).join("")}
        <p class="meta">You can change these later, in Settings and on the Wishlist and Giveaways pages.</p>`);
       top="";
-      await choose("Continue");
+      const where=d.querySelector("select");
+      if(where)where.onchange=()=>{d.querySelector("#qscurrency").textContent=currencyText(where.value)};
+      await choose("Continue");  // Esc also keeps what's chosen
+      if(d.open&&where&&where.value!==country())await setCountry(where.value);  // first, because what's done online by itself sends it
       if(d.open)for(const [i,o] of offers.entries()){const on=d.querySelector(`[data-auto="${o[0]}"]`).checked;if(on!==was[i])await o[4](on)}
     }
     const {wishlists,seconds}=found.length?await api("quick-start",{action:"offer"}):{wishlists:{},seconds:{}};

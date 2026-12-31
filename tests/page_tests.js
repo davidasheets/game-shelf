@@ -177,7 +177,7 @@ test("A setting without a choice works as the first one offered",()=>{
   for(const none of[{},undefined]){
     lib.settings=none;
     same(Object.keys(SETTINGS).map(setting),["5","5","back","show","weekly","start"],"Used");
-    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back","weekly","start"],"Shown");same($("prefs").querySelector("[type=checkbox]").checked,false,"Not ticked");$("prefs").close();
+    $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back","weekly","start","US"],"Shown");same($("prefs").querySelector("[type=checkbox]").checked,false,"Not ticked");$("prefs").close();
   }
 });
 test("Ticking the box for DLC that isn't for sale shows the games without it at once, and stays as it was if it can't be saved",async()=>{
@@ -1048,6 +1048,65 @@ test("Compare DLC shows what is in both stores, in one, and in none",()=>twoStor
   }finally{api=real}
   $("compare").querySelector("[data-close]").click();same([$("compare").open,$("detail").open],[false,true],"Back to the game");
 },(own,sold)=>({owned:own("Full: Moon","Full: Sun"),total:5,unowned:sold("Full: Mars"),unsold:2}),(own,sold)=>({owned:own("Full - Moon DLC","Full - <i>Star"),total:6,unowned:sold("Full: Sun","Full: Mars","Full: Venus"),unasked:1})));
+test("Prices show in the currency they came in, and only the same currency is compared",()=>twoStores(async id=>{
+  const settings=lib.settings,[a,b]=dlcCopies(id),x=(id,name,price)=>({id,name,page:"",price,priced:17e8}),was=[a.dlc,b.dlc],euro=n=>money(n,"EUR");
+  const marked=()=>[...$("compare").querySelectorAll("td .hit")].map(e=>e.textContent),dlc=(...unowned)=>({owned:[],total:unowned.length,unowned,unsold:0,unasked:0});
+  try{
+    same([money(0,"EUR"),usd(4.5),money(4.5,"USD"),money(280,"JPY").includes("."),euro(1.93).includes("1.93")||euro(1.93).includes("1,93")],["Free","$4.50","$4.50",false,true],"Written");
+    lib.settings={...settings,country:"IN"};
+    a.dlc=dlc(x("1","Hat",[100,509,"INR"]));b.dlc=dlc(x("2","Hat",[1,5]));compareDlc(id);
+    same([marked(),$("compare").querySelector("[role=status]").textContent],[[],`Prices for India in INR and USD, last updated ${day(17e8)}.`],"Two currencies");
+    if(!$("compare").textContent.includes(money(100,"INR")))throw Error("The price in rupees is missing");
+    b.dlc=dlc(x("2","Hat",[90,509,"INR"]));compareDlc(id);same(marked(),[`${money(509,"INR")} ${money(90,"INR")}`],"One currency");
+    b.dlc=dlc(x("2","Hat",[0,5]));a.dlc=dlc(x("1","Hat",[0,0]));compareDlc(id);same(marked(),[],"Free in both");
+    lib.settings={...settings,country:"DE"};same([inCountry("Germany"),inCountry("United Kingdom"),inCountry("Cayman Islands")],["Germany","the United Kingdom","the Cayman Islands"],"In a sentence");same(pricesIn([x("1","Hat",null),x("2","Bag",[0,0])]),"Prices for Germany","None known");
+    const g={worth:"$5.99",link:"https://www.gamerpower.com/x"};same([usualWorth(g),usualWorth({worth:"29,99€",link:"https://store.steampowered.com/app/1/"}),usualWorth({worth:"$5.69",link:"https://store.steampowered.com/app/1/"})],["Usually US$5.99","Usually 29,99€","Usually $5.69"],"Giveaways abroad");
+    lib.settings=settings;same([usualWorth(g),pricesIn([])],["Usually $5.99","Prices in US dollars"],"In the US");
+  }finally{lib.settings=settings;[a.dlc,b.dlc]=was;$("compare").close()}
+},()=>({owned:[],total:0,unowned:[]}),()=>({owned:[],total:0,unowned:[]})));
+test("Prices are written as people in Germany, Poland, Brazil, the UK and Canada write them",()=>{
+  const settings=lib.settings,Real=Intl.NumberFormat,plain=t=>t.replace(/<[^>]+>/g,"").replace(/[\u00a0\u202f]/g," ");
+  // The language of the PC, the country, a price at Steam as the server gives it, and what the page makes of it. The last one is the wishlist, which stays in US dollars.
+  for(const [language,code,price,want,heading,dollars] of [["de-DE","DE",[1.93,9.69,"EUR"],"9,69 € 1,93 €","Prices for Germany in EUR","1.234,50 $"],["pl-PL","PL",[8.09,40.49,"PLN"],"40,49 zł 8,09 zł","Prices for Poland in PLN","1234,50 USD"],
+    ["pt-BR","BR",[6.79,33.99,"BRL"],"R$ 33,99 R$ 6,79","Prices for Brazil in BRL","US$ 1.234,50"],["en-GB","GB",[1.63,8.19,"GBP"],"£8.19 £1.63","Prices for the United Kingdom in GBP","US$1,234.50"],
+    ["en-CA","CA",[2.49,12.49,"CAD"],"$12.49 $2.49","Prices for Canada in CAD","US$1,234.50"],["fr-CA","CA",[2.49,12.49,"CAD"],"12,49 $ 2,49 $","Prices for Canada in CAD","1 234,50 $ US"]]){
+    formats.clear();Intl.NumberFormat=function(_,options){return new Real(language,options)};
+    try{lib.settings={...settings,country:code};same([plain(dlcCost({price})),pricesIn([{price}]),plain(dlcCost({price:[0,price[1],price[2]]})).endsWith(" Free"),plain(usd(1234.5))],[want,heading,true,dollars],language)}
+    finally{Intl.NumberFormat=Real;formats.clear();lib.settings=settings}
+  }
+});
+test("Another country for prices is chosen in Settings, and known DLC prices are looked up again",async()=>{
+  const real=api,was=[lib.games,lib.settings,online,lookGive],full=lib.games.find(g=>g.title==="Full"),sent=[],select=()=>$("prefs").querySelector("[data-country]"),says=()=>$("prefs").querySelector("[role=status]").textContent;
+  let unowned=[],fail=false;const idle={now:"",waiting:[],results:{},finished:3,message:"",done:0,total:0};
+  api=async(path,body)=>{
+    if(path==="library")return {...lib,settings:lib.settings};
+    if(path==="settings"){if(fail)throw Error("Not now.");sent.push(body);return {settings:{...lib.settings,country:body.value}}}
+    if(path==="online"){if(body.start)sent.push(body.start);return idle}
+    return real(path,body);
+  };
+  const pick=async code=>{select().value=code;select().dispatchEvent(new Event("change",{bubbles:true}));await patient(()=>says())};
+  try{
+    const games=()=>[{...full,sharedBy:"",dlc:{owned:[],total:1,unowned,unsold:0,unasked:unowned.length?0:1}}];
+    lib.games=games();take(lib);$("settings").click();
+    same([select().value,select().selectedOptions[0].textContent,select().options.length,[...select().options].filter(o=>o.value===o.textContent).map(o=>o.value).join()],["US","United States",249,""],"The list");
+    await pick("DE");same([sent,says(),country()],[[{name:"country",value:"DE"}],"Saved.","DE"],"Nothing was looked up before, so nothing is now");
+    $("prefs").close();sent.length=0;unowned=[{id:"9",name:"Hat",page:"",price:[1,2,"EUR"],priced:1}];lib.games=games();take(lib);$("settings").click();same(select().value,"DE","Opened again");
+    await pick("JP");same($("prefs").querySelector("[data-currency]").textContent,"Currency: Japanese Yen (JPY)","Its currency");same(sent,[{name:"country",value:"JP"},["dlc"]],"Looked up again");
+    fail=true;$("prefs").querySelector("[role=status]").textContent="";await pick("FR");same([says(),select().value],["Not now.","JP"],"Not saved");
+  }finally{api=real;$("prefs").close();[lib.games,lib.settings,online]=was;take(lib)}
+});
+test("Someone outside the US is asked once before their prices change",async()=>{
+  const real=api,was=[lib.settings,lib.askCountry],sent=[],box=$("ask");
+  api=async(path,body)=>path==="settings"?(sent.push(body.value),{settings:{...lib.settings,country:body.value}}):path==="library"?{...lib}:path==="online"?{now:"",waiting:[],results:{},finished:0}:real(path,body);
+  try{
+    for(const [button,want] of [["Use Germany","DE"],["Keep US prices","US"]]){
+      lib.settings={};lib.askCountry="DE";askedCountry=false;sent.length=0;
+      const done=askCountry();await patient(()=>box.open);same(box.textContent.includes("Show prices for Germany?"),true,"Question");
+      [...box.querySelectorAll("button")].find(b=>b.textContent===button).click();await done;
+      same([sent,lib.askCountry],[[want],""],button);await askCountry();same(box.open,false,"Not again");
+    }
+  }finally{api=real;if(box.open)box.close();[lib.settings,lib.askCountry]=was;take(lib)}
+});
 test("Compare DLC with three stores, or one without a list",()=>{
   twoStores(id=>{
     compareDlc(id);
@@ -1851,9 +1910,10 @@ test("What was typed for a custom game stays when it can't be saved",()=>answeri
   same([d.open,f.title.value,d.querySelector(".wrong").textContent,f.querySelector(".main").disabled],[true,"Mine","custom-games.json couldn't be saved.",false],"Still there");d.close();
 }));
 test("The Manage menu opens inside the window and closes when that's resized",async()=>{
-  openGame(idOf("Full"));const b=$("detail").querySelector("[popovertarget]"),menu=$(b.getAttribute("popovertarget"));
-  await patient(()=>{if(!openManage())b.click();return menu.style.visibility==="visible"&&menu.contains(document.activeElement)});  // it closes when the window behind it scrolls
-  const at=menu.getBoundingClientRect();same([at.width>0,at.left>=0,at.top>=0,at.right<=innerWidth,at.bottom<=innerHeight],[true,true,true,true,true],"Place");
+  openGame(idOf("Full"));const b=$("detail").querySelector("[popovertarget]"),menu=$(b.getAttribute("popovertarget"));let at={};
+  // It closes when the window behind it scrolls, which may be right after it opened. So it's measured in the same moment.
+  await patient(()=>{if(!openManage())b.click();at=menu.getBoundingClientRect();return openManage()&&menu.style.visibility==="visible"&&menu.contains(document.activeElement)});
+  same([at.width>0,at.left>=0,at.top>=0,at.right<=innerWidth,at.bottom<=innerHeight],[true,true,true,true,true],"Place");
   dispatchEvent(new Event("resize"));await patient(()=>!openManage());$("detail").close();
 });
 
@@ -1895,6 +1955,27 @@ test("The quick start reads the stores, then does what's asked",()=>quickly({},a
   await until("All set");yes();await go;
   same([sent.slice(0,4),d.open,lib.quickStart],[["steam","gog","done",["saves","reviews","details"]],false,false],"Done");
 }));
+test("The quick start says which country's prices it shows, and in what currency, and takes another one",()=>quickly({library:{settings:{country:"DE"}}},async({d,text,until,sent,yes,go})=>{
+  await until("Which store do you prefer?");yes();await until("by itself?");
+  const box=d.querySelector("select"),pick=c=>{box.value=c;box.dispatchEvent(new Event("change",{bubbles:true}));return d.querySelector("#qscurrency").textContent};
+  same([box.value,box.options.length,d.querySelector("#qscurrency").textContent,text().includes("takes this from Windows")],["DE",249,"Currency: Euro (EUR)",true],"At first");
+  sent.length=0;same([pick("TR"),pick("GB"),pick("PL")],["Currency: US Dollar (USD) on Steam, Turkish Lira (TRY) on GOG","Currency: British Pound (GBP)","Currency: Polish Zloty (PLN)"],"Another one");same(sent,[],"Nothing is saved yet");
+  d.querySelector("[data-auto=give]").click();yes();await until("wishlists?");same(sent.filter(s=>s!=="done"),["country=PL","give=false"],"Saved, before anything that sends it");d.close();await go;
+}));
+test("The quick start doesn't mention the country in the US",()=>quickly({},async({d,text,until,sent,yes,go})=>{
+  await until("Which store do you prefer?");yes();await until("by itself?");
+  same([d.querySelector("select"),/country's prices|Currency/.test(text())],[null,false],"No question");
+  yes();await until("wishlists?");same(sent.some(s=>`${s}`.startsWith("country=")),false,"Nothing saved");d.close();await go;
+}));
+test("The quick start starts with the country of Windows, and Esc keeps what's chosen",()=>quickly({library:{settings:{country:"DE"}}},async({d,until,sent,yes,go})=>{
+  await until("Which store do you prefer?");yes();await until("by itself?");
+  same([d.querySelector("select").value,d.querySelector("#qscurrency").textContent],["DE","Currency: Euro (EUR)"],"Germany");
+  d.querySelector("select").value="CA";d.dispatchEvent(new Event("cancel",{cancelable:true}));await until("wishlists?");same(sent.includes("country=CA"),true,"Kept");d.close();await go;
+}));
+test("Every country has a name and a currency",()=>{
+  for(const c of COUNTRIES)if(countryName(c)===c||!/^Currency: [^()]+ \([A-Z]{3}\)( on Steam, [^()]+ \([A-Z]{3}\) on GOG)?$/.test(currencyText(c)))throw Error(`${c}: ${countryName(c)}, ${currencyText(c)}`);
+  same(["DE","PL","BR","GB","CA"].map(currencyText),["Euro (EUR)","Polish Zloty (PLN)","Brazilian Real (BRL)","British Pound (GBP)","Canadian Dollar (CAD)"].map(t=>"Currency: "+t),"The five");
+});
 test("The quick start sends nothing after Not now",()=>quickly({},async({until,sent,no,store1,go})=>{
   await store1();await until("wishlists?");no();await until("details about your games online?");no();await go;same([...new Set(sent)],["preferredStore=steam","done"],"Sent");
 }));

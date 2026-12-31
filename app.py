@@ -29,6 +29,7 @@ import loaders
 import logs
 import online
 import pace
+import region
 import reviews
 import saves
 import settings
@@ -65,6 +66,7 @@ LABELS = stores.LABELS  # {store: its launcher's name}
 STORES_FOR_PAGE = json.dumps({name: store.PAGE for name, store in stores.ALL.items()}).replace("<", "\\u003c")
 PROGRESS_FOR_PAGE = json.dumps(details.PROGRESS)
 SETTINGS_FOR_PAGE = json.dumps(settings.SETTINGS)
+country_offer = {"country": ""}  # the country Windows is set to, while the user is still to be asked whether to show its prices
 COVER_KEY = secrets.token_urlsafe(24)  # goes in cover addresses, so other sites can't test which games are here. See cover_key
 TOKEN = secrets.token_urlsafe(24)  # only our own page knows it, so other sites can't send commands
 KEY_FILE = os.path.join(system.private_folder() or DATA, "Game-Shelf", "key.txt")
@@ -992,7 +994,46 @@ def load_settings():
     return settings.from_file(load_or_empty(CHOSEN))
 
 
+def settle_country():
+    """At a start: use the chosen country. Without one, the first start takes Windows's. Later the user is asked, since prices they know would change."""
+    country_offer["country"] = ""
+    if settings.COUNTRY not in chosen:
+        home = system.home_country()
+        if home in region.COUNTRIES and home != region.USUAL:
+            if quick["due"]:
+                chosen[settings.COUNTRY] = home
+                try:
+                    save_json(CHOSEN, chosen)
+                except datafiles.NotSaved:
+                    logs.problem()
+            else:
+                country_offer["country"] = home
+    region.now["country"] = chosen.get(settings.COUNTRY, region.USUAL)
+
+
+def change_country(body):
+    now = settings.changed(chosen, settings.COUNTRY, body.get("value"))
+    if not addons.asking.acquire(blocking=False):
+        raise BadRequest("DLC prices are being looked up right now. Change the country once that's done.")
+    try:
+        other = now[settings.COUNTRY] != region.country()
+        with lock, datafiles.change(addons.table, chosen, region.now, country_offer):
+            if other:
+                addons.forget_prices()
+            save_json(CHOSEN, now)
+            chosen.update(now)
+            region.now["country"] = now[settings.COUNTRY]
+            country_offer["country"] = ""
+        if other:
+            giveaways.ask_again()
+    finally:
+        addons.asking.release()
+    return {"settings": dict(chosen)}
+
+
 def change_setting(body):
+    if body.get("name") == settings.COUNTRY:
+        return change_country(body)
     with lock:
         now = settings.changed(chosen, body.get("name"), body.get("value"))
         save_json(CHOSEN, now)
@@ -1036,7 +1077,7 @@ def snapshot():
         stores.one_spelling(listed)
         return {"games": listed, "errors": dict(errors), "categories": dict(categories), "hidden": sorted(hidden),
                 "categorySources": category_sources(),
-                "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "settings": dict(chosen), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
+                "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "settings": dict(chosen), "askCountry": country_offer["country"], "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
                 "online": bool(online.state["now"]), "quickStart": quick["due"], "reading": quick["reading"], "unfinished": bool(online.unfinished) and not online.state["now"], "held": {s: {k: h[k] for k in ("why", "name")} for s, h in held.items()},
                 "sharingProblem": store_steam.sharing["problem"], "warnSharing": bool(store_steam.sharing["problem"]) and not sharing_checked,
                 "missing": sorted(s for s in LABELS if not stores.find_root(s))}
@@ -1131,7 +1172,7 @@ class Handler(BaseHTTPRequestHandler):
             last_seen = time.monotonic()
             nonce = secrets.token_urlsafe(16)  # marks our own script; the browser runs no other
             with open(os.path.join(HERE, "page.html"), encoding="utf-8") as f:
-                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1).replace("%PROGRESS%", PROGRESS_FOR_PAGE, 1).replace("%SETTINGS%", SETTINGS_FOR_PAGE, 1)
+                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1).replace("%PROGRESS%", PROGRESS_FOR_PAGE, 1).replace("%SETTINGS%", SETTINGS_FOR_PAGE, 1).replace("%COUNTRIES%", " ".join(region.COUNTRIES), 1).replace("%CURRENCIES%", json.dumps(region.CURRENCIES), 1)
             return self.reply(
                 200, page.encode(), "text/html; charset=utf-8", X_Frame_Options="DENY",
                 Content_Security_Policy=f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; "
@@ -1418,6 +1459,7 @@ def load_everything():
     last_view.update(load_or_empty(LAST_VIEW))
     turned_off.update(load_turned_off())
     chosen.update(load_settings())
+    settle_country()
     sizes.update(load_folder_sizes())
     chosen_loaders.update(load_loaders())
     favorites.update(load_favorites())

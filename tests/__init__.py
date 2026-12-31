@@ -33,6 +33,7 @@ os.environ["GAME_SHELF_KEY"] = "key-for-tests"
 sys.path.insert(0, HOME)
 
 import logs  # noqa: E402
+import region  # noqa: E402
 import system  # noqa: E402
 import web  # noqa: E402
 
@@ -48,6 +49,7 @@ for name in ("open_address", "start_program", "start_gog", "bring_forward_progra
     setattr(system, name, forbidden(f"use system.{name}"))
 for name in ("steam_folder", "epic_folder", "gog_folder", "battlenet_folder"):  # the stores on this PC are never found, only those a test makes up
     setattr(system, name, lambda name=name: os.path.join(DATA, "no-" + name))
+system.home_country = lambda: "US"  # wherever this PC is
 system.gog_account = lambda: ("", "")
 system.battlenet_places = lambda: {name: os.path.join(DATA, "no-battlenet", name) for name in ("agent", "cache", "settings")}
 system.uninstall_commands = lambda: []
@@ -64,6 +66,7 @@ class Case(unittest.TestCase):
             shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
         self.folder = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-tests-"))
         self.addCleanup(remove, self.folder)
+        self.replace(region, "now", {"country": "US"})
 
     def replace(self, target, name, value):
         """Replace something for this test only."""

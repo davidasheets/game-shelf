@@ -13,6 +13,7 @@ import deals
 import details
 import gameinfo
 import giveaways
+import region
 import reviews
 import saves
 import sizes
@@ -32,7 +33,7 @@ GOOD = {
     "cover-key.json": {"key": "x" * 32},
     "custom-games.json": {"c1": {**custom.blank(), "title": "Own", "genres": ["Puzzle"]}, "c2": {**custom.blank(), "title": "Two"}},
     "dlc-names.json": {"steam": {"7": {"checked": 1, "name": "Extra", "sold": True, "page": "", "price": None, "priced": 1, "new": 0, "hidden": True, "unseen": False}},
-                       "gog": {"8": {"checked": 1, "name": "Extra", "sold": True, "page": "extra", "price": [0, 0], "priced": 1, "new": 1, "hidden": False, "unseen": True}}, "whole": ["gog", "steam"], "daily": True, "checked": 1.5, "tried": 1.5},
+                       "gog": {"8": {"checked": 1, "name": "Extra", "sold": True, "page": "extra", "price": [0, 5, "EUR"], "priced": 1, "new": 1, "hidden": False, "unseen": True}}, "whole": ["gog", "steam"], "daily": True, "checked": 1.5, "tried": 1.5},
     "favorites.json": {"games": ["gog:1"]},
     "folder-sizes.json": {"C:\\Moon": 7},
     "game-info.json": {"gog": {"1": {"checked": 1, "features": ["single"], "tags": ["Space"], "rating": RATING}}, "steam": {"2": {"checked": 1, "rating": RATING}}},
@@ -46,7 +47,7 @@ GOOD = {
     "loaders.json": {"gog:1": {"path": "C:\\x.exe", "args": ""}},
     "my-details.json": {"gog:1": {"score": 5}},
     "save-locations.json": {"checked": 1.5, "etag": "x", "games": {"Moon": {"ids": ["gog:1"], "also": [], "files": {}}}},
-    "settings.json": {"messages": "10", "skippedVersion": "1.3.0", "preferredStore": "gog", "saveList": "asked"},
+    "settings.json": {"messages": "10", "skippedVersion": "1.3.0", "preferredStore": "gog", "saveList": "asked", "country": "DE"},
     "steam-reviews.json": {"checked": 1, "games": {"gog:1": {"app": 4, "name": "Moon", "percent": 80, "level": 8, "count": 9}}, "none": ["steam:2"], "part": {"since": 1700000000, "ids": ["gog:1"]}},
     "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "agreed": {"gog": "away"}, "sharingChecked": True, "quickStart": True, "lookups": {"version": app.VERSION, "since": 5, "left": {"saves": 0, "reviews": 9, "sizes": 5, "details": 0, "dlc": 7}}, "pace": {"files": {"seconds": .2, "count": 9}}},
     "turned-off.json": {"options": ["store"]},
@@ -139,7 +140,7 @@ class Files(AppCase):
                 self.assertTrue(datafiles.are_texts(game[field]), field)
             self.assertTrue(all(isinstance(d["name"], str) for d in (game["dlc"] or {"owned": []})["owned"]))
             for d in (game["dlc"] or {"unowned": []})["unowned"]:
-                self.assertTrue(isinstance(d["name"], str) and datafiles.is_number(d["priced"]) and (d["price"] is None or addons.is_price(d["price"])), d)
+                self.assertTrue(isinstance(d["name"], str) and datafiles.is_number(d["priced"]) and (d["price"] is None or region.is_price(d["price"])), d)
         go_on = sent["goOn"]
         self.assertTrue(set(go_on["unfinished"]) <= set(app.online.ALL) and all(type(n) is int for x in go_on["unfinished"].values() for n in (x["total"], x["left"])), go_on)
         self.assertTrue(type(go_on["over"]) is bool and all(datafiles.is_number(n) and n >= 0 for n in go_on["seconds"].values()), go_on)
