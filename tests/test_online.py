@@ -170,6 +170,18 @@ class Giveaways(Case):
                                       power("Bad", open_giveaway_url="javascript:alert(1)")]
         self.assertEqual([(g["title"], g["store"]) for g in self.check()["games"]], [("Quest", "steam"), ("Realm", "gog"), ("Moon", "luna")])
 
+    def test_giveaways_without_a_name_and_impossible_end_dates(self):
+        """Found by test_damage: such an end date kept the whole page from being shown."""
+        self.answers["gamerpower"] = [power(name) for name in ("", " ", "\u200b", "\t\0")] + [
+            power(f"Quest {n}", end_date=end) for n, end in enumerate(("0000-00-00 00:00:00", "2099-13-45", "2099-02-30", "2099-12-31 23:59:00"))]
+        self.assertEqual([(g["title"], g["endDay"]) for g in self.check()["games"]], [("Quest 0", ""), ("Quest 1", ""), ("Quest 2", ""), ("Quest 3", "2099-12-31")])
+        saved = giveaways.datafiles.load(giveaways.FILE)
+        saved["found"]["gamerpower"]["games"][0].update(endDay="0000-00-00")
+        saved["found"]["gamerpower"]["games"][1].update(title="")
+        giveaways.datafiles.save(giveaways.FILE, saved)
+        giveaways.load()
+        self.assertEqual([g["title"] for g in giveaways.public()["games"]], ["Quest 0", "Quest 2", "Quest 3"])
+
     def test_the_same_giveaway_in_two_lists_is_shown_once(self):
         self.answers["epic"] = epic_list(epic("Quest", -100, 100))
         self.answers["gamerpower"] = [power("Quest (Epic Games) Giveaway")]

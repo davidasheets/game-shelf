@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 import datafiles
 import web
+from store_common import tidy
 
 FILE = os.path.join(
     os.environ.get("GAME_SHELF_DATA") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"), "giveaways.json")
@@ -37,6 +38,12 @@ class GiveawayError(Exception):
     pass
 
 
+def passed(moment):
+    """When something was done, or 0 for a time that can't be right, so it's done again."""
+    moment = float(moment)
+    return moment if 0 <= moment <= time.time() else 0.0
+
+
 def load():
     try:
         data = datafiles.load(FILE)
@@ -44,7 +51,7 @@ def load():
             s = data["found"].get(source)
             if s and all(isinstance(g["id"], str) and isinstance(g["title"], str) for g in s["games"]):
                 texts = dict.fromkeys(("id", "store", "title", "link", "image", "worth", "steam", "endDay"), "")
-                found[source] = {"games": [datafiles.fitted(g, {**texts, "starts": None, "ends": None}) for g in s["games"]], "checked": float(s["checked"]), "tried": float(s["tried"]), "problem": str(s["problem"])}
+                found[source] = {"games": [*filter(None, (usable(datafiles.fitted(g, {**texts, "starts": None, "ends": None})) for g in s["games"]))], "checked": passed(s["checked"]), "tried": passed(s["tried"]), "problem": str(s["problem"])}
         for name in ("hidden", "seen"):
             marks[name] = [i for i in data[name] if isinstance(i, str)]
         marks["daily"] = data["daily"] is not False
@@ -82,6 +89,17 @@ def game(store, title, link, **more):
     """"ends" is an exact time; "endDay" is only a date, for lists that don't say in which time zone."""
     return {"id": f"{store}:{key(title)}", "store": store, "title": title, "link": link, "image": "", "worth": "", "steam": "",
             "starts": None, "ends": None, "endDay": "", **more}
+
+
+def usable(g):
+    """This giveaway, or None without a title that can be seen. A last day that isn't in any calendar counts as not given."""
+    if not tidy(g["title"]):
+        return None
+    try:
+        datetime.fromisoformat(g["endDay"] or "2000-01-01")
+    except ValueError:
+        g = {**g, "endDay": ""}
+    return g
 
 
 def moment(text):
@@ -152,7 +170,7 @@ READ = {"epic": read_epic, "steam": read_steam, "gamerpower": read_gamerpower}
 def ask(source):
     now = time.time()
     try:
-        games = READ[source](fetch(source))
+        games = [*filter(None, map(usable, READ[source](fetch(source))))]
     except OSError:
         problem = f"Couldn't reach {NAMES[source]}."
     except (ValueError, LookupError, TypeError, AttributeError):

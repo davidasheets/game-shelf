@@ -221,3 +221,22 @@ class Malformed(Files):
     def test_numbers_the_page_cannot_read_are_dropped(self):
         for number in ("NaN", "Infinity", "-Infinity", "1e999"):
             self.assertEqual(datafiles.parsed(f'{{"a": {number}, "b": 1.5}}'), {"a": None, "b": 1.5})
+
+    def test_impossible_times_of_giveaways(self):
+        """Found by test_damage: a time that Windows can't have, or one to come, means looking again."""
+        for wrong in (10 ** 30, 1e300, -1, 32503680000):
+            for name in ("checked", "tried"):
+                with self.subTest(name=name, wrong=wrong):
+                    giveaways.found.clear()
+                    source = {"games": [], "checked": 5, "tried": 5, "problem": "", name: wrong}
+                    datafiles.save(giveaways.FILE, {"found": {"epic": source}, "hidden": [], "seen": [], "daily": True, "lunaAt": 0})
+                    giveaways.load()
+                    self.assertEqual(giveaways.found["epic"][name], 0)
+                    self.assertTrue(giveaways.public()["due"])
+
+    def test_impossible_ids_in_the_list_of_save_folders(self):
+        """Found by test_damage: they're left out, and the rest of the list is used."""
+        self.addCleanup(saves.use, saves.table)
+        ids = ["steam:10", "steam:" + "9" * 5000, "steam:²", "steam:", "steam:x", "steam:-1", "", "gog:55"]
+        saves.use({"checked": 5, "etag": "", "games": {"Quest": {"ids": ids, "also": ids, "files": {}}}})
+        self.assertEqual((saves.by_id, reviews.numbers()), ({"steam:10": "Quest", "gog:55": "Quest"}, {"Quest": [10]}))

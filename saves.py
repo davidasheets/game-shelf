@@ -127,6 +127,9 @@ def parse_manifest(text):
     return games
 
 
+STORE_ID = re.compile(r"[a-z]+:[0-9]{1,20}")  # such as steam:220. The list is written by many people, so anything else in it is left out
+
+
 def use(data):
     global table, by_id, by_title
     if not datafiles.is_number(data["checked"]) or not isinstance(data["etag"], str):
@@ -135,6 +138,8 @@ def use(data):
         raise ValueError("The list of save locations has games without proper ids.")
     ids, titles = {}, {}
     for title, game in data["games"].items():
+        for kind in ("ids", "also"):
+            game[kind] = [i for i in game[kind] if STORE_ID.fullmatch(i)]
         for i in game["ids"]:
             ids[i] = title
         titles.setdefault(title_key(title), title)
