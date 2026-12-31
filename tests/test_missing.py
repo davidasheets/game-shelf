@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import threading
+import traceback
 from unittest import mock
 
 import app
@@ -29,9 +30,9 @@ class Missing(AppCase):
         self.replace(stores, "chosen_folders", {})
         self.replace(system, "gog_account", lambda: ("", ""))
         self.replace(system, "can_open", lambda address: True)
-        crash = mock.patch("traceback.print_exc", side_effect=AssertionError("Something crashed"))
-        crash.start()
-        self.addCleanup(crash.stop)
+        crashed = []
+        self.addCleanup(lambda: self.assertEqual(crashed, []))
+        self.replace(app.logs, "problem", lambda: crashed.append(traceback.format_exc()))
 
     def have(self, *present, how="never installed"):
         """Put these stores on the PC, each with one game, and leave the others out."""

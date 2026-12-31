@@ -4,6 +4,7 @@ They only use made-up data in a temporary folder. Reaching the internet or start
 that forgets to replace such a call fails instead of doing it.
 """
 import atexit
+import contextlib
 import os
 import shutil
 import sys
@@ -31,6 +32,7 @@ os.environ["GAME_SHELF_DATA"] = DATA  # before the modules are loaded, which is 
 os.environ["GAME_SHELF_KEY"] = "key-for-tests"
 sys.path.insert(0, HOME)
 
+import logs  # noqa: E402
 import system  # noqa: E402
 import web  # noqa: E402
 
@@ -68,6 +70,21 @@ class Case(unittest.TestCase):
         change = mock.patch.object(target, name, value)
         change.start()
         self.addCleanup(change.stop)
+
+    @contextlib.contextmanager
+    def logged(self, *words):
+        """What's done in here has to log an error with each of these words, which isn't shown then. Any other one is, as always.
+        The words should fit only the error made on purpose, such as the line of the test that causes it."""
+        found, real = set(), logs.note
+
+        def note(text, about=None):
+            these = {word for word in words if word in text}
+            found.update(these)
+            if not these:
+                real(text, about)
+        with mock.patch.object(logs, "note", note):
+            yield
+        self.assertEqual(found, set(words), "These errors should have been logged")
 
     def write(self, *path, text=""):
         """Write a file in self.folder and return its path. text can be bytes."""

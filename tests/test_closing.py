@@ -1,5 +1,7 @@
 """Closing Game-Shelf in the middle of a look-up, and going on at the next start. This runs the real program, with made-up websites."""
+import contextlib
 import http.client
+import io
 import json
 import os
 import re
@@ -180,7 +182,9 @@ class Unfinished(AppCase):
     def test_a_converted_data_file_starts_over(self):
         with open(app.FAVORITES, "w", encoding="utf-8") as f:
             f.write('{"games": []}')  # the form without a version
-        app.load_everything()
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            app.load_everything()
+        self.assertIn("Upgraded 1 data files", said.getvalue())
         self.assertEqual((online.begun["over"], self.over), (True, [("sizes", 5)]))
 
     def test_the_user_does_not_want_to_go_on(self):

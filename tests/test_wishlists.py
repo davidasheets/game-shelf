@@ -174,6 +174,7 @@ class Wishlists(Case):
             self.bring("steam")
         for error, words in ((urllib.error.HTTPError("u", 404, "x", {}, None), "everyone see"), (urllib.error.HTTPError("u", 500, "x", {}, None), "error 500"), (OSError("no"), "couldn't be reached")):
             self.broken = error
+            self.addCleanup(getattr(error, "close", lambda: None))
             with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaisesRegex(wishlists.WishlistError, words):
                 self.bring("gog")
             self.assertNotIn("Me", said.getvalue())
@@ -221,7 +222,9 @@ class Wishlists(Case):
             if query.get("steamAppID") == "70,620":
                 return io.BytesIO(json.dumps(self.shark).encode())
             if query.get("steamAppID") == "70":
-                raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO(b"[]"))
+                error = urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO(b"[]"))
+                self.addCleanup(error.close)
+                raise error
             return io.BytesIO(json.dumps(self.shark if "steamAppID" in query else {"36": {"deals": []}} if "ids" in query else []).encode())
         self.replace(deals.web, "urlopen", answer)
         now = deals.handle({"action": "check", "all": True})
@@ -238,7 +241,9 @@ class Wishlists(Case):
         self.replace(deals, "last_request", -10)
 
         def answer(request, timeout):
-            raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO(b"<html>"))
+            error = urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO(b"<html>"))
+            self.addCleanup(error.close)
+            raise error
         self.replace(deals.web, "urlopen", answer)
         with self.assertRaisesRegex(deals.DealsError, "error 404"):
             deals.handle({"action": "check", "all": True})
@@ -343,7 +348,8 @@ class Wishlists(Case):
 
     def test_gog_prices_come_while_cheapshark_wants_a_rest(self):
         self.no_prices = True
-        self.bring("gog")
+        with self.logged("Couldn't reach GOG for its prices"):
+            self.bring("gog")
         self.assertEqual(self.priced, [])
         self.bring("steam")
         self.no_prices = False

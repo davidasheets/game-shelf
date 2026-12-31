@@ -152,6 +152,8 @@ That goes on for ten minutes, or until it finds something. Then it gives the com
 
 `tests/test_closing.py` runs the real program with made-up websites, closes it in the middle of each look-up, and starts it again. A new look-up needs `start_over`, an entry in `LEFT` in `online.py`, and a case there.
 
+The output shows only errors that no test expected. A test that causes one on purpose says so with `self.logged(...)` (`tests/__init__.py`), and fails if that error doesn't come.
+
 `tests/test_running.py` also runs the real program: opened twice, left alone, and installing an update up to the moment it hands over to the new version. `standalone/check.py` does the rest of that with the real exe. It has generous time limits for a library of 10,000 games too.
 
 `tests/test_registry.py` puts wrong values in every place where a launcher leaves something in the registry. The registry is made up there, so the PC's own is never touched. Read it only with `reg_text` and `reg_folder` in `windows.py`, which give None for anything unusable.

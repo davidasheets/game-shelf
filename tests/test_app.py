@@ -36,6 +36,7 @@ class AppCase(Case):
         app.quick.update(due=False, reading=False, done=0, total=0, store="")
         self.replace(app, "SOURCES", {})
         self.replace(app, "NOTED", {})
+        self.replace(saves, "update", lambda again=False: None)  # the weekly list, which a refresh gets in the background
         app.games.update((g["id"], g) for g in (stores.make_game("steam", "1", "Apple"), stores.make_game("steam", "2", "Banana"),
                                                 stores.make_game("gog", "3", "Cherry")))
 
@@ -190,7 +191,7 @@ class Categories(AppCase):
     def test_a_store_that_fails_does_not_stop_the_others(self):
         self.sources(GOG={"Mine": ["gog:3"]})
         app.SOURCES["Steam"] = lambda: 1 / 0
-        with mock.patch("traceback.print_exc"):
+        with self.logged("lambda: 1 / 0"):
             self.assertEqual(app.import_categories()["failed"], ["Steam"])
         self.assertEqual(app.categories, {"Mine": ["gog:3"]})
 
@@ -330,7 +331,7 @@ class ImportedNotes(AppCase):
     def test_a_store_that_fails_is_named_once_and_the_rest_goes_on(self):
         app.SOURCES["Steam"] = app.NOTED["Steam"] = lambda: 1 / 0
         app.NOTED["GOG Galaxy"] = lambda: {"hidden": [], "scores": {"gog:3": 2}}
-        with mock.patch("traceback.print_exc"):
+        with self.logged("in read_sources", "in read_noted"):
             found = app.import_categories()
         self.assertEqual((found["failed"], found["scores"]), (["Steam"], 1))
 
@@ -340,8 +341,7 @@ class Library(AppCase):
         def missing(known):
             raise stores.StoreMissing("not here")
         self.replace(stores, "READERS", {name: readers.get(name, missing) for name in ("steam", "gog", "epic")})
-        with mock.patch("traceback.print_exc"):
-            app.read_stores()
+        app.read_stores()
 
     def test_a_store_that_fails_keeps_its_last_list(self):
         def broken(known):
@@ -352,7 +352,8 @@ class Library(AppCase):
         self.assertEqual(app.errors, {"steam": "Steam changed."})
 
     def test_a_crash_while_reading_is_reported_too(self):
-        self.read(steam=lambda known: 1 / 0)
+        with self.logged("lambda known: 1 / 0"):
+            self.read(steam=lambda known: 1 / 0)
         self.assertIn("ZeroDivisionError", app.errors["steam"])
 
     def test_a_game_the_store_dropped_stays_as_gone(self):

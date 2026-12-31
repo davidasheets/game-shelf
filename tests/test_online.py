@@ -104,7 +104,9 @@ class CheapShark(Case):
     def test_it_waits_when_told_to(self):
         headers = email.message.Message()
         headers["Retry-After"] = "600"
-        busy = mock.Mock(side_effect=urllib.error.HTTPError("https://x.example", 429, "", headers, io.BytesIO()))
+        error = urllib.error.HTTPError("https://x.example", 429, "", headers, io.BytesIO())
+        self.addCleanup(error.close)
+        busy = mock.Mock(side_effect=error)
         self.replace(web, "urlopen", busy)
         for _ in range(3):
             with self.assertRaisesRegex(deals.DealsError, "10 minutes"):

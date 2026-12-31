@@ -74,6 +74,7 @@ def run_page():
         def offline(source):
             raise OSError("No internet in tests")
         case.replace(giveaways, "fetch", offline)
+        case.replace(addons, "check_today", lambda games: None)  # the page's daily check
         case.replace(updates, "check", lambda current, in_window: {"current": current, "version": current, "newer": False, "canInstall": in_window, "page": ""})
         with open(os.path.join(HOME, "page.html"), encoding="utf-8") as f, open(SCRIPT, encoding="utf-8") as tests:
             before, end, after = f.read().rpartition("</script>")

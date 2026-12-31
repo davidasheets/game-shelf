@@ -1,4 +1,5 @@
 """Nothing may grow without end: memory, the log, backups, and files left behind."""
+import contextlib
 import gzip
 import io
 import os
@@ -123,6 +124,29 @@ class Log(Case):
             for number in range(1000):
                 logs.note(str(number))
         self.assertLessEqual(len(logs.said), 500)
+
+
+class Expected(Case):
+    """self.logged, which keeps errors that a test makes on purpose out of the output. It may never hide any other."""
+
+    def said(self, *words):
+        with contextlib.redirect_stderr(io.StringIO()) as said, self.logged(*words):
+            for number in (1, 2):
+                try:
+                    raise ValueError(f"trouble {number}")
+                except ValueError:
+                    logs.problem()
+        return said.getvalue()
+
+    def test_only_the_expected_one_is_kept_back(self):
+        self.replace(logs, "said", set())
+        shown = self.said("trouble 1")
+        self.assertIn("ValueError: trouble 2", shown)
+        self.assertNotIn("ValueError: trouble 1", shown)
+
+    def test_one_that_does_not_come_fails_the_test(self):
+        with self.assertRaisesRegex(AssertionError, "should have been logged"):
+            self.said("trouble 1", "trouble 2", "trouble 3")
 
 
 class Backups(Case):

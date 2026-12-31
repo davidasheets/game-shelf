@@ -89,8 +89,10 @@ class Order(Lookups):
         online.ALL.update(saves=lambda games: broken(stores.StoreError("Not reached.")), reviews=lambda games: broken(ZeroDivisionError()),
                           details=lambda games: ("Half of it", "GOG couldn't be reached."))
         self.gate.set()
-        online.start(list(online.ALL), list)
-        self.assertEqual(self.wait()["results"], {
+        with self.logged("broken(ZeroDivisionError())"):
+            online.start(list(online.ALL), list)
+            found = self.wait()["results"]
+        self.assertEqual(found, {
             "saves": {"text": "Not reached.", "ok": False}, "reviews": {"text": "The lookup failed (ZeroDivisionError).", "ok": False},
             "sizes": {"text": "sizes done", "ok": True}, "details": {"text": "GOG couldn't be reached.", "ok": False}, "dlc": {"text": "dlc done", "ok": True}})
 

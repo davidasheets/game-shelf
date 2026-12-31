@@ -66,7 +66,11 @@ class Updates(AppCase):
                 raise now
             return io.BytesIO(now)
         self.replace(updates.web, "urlopen", answer)
-        refused = lambda code: urllib.error.HTTPError(updates.LATEST, code, "No", {}, None)
+
+        def refused(code):
+            error = urllib.error.HTTPError(updates.LATEST, code, "No", {}, None)
+            self.addCleanup(error.close)
+            return error
         for usual in (b"<html>", b"{}", b'{"tag_name": 5}', b'{"release": {"tag": "v1.3.0"}}', refused(400), refused(410)):
             with self.subTest(usual=usual), contextlib.redirect_stderr(io.StringIO()):
                 formats.clear()
