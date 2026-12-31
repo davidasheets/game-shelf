@@ -243,10 +243,18 @@ def try_update(exe, first_signature, second_signature):
 
 
 def check_window(exe, home):
+    program = os.path.join(home, "program")
+    unpacked = os.path.join(program, "version.txt")
+    os.makedirs(os.path.join(program, "runtime"))
+    for name in ("version.txt", "old.py", os.path.join("runtime", "old.dll")):
+        with open(os.path.join(program, name), "w", encoding="utf-8") as f:
+            f.write("old")
+    holder = subprocess.Popen([sys.executable, "-c", "input()"], cwd=program, stdin=subprocess.PIPE)  # like a launcher opened by an older version
     process = subprocess.Popen([exe], cwd=os.path.dirname(exe))
     try:
-        unpacked = os.path.join(home, "program", "version.txt")
-        check("the exe starts and unpacks itself", wait(60, lambda: os.path.exists(unpacked)))
+        done = wait(60, lambda: os.path.exists(unpacked) and start(program, "version.txt") != "old" and not os.path.exists(program + ".new"))
+        check("the exe starts and unpacks itself, also over an older version whose folder is in use", done and holder.poll() is None, f"windows: {list(windows(process))}")
+        check("nothing of the older version stays", not os.path.exists(os.path.join(program, "old.py")) and not os.path.exists(os.path.join(program, "runtime", "old.dll")))
         if not has_webview():
             print("::warning::WebView2 isn't on this PC, so the window wasn't checked.")
             return
@@ -276,6 +284,8 @@ def check_window(exe, home):
         check("closing the window ends it", wait(20, lambda: process.poll() is not None) and process.returncode == 0, str(process.returncode))
         check("the server stops with it", wait(10, lambda: ask(url + "api/hello")[0] == 0))
     finally:
+        holder.kill()
+        holder.wait()
         if process.poll() is None:
             process.kill()
             process.wait()

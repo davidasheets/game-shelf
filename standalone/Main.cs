@@ -171,20 +171,21 @@ static class Program
                 using (var from = entry.Open()) using (var to = File.Create(file)) from.CopyTo(to);
             }
         File.WriteAllText(Path.Combine(fresh, "version.txt"), version);
-        for (int i = 0; ; i++)  // files of a copy that just closed can stay in use for a moment
+        // Files of a copy that just closed can stay in use for a moment. The mark goes first and comes last, so a start that's cut short is done again.
+        Patiently(() => File.Delete(Directory.Exists(App) ? mark : fresh + ".none"));
+        Patiently(() =>
         {
-            try
-            {
-                if (Directory.Exists(App)) Directory.Delete(App, true);
-                Directory.Move(fresh, App);
-                return;
-            }
-            catch (Exception e)
-            {
-                if (i == 20 || !(e is IOException || e is UnauthorizedAccessException)) throw;
-                Thread.Sleep(250);
-            }
-        }
+            if (!Directory.Exists(App)) return;
+            foreach (string folder in Directory.GetDirectories(App)) Directory.Delete(folder, true);
+            foreach (string file in Directory.GetFiles(App)) File.Delete(file);
+        });
+        // The folder itself may have to stay: up to 1.3.0, a launcher that Game-Shelf opened kept it in use for as long as it ran.
+        Directory.CreateDirectory(App);
+        foreach (string folder in Directory.GetDirectories(fresh)) Patiently(() => Directory.Move(folder, Path.Combine(App, Path.GetFileName(folder))));
+        foreach (string file in Directory.GetFiles(fresh))
+            if (Path.GetFileName(file) != "version.txt") Patiently(() => File.Move(file, Path.Combine(App, Path.GetFileName(file))));
+        Patiently(() => File.Move(Path.Combine(fresh, "version.txt"), mark));
+        Patiently(() => Directory.Delete(fresh, true));
     }
 }
 
@@ -221,7 +222,8 @@ class Server
     {
         var info = new ProcessStartInfo(Path.Combine(Program.App, @"runtime\pythonw.exe"), "\"" + Path.Combine(Program.App, "app.py") + "\" " + option);
         info.UseShellExecute = false;
-        info.WorkingDirectory = Program.App;
+        // The launchers it opens get the same one and keep it in use, so it can't be a folder of ours. Windows opens links from here too.
+        info.WorkingDirectory = Environment.SystemDirectory;
         info.EnvironmentVariables["GAME_SHELF_DATA"] = Program.Home;
         info.EnvironmentVariables["GAME_SHELF_PORT"] = port.ToString();
         return info;
