@@ -1,0 +1,64 @@
+# For when a virus scanner complains about the exe of a draft release. Start it by hand: Actions, "Inspect a draft", "Run workflow".
+# It checks that the exe was built from the code of its tag and nothing else, without starting it. Then it adds a copy to the draft, in a zip
+# with the password "infected", which is how scanner makers want such files. Only you can see a draft. Remove the zip before you publish it.
+name: Inspect a draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The draft's tag, such as v1.3.0
+        required: true
+
+permissions:
+  contents: write  # only with this can it see a draft and add a file to it
+
+jobs:
+  inspect:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the tag's form
+        run: if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "That isn't a tag such as v1.3.0." }
+
+      # Actions are named by their exact commit, so nobody can swap in other code under the same version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ inputs.tag }}
+          path: tagged
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.15.3"  # the one the exe was built with
+          architecture: x64
+
+      - name: Get the exe from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          gh release download $env:TAG --pattern "Game-Shelf.exe*" --dir draft
+          if ($LASTEXITCODE) { throw "The files of the draft couldn't be downloaded." }
+          $hash = (Get-FileHash draft/Game-Shelf.exe -Algorithm SHA256).Hash.ToLower()
+          if ((Get-Content draft/Game-Shelf.exe.sha256 -Raw).Split()[0] -ne $hash) { throw "The exe isn't the one that Game-Shelf.exe.sha256 is for." }
+          "SHA-256 $hash, the same as in Game-Shelf.exe.sha256"
+
+      - name: Check that it was built from this code and nothing else
+        run: python -B standalone/compare.py draft/Game-Shelf.exe tagged
+
+      - name: Add a copy with a password to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ((gh release view $env:TAG --json isDraft --jq .isDraft) -ne "true") { throw "That release isn't a draft, so nothing is added to it." }
+          7z a -tzip "-pinfected" Game-Shelf-for-Microsoft.zip ./draft/Game-Shelf.exe
+          if ($LASTEXITCODE) { throw "The zip couldn't be made." }
+          gh release upload $env:TAG Game-Shelf-for-Microsoft.zip --clobber
+          if ($LASTEXITCODE) { throw "The zip couldn't be added to the draft." }
