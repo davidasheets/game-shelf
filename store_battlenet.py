@@ -54,13 +54,14 @@ def still_owned(number):
 
 # ---------------------------------------------------------------- the catalog
 
-def read_catalog():
+def read_catalog(refused):
     """{product: {"title", "genres", "cover", "free", "program", "parts", "uids"}} and the rules that say which license is for which product.
 
     The catalog is in parts, among the other files Battle.net has downloaded, all named by their fingerprint.
+    refused gets the errors for those we weren't allowed to read. Whether that matters depends on what else is found.
     """
     parts, files = {}, {}  # {part: (time, contents)} and {fingerprint: path}
-    for folder, _, names in os.walk(os.path.join(system.battlenet_places()["cache"], "Cache")):
+    for folder, _, names in os.walk(os.path.join(system.battlenet_places()["cache"], "Cache"), onerror=lambda e: isinstance(e, PermissionError) and refused.append(e)):
         for name in names:
             path = files[name] = os.path.join(folder, name)
             try:
@@ -70,7 +71,9 @@ def read_catalog():
                     f.seek(0)
                     part = parsed(f.read())
                 key, when = part.get("fragment_id"), os.path.getmtime(path)
-            except UNREADABLE:
+            except UNREADABLE as e:
+                if isinstance(e, PermissionError):
+                    refused.append(e)
                 continue
             if key and when >= parts.get(key, (0,))[0]:  # an older copy can stay behind
                 parts[key] = when, part
@@ -134,6 +137,8 @@ def on_account():
     for path in reversed(log_files()):
         try:
             text = read_log(path)
+        except PermissionError:  # an older one may be about another account
+            raise
         except OSError:
             continue
         last = text.rfind("accountLevelInfo=")
@@ -252,6 +257,8 @@ def last_played():
     try:
         listed = load_json(system.battlenet_places()["settings"]).get("Games") or {}
         return {uid: int(g["LastPlayed"]) for uid, g in listed.items() if isinstance(g, dict) and str(g.get("LastPlayed") or "").isdigit()}
+    except PermissionError:
+        raise
     except UNREADABLE:
         return {}
 
@@ -262,9 +269,15 @@ def read(known=frozenset()):
         raise StoreMissing("Battle.net isn't installed on this PC.")
     try:
         installs = read_installs()
+    except PermissionError:
+        raise
     except UNREADABLE as e:
         raise StoreError("Battle.net changed its list of installed games, so this viewer needs an update.") from e
-    (products, rules), mine, played = read_catalog(), on_account(), last_played()
+    refused = []
+    (products, rules), mine, played = read_catalog(refused), on_account(), last_played()
+    in_catalog = {*products, *(uid for p in products.values() for uid in p["uids"])}
+    if refused and not in_catalog.issuperset({*known, *(uid for uid in installs if installed_as([uid], installs))}):
+        raise refused[0]  # what's missing may be in there
     owned = bought(products, rules, *mine) if mine else set()
     judged.clear()
     judged.update(products if mine else ())

@@ -169,10 +169,30 @@ def opened(found):
     return 0, found
 
 
+class CantRead(CantStart, OSError):
+    """One of our files is there, but can't be opened now. It's not damaged, so nothing may take its place."""
+
+    def __init__(self, path, error):
+        super().__init__(f"{os.path.basename(path)} couldn't be read ({error.strerror or error}). Another program, such as a virus scanner or a backup, may be using it, "
+                         f"or {os.path.dirname(path)} may not be open to your account. Your data is unchanged. Try again in a moment.")
+
+
+def contents(path):
+    """The bytes of one of our files. FileNotFoundError if it isn't there, CantRead if it can't be opened, also after trying for a moment."""
+    def read():
+        with open(path, "rb") as f:
+            return f.read()
+    try:
+        return patiently(read)
+    except FileNotFoundError:
+        raise
+    except OSError as e:
+        raise CantRead(path, e) from e
+
+
 def load(path):
     """The data in a file. ValueError if it's damaged."""
-    with open(path, encoding="utf-8") as f:
-        version, data = opened(parsed(f.read()))
+    version, data = opened(parsed(contents(path).decode("utf-8")))
     if version != FORMATS[os.path.basename(path)]:
         raise ValueError(f"{path} has version {version}")
     return data
@@ -281,12 +301,11 @@ def upgrade(folder):
     for name, wanted in FORMATS.items():
         path = os.path.join(folder, name)
         try:
-            with open(path, "rb") as f:
-                top = TOP.match(f.read(200))
-                if top and int(top[1]) == wanted:
-                    continue
-                f.seek(0)
-                version, data = opened(parsed(f.read().decode("utf-8")))
+            found = contents(path)
+            top = TOP.match(found[:200])
+            if top and int(top[1]) == wanted:
+                continue
+            version, data = opened(parsed(found.decode("utf-8")))
         except (FileNotFoundError, ValueError):
             continue  # not there, or damaged: whoever loads it deals with that
         if not isinstance(data, dict):

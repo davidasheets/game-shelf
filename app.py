@@ -85,7 +85,11 @@ turned_off = set()  # what Manage filters leaves out of the menus, by the names 
 favorites = set()  # game ids
 my_details = {}  # {game id: {"hidden", "progress", "score"}}, see details.py
 chosen_loaders = {}  # {game id: {"path", "args"}}: what Play starts in place of the game
-accounts, switched = {}, set()  # {store: account id read last}, and stores whose account changed since
+accounts = stores.accounts  # {store: account id read last}
+# Stores that changed since: {store: {"why", "id", "name"}}. Nothing is taken in from these until the user agrees, and then it's in agreed: {store: why}.
+# why is "account": another one is signed in, "unknown": it's not clear who is, or "away": the store isn't on this PC anymore.
+held, agreed = {}, {}
+WHYS = ("account", "unknown", "away")
 hidden, imported, imported_notes, epic_names = set(), {}, {}, {}  # see load_category_data
 unsaved = False  # whether the list of games couldn't be saved last time
 quick = {"due": False, "reading": False, "done": 0, "total": 0, "store": ""}  # whether the quick start is still to be gone through, and how far reading the stores is
@@ -180,16 +184,44 @@ def keep_last_list(name):
                 games[i] = {**g, "installed": False, "installedAt": None, "updatedAt": None, "path": None, "size": None}
 
 
+def changed(name):
+    """What the user has to agree to before anything is taken in from this store, as in held, or None."""
+    with lock:
+        if not any(g["store"] == name for g in games.values()):
+            accounts.pop(name, None)
+            return None  # there's nothing that could get mixed up
+    who = ""
+    if not stores.find_root(name):
+        why, number = "away", ""
+    else:
+        try:
+            number, who = datafiles.patiently(stores.signed_in, name)
+        except PermissionError:
+            return None  # reading it fails too, and says so
+        before = accounts.get(name)
+        if not before or number == before:
+            agreed.pop(name, None)  # all is as it was, so if it changes again, that's asked about
+            return None
+        why = "account" if number else "unknown"
+    return None if agreed.get(name) == why and why != "account" else {"why": why, "id": number, "name": who}
+
+
 def read_stores():
-    """Re-read every store. A store that fails keeps its last good list and reports why."""
+    """Re-read every store. A store that fails keeps its last good list and reports why. One that changed keeps it until the user agrees."""
     before = dict(games)
     for done, (name, read) in enumerate(stores.READERS.items()):
         quick.update(done=done, total=len(stores.READERS), store=name)
         try:
+            problem = changed(name)
             with lock:
+                if problem:
+                    held[name] = problem
+                    errors.pop(name, None)
+                    continue
+                held.pop(name, None)
                 known = known_ids(name)
             here = stores.find_root(name)
-            found = [stores.from_file(g, g["id"].partition(":")[2]) for g in read(known)]
+            found = [stores.from_file(g, g["id"].partition(":")[2]) for g in datafiles.patiently(read, known)]  # a file may be in use for a moment
             if here and not stores.find_root(name):  # it went while it was read, so what was found may be half of it
                 raise stores.StoreMissing("It isn't on this PC anymore.")
             error = None
@@ -198,6 +230,11 @@ def read_stores():
                 keep_last_list(name)
                 continue
             found, error = None, str(e)
+        except PermissionError as e:
+            logs.problem()
+            what = os.path.basename(str(e.filename or "").rstrip("\\/"))
+            found, error = None, (f"{system.NAME} didn't let Game-Shelf read {f'“{what}”' if what else 'its files'}, so this is the last known list. "
+                                  "Another program may be using it. Press Refresh to try again.")
         except Exception as e:
             logs.problem()
             found, error = None, f"Couldn't read this library ({type(e).__name__}: {e})."
@@ -244,6 +281,7 @@ def finish_sharing_check():
 
 
 def load_store_settings():
+    global noted
     saved = load_or_empty(STORE_SETTINGS)
     for store in LABELS:
         folder, number = ((saved.get(k) if isinstance(saved.get(k), dict) else {}).get(store) for k in ("folders", "accounts"))
@@ -251,8 +289,9 @@ def load_store_settings():
             stores.chosen_folders[store] = folder
         if isinstance(number, str):
             accounts[store] = number
-    found = saved.get("switched")
-    switched.update(s for s in LABELS if isinstance(found, list) and s in found)
+    found = saved.get("agreed")
+    agreed.update((s, found[s]) for s in LABELS if isinstance(found, dict) and found.get(s) in WHYS)
+    noted = dict(accounts), dict(agreed)
     global sharing_checked
     sharing_checked = saved.get("sharingChecked") is True
     lookups = datafiles.fitted(saved["lookups"], {"version": "", "since": 0, "left": {}}) if isinstance(saved.get("lookups"), dict) else {"version": "", "since": 0, "left": {}}
@@ -271,7 +310,7 @@ def load_store_settings():
 
 
 def save_store_settings():
-    save_json(STORE_SETTINGS, {"folders": stores.chosen_folders, "accounts": accounts, "switched": sorted(switched),
+    save_json(STORE_SETTINGS, {"folders": stores.chosen_folders, "accounts": accounts, "agreed": agreed,
                                "sharingChecked": sharing_checked, "quickStart": quick["due"], "lookups": {"version": online.begun["version"], "since": online.begun["since"], "left": dict(online.unfinished)},
                                "pace": pace.saved()})
 
@@ -329,25 +368,27 @@ def first_refresh():
         quick["reading"] = False
 
 
+noted = {}, {}  # what was saved last of accounts and agreed
+
+
 def note_accounts():
-    """Remember which account each library came from, so a switch can be explained instead of just looking broken."""
+    """Remember which account each library came from, so the user can be asked when it's another one."""
+    global noted
     now = {store: stores.account(store)[0] for store in LABELS}
     with lock:
-        before = dict(accounts), set(switched)
+        before = dict(accounts)
         for store, number in now.items():
-            if not number or store in errors:
-                continue
-            if accounts.get(store, number) != number:
-                switched.add(store)
-            accounts[store] = number
-        if (accounts, switched) != before:
+            if number and store not in errors and store not in held:
+                accounts.setdefault(store, number)  # another one than before has to be agreed to
+        if (accounts, agreed) != noted:
             try:
                 save_store_settings()
             except datafiles.NotSaved:
                 logs.problem()
-                for kept, old in zip((accounts, switched), before):  # so it's noted and saved next time
-                    kept.clear()
-                    kept.update(old)
+                accounts.clear()  # so it's noted and saved next time
+                accounts.update(before)
+            else:
+                noted = dict(accounts), dict(agreed)
 
 
 def license_texts():
@@ -394,10 +435,17 @@ def change_store(body):
         raise BadRequest("That store isn't one Game-Shelf knows.")
     if action == "sharing":
         finish_sharing_check()
-    elif action == "seen":
-        with lock, datafiles.change(switched):
-            switched.discard(store)
-            save_store_settings()
+    elif action == "agree":  # why and name: what the user was shown, since it may have changed again
+        with lock, datafiles.change(held, agreed, accounts):
+            now = held.get(store)
+            if now and (now["why"], now["name"]) == (body.get("why"), body.get("name")):
+                del held[store]
+                agreed[store] = now["why"]
+                if now["why"] == "account":
+                    accounts[store] = now["id"]
+                    del agreed[store]
+                save_store_settings()
+        refresh()
     elif action == "folder":
         folder = body.get("folder")
         folder = folder.strip().strip('"') if isinstance(folder, str) else ""
@@ -437,9 +485,10 @@ def change_custom(body):
         refresh_custom()
         path = games[game_id]["path"]
         if path and body.get("autoSize") is not False:
-            size = folder_size(path)  # now, so the game's window can show it
+            size = size_to_keep(path)  # now, so the game's window can show it
             with lock:
-                sizes[path] = size
+                if size is not None:
+                    sizes[path] = size
                 measured.add(path)
                 save_sizes()
     refresh_custom()
@@ -456,8 +505,9 @@ def refresh():
     threading.Thread(target=saves.load, daemon=True).start()
 
 
-def folder_size(path, arrived=None):
-    """The files in a folder added up. arrived(path, size): how much of a file counts, for a game that's still being installed."""
+def folder_size(path, arrived=None, refused=None):
+    """The files in a folder added up. arrived(path, size): how much of a file counts, for a game that's still being installed.
+    refused: a list that gets what we weren't allowed to look into."""
     total, todo = 0, [path]
     while todo:
         try:
@@ -470,9 +520,21 @@ def folder_size(path, arrived=None):
                     elif e.is_file(follow_symlinks=False):
                         size = e.stat(follow_symlinks=False).st_size
                         total += arrived(e.path, size) if arrived else size
+        except PermissionError as e:
+            if refused is not None:
+                refused.append(e.filename)
         except (OSError, ValueError):
             pass
     return total
+
+
+def size_to_keep(path):
+    """How big a game's folder is, or None if that can't be told now."""
+    refused = []
+    size = folder_size(path, refused=refused)
+    if not os.path.isdir(path):  # it went meanwhile, and that's only a part of it
+        return None
+    return max(size, sizes.get(path) or 0) or None if refused else size  # it's at least what was counted
 
 
 def start_removing(game):
@@ -580,8 +642,8 @@ def start_sizing():
         try:
             for path in todo:
                 if os.path.isdir(path):  # on a drive that's away now, the size known last still holds
-                    size = folder_size(path)
-                    if os.path.isdir(path):  # else it went meanwhile, and that's only a part of it
+                    size = size_to_keep(path)
+                    if size is not None:
                         found[path] = size
         finally:
             with lock:
@@ -627,9 +689,17 @@ def load_or_empty(path):
     return {}
 
 
+def waiting():
+    """The names, as in SOURCES and NOTED, of the stores that nothing may be taken in from yet."""
+    return {getattr(stores.ALL[name], "CATEGORIES", "") for name in list(held)}
+
+
 def read_sources():
     found, failed, notes = {}, [], []
     for source, read in SOURCES.items():
+        if source in waiting():
+            notes.append(f"{source} was left out, because you haven't agreed yet to read it as it is now. See the notice above your games.")
+            continue
         try:
             groups, said = read()
             found[source] = {name: ids for name, ids in groups.items() if isinstance(name, str) and datafiles.are_texts(ids)}
@@ -687,6 +757,8 @@ def save_category_info():
 def read_noted():
     found, failed = {}, []
     for source, read in NOTED.items():
+        if source in waiting():
+            continue
         try:
             found[source] = read()
         except Exception:
@@ -965,7 +1037,7 @@ def snapshot():
         return {"games": listed, "errors": dict(errors), "categories": dict(categories), "hidden": sorted(hidden),
                 "categorySources": category_sources(),
                 "views": dict(views), "lastView": dict(last_view), "turnedOff": sorted(turned_off), "settings": dict(chosen), "sizing": sizing, "sizesVersion": sizes_version, "favorites": sorted(favorites), "details": dict(my_details),
-                "online": bool(online.state["now"]), "quickStart": quick["due"], "reading": quick["reading"], "unfinished": bool(online.unfinished) and not online.state["now"], "switched": sorted(switched),
+                "online": bool(online.state["now"]), "quickStart": quick["due"], "reading": quick["reading"], "unfinished": bool(online.unfinished) and not online.state["now"], "held": {s: {k: h[k] for k in ("why", "name")} for s, h in held.items()},
                 "sharingProblem": store_steam.sharing["problem"], "warnSharing": bool(store_steam.sharing["problem"]) and not sharing_checked,
                 "missing": sorted(s for s in LABELS if not stores.find_root(s))}
 

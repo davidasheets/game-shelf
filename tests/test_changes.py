@@ -60,7 +60,7 @@ class Page(Files):
             self.replace(module, name, instead)
         self.settings, self.marks = copy.deepcopy(deals.settings), copy.deepcopy(giveaways.marks)
         self.kept = [app.categories, app.hidden, app.imported, app.imported_notes, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders,
-                     app.games, app.switched, custom.mine, deals.wishes, deals.settings, giveaways.marks, addons.table, addons.daily, stores.chosen_folders, app.quick, online.unfinished]
+                     app.games, app.held, app.agreed, custom.mine, deals.wishes, deals.settings, giveaways.marks, addons.table, addons.daily, stores.chosen_folders, app.quick, online.unfinished]
         server = app.Server(("127.0.0.1", 0), app.Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -92,7 +92,7 @@ class Page(Files):
         self.write("loaders.json", data={i: {"path": self.loader, "args": ""} for i in ("gog:1", "steam:3")})
         self.write("views.json", data={"All": {"q": "", "filters": [{"k": "cats", "on": ["Mine"]}]}})
         self.start()
-        self.kept[17] = addons.table  # start puts a new one there
+        self.kept[18] = addons.table  # start puts a new one there
         deals.offered.update({"900": {"id": "900", "ids": ["900"], "title": "Fig", "steam": "", "thumb": "", "cheapest": None}})
 
     def commands(self):
@@ -102,7 +102,7 @@ class Page(Files):
                "genres": "A, B", "year": "2020", "critics": "80", "hours": "2", "summary": "Text", "added": "2024-01-02"}
         return [
             ("ping", {}), ("refresh", {}), ("import", {}), ("uninstalled", ids), ("installing", ids), ("stores", {}), ("quick-start", {"action": "progress"}), ("quick-start", {"action": "offer"}), ("quick-start", {"action": "done"}), ("store", {"action": "folder", "store": "steam", "folder": self.steam}),
-            ("store", {"action": "folder", "store": "steam", "folder": ""}), ("store", {"action": "seen", "store": "steam"}), ("store", {"action": "sharing", "store": "steam"}), ("store", {"action": "open", "store": "steam"}),
+            ("store", {"action": "folder", "store": "steam", "folder": ""}), ("store", {"action": "agree", "store": "steam", "why": "away", "name": ""}), ("store", {"action": "sharing", "store": "steam"}), ("store", {"action": "open", "store": "steam"}),
             ("licenses", {}), ("data-folder", {}), ("export", {}), ("category", {"op": "add", "name": "New", **ids}), ("category", {"op": "remove", "name": "Mine", **ids}), ("category", {"op": "delete", "name": "Mine"}),
             ("category", {"op": "rename", "name": "Mine", "to": "Yours"}), ("category", {"op": "hide", "name": "Other"}), ("category", {"op": "show", "name": "Mine"}), ("view", {"op": "save", "name": "New", "settings": {"q": "x"}}),
             ("view", {"op": "delete", "name": "All"}), ("options", {"names": ["tags"], "on": False}), ("last-view", {"name": "New", "settings": {"q": "y"}}), ("forget", {"ids": ["steam:3"]}), ("favorite", {"ids": ["steam:2"], "on": True}),
@@ -134,7 +134,7 @@ class Page(Files):
         now = self.sent()
         self.check(now)
         again = self.start()
-        self.kept[17] = addons.table
+        self.kept[18] = addons.table
         for part in ("games", "categories", "hidden", "views", "lastView", "turnedOff", "settings", "favorites", "details"):
             self.assertEqual(again["library"][part], now["library"][part], part)
         for part in ("deals", "giveaways"):
@@ -344,6 +344,7 @@ class CannotSaveAtAll(Page):
     def test_it_starts_and_refreshes_anyway(self):
         """Without the list of games being saved, which the next refresh makes up for."""
         self.fresh()
+        app.accounts.clear()  # Steam is only a reader here, which can't say who's signed in
         self.replace(app, "unsaved", False)
         self.replace(stores, "READERS", {"steam": lambda known: [stores.make_game("steam", "50", "Brand new")]})
         self.replace(stores, "find_root", lambda store: self.folder)
@@ -390,13 +391,22 @@ class Yours(Page):
         self.refused("isn't one Game-Shelf knows", "store", action="folder", store="origin", folder=self.steam)
         self.refused("isn't something", "store", action="burn", store="steam")
 
-    def test_a_switched_account_is_mentioned_until_it_was_seen(self):
-        app.switched.add("steam")
-        self.good("store", action="seen", store="steam")
-        app.switched.add("steam")
-        app.switched.clear()
+    def test_agreeing_to_another_account_is_kept(self):
+        def another(name="Other"):
+            app.held["steam"] = {"why": "account", "id": "7", "name": name}
+        another("Someone else by now")
+        self.good("store", action="agree", store="steam", why="account", name="Other")
+        self.assertEqual((set(app.held), app.accounts["steam"]), ({"steam"}, "5"))  # that isn't what the user saw
+        another()
+        self.good("store", action="agree", store="steam", why="account", name="Other")
+        app.accounts.clear()
         app.load_store_settings()
-        self.assertEqual(app.switched, set())
+        self.assertEqual((app.held, app.accounts["steam"]), ({}, "7"))
+        app.held["steam"] = {"why": "away", "id": "", "name": ""}
+        self.good("store", action="agree", store="steam", why="away", name="")
+        app.agreed.clear()
+        app.load_store_settings()
+        self.assertEqual((app.held, app.agreed["steam"]), ({}, "away"))
 
     def test_a_loader(self):
         self.assertEqual([(c["name"], c["likely"]) for c in self.good("loader-choices", id="gog:1")["choices"]], [("loader.exe", True), ("moon.exe", False)])

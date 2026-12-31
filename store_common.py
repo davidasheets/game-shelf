@@ -1,4 +1,5 @@
 """What the files for each store share. See stores.py for how a store is added."""
+import fnmatch
 import os
 import re
 import time
@@ -25,6 +26,20 @@ GENRE_NAMES = {  # so the same genre has one name in every store
 FEATURES = ["Single-player", "Multiplayer", "Online multiplayer", "Local multiplayer", "Co-op", "Online co-op", "Local co-op", "PvP", "MMO",
             "Cross-platform play", "Controller support", "Partial controller support", "Achievements", "Cloud saves", "VR"]
 chosen_folders = {}  # {store: folder the user picked}, for a launcher that isn't where the system says it is
+
+
+accounts = {}  # {store: number of the account read last}
+
+
+def files_in(folder, pattern="*"):
+    """What's in a folder and has a name like that. Like glob, but PermissionError if we may not look, since that isn't the same as nothing there."""
+    try:
+        names = os.listdir(folder)
+    except PermissionError:
+        raise
+    except OSError:
+        return []
+    return [os.path.join(folder, name) for name in fnmatch.filter(names, pattern)]
 
 
 def tidy(text):

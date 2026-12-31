@@ -425,13 +425,14 @@ const installedTag=g=>g.installed?`<span class="on">Installed${g.all.length>1?" 
 const gb=n=>n==null?null:Math.round(n/1e8)/10,played=m=>m==null?null:m<60?m/60:Math.round(m/6)/10;
 const NO_DRIVE="No known drive";  // it isn't installed, or the store doesn't say where
 const HERE={__proto__:null,in:"Installed",out:"Not installed",dup:"In several stores",gone:"Not available",hid:"Hidden"};
+const LONE="Series with one game";
 const KINDS={__proto__:null,
   // "Is all of" looks at every copy of the game, also those with an entry of their own, but not at ones a store no longer lists.
   store:{name:"Store",many:"Is all of",of:g=>g.stores,every:g=>copies.get(g.id).filter(c=>g.gone||!c.gone).map(c=>c.store),label:v=>STORES[v],all:()=>Object.keys(STORES).filter(k=>lib.errors[k]||listed().some(g=>g.store===k))},
   status:{name:"On this PC",many:1,of:g=>[g.installed?"in":g.gone?"":"out",g.several?"dup":"",g.gone?"gone":"",g.hid?"hid":""].filter(Boolean),label:v=>HERE[v],all:()=>["in","out","dup",...["gone","hid"].filter(v=>entries.some(g=>v==="hid"?g.hid:g.gone&&(!g.hid||hiddenShown())))]},
   cats:{name:"My categories",many:1,of:g=>g.cats.length?g.allCats:[...g.allCats,UNFILED],label:v=>v===UNFILED?"No category":v+cameFrom(v),all:()=>[...shownCats(),UNFILED]},
   genres:{name:"Genre",many:1,of:g=>g.genres.length?g.genres:[""],label:v=>v||"No genre"},
-  series:{name:"Series",many:1,lone:"Include one-game series",of:g=>g.series.length?g.series:[""],label:v=>v||"No series"},
+  series:{name:"Series",many:1,lone:"Include one-game series",of:g=>{const in1=seriesGroups(g);return in1[0]===LONE?[...g.series,LONE]:g.series.length?g.series:[""]},label:v=>v||"No series",top:["",LONE],order:1},
   features:{name:"Features",many:1,of:g=>g.features.length?g.features:[""],label:v=>v||"Not known"},
   tags:{name:"Tags",many:1,of:g=>g.tags.length?g.tags:[""],label:v=>v||"No tags"},
   rating:{name:"Age rating",unit:"years",num:g=>g.rating?g.rating.age:null},
@@ -499,7 +500,7 @@ function cleanBoxes(r){
     if(f.on){f.on=[...new Set(Array.isArray(x.on)?x.on:[])].filter(v=>typeof v==="string"&&(x.k!=="store"||v in STORES)&&(x.k!=="status"||v in HERE)).map(v=>spell(x.k,v)).filter((v,i,all)=>all.indexOf(v)===i).sort();f.mode=x.mode==="none"||x.mode==="all"&&kind.many?x.mode:"any"}
     else if(f.when){if(x.when in WHEN)f.when=x.when}
     else{f.lo=num(x.lo);f.hi=num(x.hi);f.blank=x.blank===true&&!kind.full}
-    if("lone" in f)f.lone=x.lone!==false;
+    if("lone" in f){f.lone=x.lone!==false;if(f.lone)f.on=f.on.filter(v=>v!==LONE)}
     list.push(f);
   }
   return list;
@@ -511,8 +512,7 @@ const only=k=>{const f=boxOf(k);return f&&f.mode!=="none"&&f.on.length===1?f.on[
 // The category to offer renaming and so on for: the one being shown, if it's just one.
 const oneCat=()=>{const c=only("cats");return c===UNFILED?"":c};
 const clearBoxes=()=>{S.filters=S.filters.map(f=>({...newBox(f.k),...("lone" in f&&{lone:f.lone})}))};
-// The series to leave out of the choices and groups: those of one game, however many stores it's in, when that box is unticked.
-const LONE="Series with one game";
+// The series to leave out of the choices and groups: those of one game, however many stores it's in, when that box is unticked. LONE has their games then.
 function loneSeries(){
   if(boxOf("series")?.lone!==false)return new Set();
   const games=new Map();
@@ -631,7 +631,7 @@ function startView(){
 }
 function take(data){
   if(data.reading&&!following)readText=listText(data);
-  lib=data;favs=new Set(lib.favorites);lib.views??={};lib.hidden??=[];lib.categorySources??={};lib.details??={};lib.switched??=[];lib.missing??=[];catsOf=new Map();
+  lib=data;favs=new Set(lib.favorites);lib.views??={};lib.hidden??=[];lib.categorySources??={};lib.details??={};lib.held??={};lib.missing??=[];catsOf=new Map();
   for(const k of["categories","categorySources","views"])Object.setPrototypeOf(lib[k],null);  // these have names the user chose
   for(const [name,ids] of Object.entries(lib.categories))for(const id of ids)catsOf.set(id,[...(catsOf.get(id)||[]),name]);
   for(const g of lib.games){g.key=sameKey(g.title)||g.title;g.sortTitle=plainTitle(g.title)}
@@ -645,7 +645,7 @@ function take(data){
   if(!(viewName in lib.views))viewName="";
   buildEntries();
   if(lib.online)followOnline();
-  setTimeout(warnSharing);
+  setTimeout(()=>attempt(warnStores)().then(warnSharing));
   if(page==="wish")drawWish();
   drawGive();
   if(lib.sizing)followFolders();
@@ -669,7 +669,7 @@ async function followReading(){
     const now=await api("library");
     lastRefresh=Date.now();
     if(listText(now)!==readText)take(now);
-    else{Object.assign(lib,{reading:false,sizing:now.sizing,sizesVersion:now.sizesVersion});if(lib.sizing)followFolders()}
+    else{Object.assign(lib,{reading:false,sizing:now.sizing,sizesVersion:now.sizesVersion});if(lib.sizing)followFolders();warnStores()}
     if(box.lastChild)box.lastChild.value=box.lastChild.max;
     await wait(Math.max(0,800-(Date.now()-from)));  // long enough to be read
   }catch{}finally{following=false;readText="";box.replaceChildren();box.title=""}
@@ -688,6 +688,37 @@ async function followFolders(){
     if(now.version!==lib.sizesVersion)take(await api("library"));
     else{lib.sizing=false;if(lib.games.some(unmeasured))render(true)}
   }catch{measuring=false}
+}
+
+// A store that changed since last time. The server takes nothing in from it until the user agrees, see changed in app.py.
+const heldSays=s=>{
+  const {why,name}=lib.held[s];
+  return why==="away"?`${STORES[s]} isn't on this PC anymore.`:why==="unknown"?`${STORES[s]} doesn't say who is signed in anymore.`:`${STORES[s]} is now signed in to a different account${name?`, “${name}”`:""}.`;
+};
+const HELD={away:"If you continue, its games stay listed, and those whose folder is gone show as not installed. If it only moved, or its drive isn't connected, fix that first.",
+  unknown:"If you continue, Game-Shelf reads what is there. If you were signed out, sign in there first.",
+  account:"If you continue, that account's games are added, and games that only the earlier account owns show as Not available. Your categories, favorites and scores stay."};
+const heldKey=s=>s+JSON.stringify(lib.held[s]);
+let askedStores=new Set(),firstTrouble=true;
+async function askAbout(stores){
+  for(const s of stores)askedStores.add(heldKey(s));  // all at once, so they aren't also asked about while this waits
+  for(const s of stores){
+    const was=lib.held[s];
+    if(!was)continue;
+    if(await ask({title:`Continue with ${STORES[s]}?`,text:`${heldSays(s)} Nothing new was taken in from it. ${HELD[was.why]}`,ok:"Continue",no:"Keep my list as it is"})){
+      lastRefresh=Date.now();take(await api("store",{store:s,action:"agree",...was}));
+    }
+  }
+}
+async function warnStores(){
+  if(lib.quickStart)firstTrouble=false;  // its window says so already
+  if(lib.reading||lib.quickStart)return;
+  const news=Object.keys(lib.held).filter(s=>!askedStores.has(heldKey(s))),failed=firstTrouble?Object.keys(lib.errors):[];
+  if(!news.length&&!failed.length){firstTrouble=false;return}
+  if(document.querySelector("dialog[open]"))return void setTimeout(attempt(warnStores),1000);
+  firstTrouble=false;
+  if(failed.length&&!await ask({title:`${listOf(failed.map(s=>STORES[s]))} couldn't be read`,text:failed.map(s=>lib.errors[s]).join(" ")+" Nothing new was taken in from there. Do you want to continue with the last known list?",ok:"Continue",no:"Try again"}))return void reload();
+  await askAbout(news);
 }
 
 // Said once, when Game-Shelf is first set up. The server remembers that it was.
@@ -1435,7 +1466,6 @@ function render(keep){
   items=[];let heads=[];
   const loved=shown.filter(g=>g.fav),others=loved.length?shown.filter(g=>!g.fav):shown;
   if(S.group){
-    lone=loneSeries();
     const map=new Map();
     for(const g of others)for(const k of groupsFor(g)){if(!map.has(k))map.set(k,[]);map.get(k).push(g)}
     const last=k=>k===LONE?.5:k===NO_DRIVE||/^(Unknown (developer|publisher|year)|No (genre|series|category|reviews|critic score|status|score|age rating|date)|Never played|Features not known)$/.test(k),steps=Object.values(PROGRESS);
@@ -1450,8 +1480,8 @@ function render(keep){
    +(oneCat()?`<button class="btn" data-cat="rename">Rename category</button><button class="btn" data-cat="${isHidden(oneCat())?"show":"hide"}">${isHidden(oneCat())?`Stop hiding “${esc(oneCat())}”`:"Hide category"}</button><button class="btn" data-cat="delete">Delete category</button>`:"")
    +(only("status")==="gone"&&shown.length?`<button class="btn" data-forget>Remove these from Game-Shelf</button>`:"")
    +(viewName&&!sameView(viewName)?`<button class="btn" data-view="update">Save changes to “${esc(viewName)}”</button>`:"");
-  const lost=lib.missing.filter(s=>!lib.errors[s]&&lib.games.some(g=>g.store===s));
-  $("errors").innerHTML=lib.switched.map(s=>`<p class="warn"><span>${STORES[s]} is now signed in to a different account. Games that only the earlier account owns may show as Not available.</span><button class="btn" data-shops>Stores and accounts</button><button class="btn" data-seen="${s}">OK</button></p>`).join("")
+  const lost=lib.missing.filter(s=>!lib.errors[s]&&!lib.held[s]&&lib.games.some(g=>g.store===s));
+  $("errors").innerHTML=Object.keys(lib.held).map(s=>`<p class="warn"><span>${esc(heldSays(s))} This is its last known list of games.</span><button class="btn" data-held="${s}">Choose what to do</button></p>`).join("")
    +lost.map(s=>`<p class="warn"><span>${STORES[s]} wasn't found on this PC, so this is its last known list of games. If it moved, open it once or choose its folder.</span><button class="btn" data-shops>Stores and accounts</button></p>`).join("")
    +Object.entries(lib.errors).map(([s,e])=>`<p class="err">${STORES[s]}: ${esc(e)}</p>`).join("");
   $("jump").innerHTML=heads.length>1&&heads.length<=50?heads.map((h,i)=>`<button data-i="${i}">${esc(h)}</button>`).join(""):"";
@@ -1484,8 +1514,9 @@ function draw(count){
   }
   $("list").insertAdjacentHTML("beforeend",html.join(""));
 }
-let folded={},finding={},whole={},adding=false;
+let folded={},sorted={},finding={},whole={},adding=false;  // sorted: the filters whose list is sorted by name, where that can be chosen
 try{folded=JSON.parse(localStorage.shelfFolded||"{}")||{}}catch{}
+try{sorted=JSON.parse(localStorage.shelfSorted||"{}")||{}}catch{}
 function boxHtml(f){
   const kind=KINDS[f.k],k=f.k,shut=!!folded[k];
   let body="";
@@ -1495,28 +1526,31 @@ function boxHtml(f){
     const now=new Map(),all=new Map(),add=(m,v)=>m.set(v,(m.get(v)||0)+1);
     for(const g of entries){const away=g.hid&&!hiddenShown(),vs=!away?kind.of(g):k==="status"?["hid"]:[],ok=vs.length&&matches(g,f);for(const v of vs){add(all,v);if(ok)add(now,v)}}
     const count=v=>{const a=now.get(v)||0,b=all.get(v)||0;return a.toLocaleString()+(a===b?"":` (${b.toLocaleString()})`)};
+    const topped=all=>kind.top?[...kind.top.filter(v=>all.includes(v)),...all.filter(v=>!kind.top.includes(v))]:all;
     let vals=kind.all?.(),note="";
     if(!vals){
-      const alone=kind.lone?loneSeries():new Set();
-      vals=[...all.keys()].filter(v=>!alone.has(v)).sort((a,b)=>all.get(b)-all.get(a)||collator.compare(a,b));
+      vals=[...all.keys()].filter(v=>!kind.lone||!lone.has(v)).sort((a,b)=>all.get(b)-all.get(a)||collator.compare(a,b));
       const total=vals.length,want=(finding[k]||"").trim().toLowerCase(),limit=8;
       if(want)vals=vals.filter(v=>kind.label(v).toLowerCase().includes(want));
       const hits=vals.length;
-      if(whole[k]&&total<=100)vals.sort((a,b)=>collator.compare(kind.label(a),kind.label(b)));
-      else vals=vals.slice(0,limit);
+      if(kind.order?sorted[k]:whole[k]&&total<=100)vals.sort((a,b)=>collator.compare(kind.label(a),kind.label(b)));
+      vals=topped(vals);
+      if(!whole[k]||total>100)vals=vals.slice(0,limit);
       note=total<=limit?"":want&&!hits?`<small class="meta">Nothing found</small>`:total<=100?(want&&hits<=limit?"":`<button class="link" data-whole="${k}" data-key="w${k}">${whole[k]?"Show fewer":`Show all ${hits}`}</button>`):hits>limit?`<small class="meta">${(hits-limit).toLocaleString()} more. Type to find one.</small>`:"";
     }
-    vals=[...f.on.filter(v=>!vals.includes(v)),...vals];
+    vals=topped([...f.on.filter(v=>!vals.includes(v)),...vals]);
     body=`<select data-mode="${k}" data-key="m${k}" aria-label="${kind.name}: how to match">${[["any","Is any of"],...(kind.many?[["all",kind.many===1?"Has all of":kind.many]]:[]),["none","Is none of"]].map(([v,t])=>`<option value="${v}"${f.mode===v?" selected":""}>${t}</option>`).join("")}</select>`
      +(kind.all||all.size<=12?"":`<input type="text" data-find="${k}" data-key="f${k}" value="${esc(finding[k]||"")}" placeholder="Find" autocomplete="off" aria-label="Find in ${kind.name}">`)
+     +(kind.order?`<select data-order="${k}" data-key="s${k}" aria-label="${kind.name}: sort the list">${[["","Most games first"],["name","Sorted by name"]].map(([v,t])=>`<option value="${v}"${!v===!sorted[k]?" selected":""}>${t}</option>`).join("")}</select>`:"")
      +`<div data-live="o${k}">${vals.map(v=>`<label class="opt" title="${esc(kind.label(v))}"><input type="checkbox" data-tick="${k}" data-key="t${k} ${esc(v)}" value="${esc(v)}"${f.on.includes(v)?" checked":""}><span>${esc(kind.label(v))}</span><span>${count(v)}</span></label>`).join("")}${note}</div>`
-     +(kind.lone?`<label class="opt"><input type="checkbox" data-lone="${k}" data-key="l${k}"${f.lone?" checked":""}><span title="Untick to leave them out of this list, and to put their games together when you group by series">${kind.lone}</span></label>`:"");
+     +(kind.lone?`<label class="opt"><input type="checkbox" data-lone="${k}" data-key="l${k}"${f.lone?" checked":""}><span title="Untick to put their games together as “${LONE}”, here and when you group by series">${kind.lone}</span></label>`:"");
   }else if(f.when)body=`<select data-when="${k}" data-key="d${k}" aria-label="${kind.name}">${Object.entries(WHEN).map(([v,t])=>`<option value="${v}"${f.when===v?" selected":""}>${v==="none"?kind.none:t}</option>`).join("")}</select>`;
   else body=`<div class="range">${["lo","hi"].map(e=>`<input type="number" min="0" step="any" data-end="${e}" data-box="${k}" data-key="${e}${k}" value="${f[e]}" placeholder="Any"${backwards(f)?` aria-invalid="true" title="The first number is higher than the second"`:""} aria-label="${kind.name}, ${e==="lo"?"from":"to"}${kind.unit&&" ("+kind.unit+")"}">`).join("<span>to</span>")}${kind.unit&&`<span>${kind.unit}</span>`}</div>`
    +(kind.full?"":`<label class="opt"><input type="checkbox" data-blank="${k}" data-key="b${k}"${f.blank?" checked":""}><span title="${kind.without||"Also show games without one"}">${kind.without||"Also show games without one"}</span></label>`);
   return `<div class="fbox${backwards(f)?" backwards":""}${shut?" folded":""}${used(f)?" used":""}" data-kind="${k}"><div><button class="fold"${FIELDS[k]?.hint?` title="${FIELDS[k].hint}"`:""} data-fold="${k}" data-key="h${k}" aria-expanded="${!shut}"><span>${kind.name}</span><i data-live="u${k}">${used(f)?"On":""}</i></button><button class="drop" data-drop="${k}" data-key="x${k}" title="Remove this filter" aria-label="Remove the ${kind.name} filter">×</button></div>${body}</div>`;
 }
 function renderSide(){
+  lone=loneSeries();  // first, since the filters need it
   const on=S.filters.filter(used).length;
   $("stripFilters").hidden=!on;$("stripFilters").innerHTML=`${on}<small>${on===1?"filter":"filters"}</small>`;
   $("stripFilters").title=`${on} ${on===1?"filter is":"filters are"} on. Click to show the left panel.`;
@@ -2098,7 +2132,8 @@ $("side").addEventListener("change",e=>{
   if(d.tick){const f=boxOf(d.tick);f.on=(t.checked?[...f.on,t.value]:f.on.filter(v=>v!==t.value)).sort()}
   else if(d.mode)boxOf(d.mode).mode=t.value;
   else if(d.when)boxOf(d.when).when=t.value;
-  else if(d.lone)boxOf(d.lone).lone=t.checked;
+  else if(d.order){sorted[d.order]=t.value;try{localStorage.shelfSorted=JSON.stringify(sorted)}catch{}return renderSide()}
+  else if(d.lone){const f=boxOf(d.lone);f.lone=t.checked;if(f.lone)f.on=f.on.filter(v=>v!==LONE)}
   else if(d.blank)boxOf(d.blank).blank=t.checked;
   else return;
   render();
@@ -2394,7 +2429,7 @@ $("shops").addEventListener("click",attempt(async e=>{
 }));
 $("errors").addEventListener("click",attempt(async e=>{
   if("shops" in e.target.dataset)return openShops();
-  if(e.target.dataset.seen)take(await api("store",{store:e.target.dataset.seen,action:"seen"}));
+  if(e.target.dataset.held)await askAbout([e.target.dataset.held]);
 }));
 // ---- a new version of Game-Shelf
 async function lookForUpdate(asked){

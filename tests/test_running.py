@@ -34,6 +34,7 @@ webbrowser.open = note
 web.opener.open = lambda request, timeout: open(os.path.join(folder, "release", request.full_url.rpartition("/")[2]), "rb")
 if wants.get("slow"):
     stores.READERS["steam"] = lambda known: time.sleep(wants["slow"]) or []
+    stores.find_root = lambda store: folder if store == "steam" else None
 if wants.get("hours"):  # its clock runs faster, so five minutes don't take that long
     clock, sleep = time.monotonic, time.sleep
     time.monotonic, time.sleep = lambda: clock() * wants["hours"], lambda s: sleep(s / wants["hours"] if s == 20 else s)

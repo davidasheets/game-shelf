@@ -5,7 +5,7 @@ import re
 
 import system
 from datafiles import parsed
-from store_common import StoreError, StoreMissing, chosen_folders, dlc_list, folder_made, iso_to_unix, load_json, make_game, newest_in_logs
+from store_common import StoreError, StoreMissing, chosen_folders, dlc_list, files_in, folder_made, iso_to_unix, load_json, make_game, newest_in_logs
 
 LABEL = "Epic Games"
 LAUNCHER = "The Epic Games Launcher"
@@ -39,7 +39,8 @@ def library_files():
     root = home()
     if not root or not os.path.isdir(root):
         raise StoreMissing("The Epic Games Launcher isn't installed on this PC.")
-    libraries = glob.glob(os.path.join(root, "cache", "prod", "account", "*", "library-cache.json"))
+    libraries = [os.path.join(folder, "library-cache.json") for folder in files_in(os.path.join(root, "cache", "prod", "account"))]
+    libraries = [path for path in libraries if os.path.exists(path)]
     if not libraries:
         raise StoreError("Epic hasn't saved your library yet. Open the Epic launcher, sign in, then refresh.")
     return root, max(libraries, key=os.path.getmtime)
@@ -114,6 +115,8 @@ def last_played(root, account):
     try:
         noted = load_json(os.path.join(root, "last-played.json"))[account]
         return {key.rpartition(":")[2]: iso_to_unix(when) for key, when in noted.items()}
+    except PermissionError:
+        raise
     except (OSError, ValueError, LookupError, TypeError, AttributeError):
         return {}  # nothing was started yet, or it's written differently now
 

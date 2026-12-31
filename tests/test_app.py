@@ -29,7 +29,7 @@ class AppCase(Case):
         super().setUp()
         self.addCleanup(app.wait_for_sizes)  # it may still be saving
         self.replace(app.pace, "usual", {})
-        for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.switched,
+        for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.held, app.agreed,
                      app.hidden, app.imported, app.imported_notes, app.epic_names, custom.mine):
             kept.clear()
         app.online.unfinished.clear()
@@ -84,7 +84,7 @@ class FolderSizes(AppCase):
 
     def test_it_measures_once_per_start(self):
         self.measure()
-        self.replace(app, "folder_size", lambda path: self.fail("It was measured again"))
+        self.replace(app, "folder_size", lambda path, **more: self.fail("It was measured again"))
         self.assertEqual(self.measure(), 0)
 
     def test_a_folder_on_a_drive_that_is_away_keeps_its_size(self):
@@ -104,7 +104,7 @@ class FolderSizes(AppCase):
 
     def test_the_page_is_told_as_soon_as_measuring_is_done(self):
         go = threading.Event()
-        self.replace(app, "folder_size", lambda path: go.wait(10) and 7)
+        self.replace(app, "folder_size", lambda path, **more: go.wait(10) and 7)
         app.start_sizing()
         self.assertTrue(app.snapshot()["sizing"])
         answers = []
@@ -117,7 +117,7 @@ class FolderSizes(AppCase):
         self.assertEqual(answers, [({"done": True, "version": app.sizes_version}, 7)])
 
     def test_a_failure_does_not_keep_the_page_waiting(self):
-        def broken(path):
+        def broken(path, **more):
             raise RuntimeError("made up")
         self.replace(app, "folder_size", broken)
         self.replace(threading, "excepthook", lambda problem: None)
@@ -353,11 +353,13 @@ class Library(AppCase):
         self.assertEqual(app.errors, {"steam": "Steam changed."})
 
     def test_a_crash_while_reading_is_reported_too(self):
+        self.replace(stores, "find_root", lambda store: self.folder)
         with self.logged("lambda known: 1 / 0"):
             self.read(steam=lambda known: 1 / 0)
         self.assertIn("ZeroDivisionError", app.errors["steam"])
 
     def test_a_game_the_store_dropped_stays_as_gone(self):
+        self.replace(stores, "find_root", lambda store: self.folder)
         self.read(steam=lambda known: [stores.make_game("steam", "1", "Apple")], gog=lambda known: [stores.make_game("gog", "3", "Cherry")])
         self.assertEqual({i: g["gone"] for i, g in app.games.items()}, {"steam:1": False, "steam:2": True, "gog:3": False})
         self.assertEqual(app.games["steam:2"]["title"], "Banana")
@@ -459,6 +461,7 @@ class QuickStart(AppCase):
         self.assertTrue(app.quick["due"])
 
     def test_reading_the_stores_says_how_far_it_is(self):
+        self.replace(stores, "find_root", lambda store: self.folder)
         seen = []
         self.replace(stores, "READERS", {store: lambda known, store=store: seen.append((store, dict(app.quick))) or [] for store in ("steam", "gog")})
         self.replace(app, "start_sizing", lambda: None)
@@ -469,6 +472,7 @@ class QuickStart(AppCase):
         self.assertFalse(app.quick["reading"])
 
     def test_a_second_refresh_waits_so_the_newer_reading_stays(self):
+        self.replace(stores, "find_root", lambda store: self.folder)
         self.replace(app, "start_sizing", lambda: None)
         begun, go, title = threading.Event(), threading.Event(), ["Old"]
 

@@ -40,9 +40,9 @@ import store_epic
 import store_gog
 import store_steam
 import system
-from store_common import StoreError, StoreMissing, chosen_folders, folder_made, make_game, tidy
+from store_common import StoreError, StoreMissing, accounts, chosen_folders, folder_made, make_game, tidy
 
-__all__ = ["StoreError", "StoreMissing", "chosen_folders", "folder_made", "make_game", "tidy"]  # what others use from here
+__all__ = ["StoreError", "StoreMissing", "accounts", "chosen_folders", "folder_made", "make_game", "tidy"]  # what others use from here
 
 ALL = {"steam": store_steam, "gog": store_gog, "epic": store_epic, "battlenet": store_battlenet}  # in the order they're shown
 LABELS = {name: store.LABEL for name, store in ALL.items()}
@@ -57,11 +57,20 @@ def find_root(store):
     return os.path.normpath(root) if root and os.path.exists(os.path.join(root, MARKS[store])) else None
 
 
-def account(store):
-    """(id, name) of the account whose library is being read, as far as the store's files say. Either can be ""."""
+def signed_in(store):
+    """(id, name) of the account whose library is being read, as far as the store's files say. Either can be "". PermissionError if they may not be read now."""
     try:
         return ALL[store].account() if find_root(store) else ("", "")
+    except PermissionError:
+        raise
     except UNREADABLE:
+        return "", ""
+
+
+def account(store):
+    try:
+        return signed_in(store)
+    except PermissionError:
         return "", ""
 
 

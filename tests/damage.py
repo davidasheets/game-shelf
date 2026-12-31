@@ -259,7 +259,7 @@ class Launchers(AppCase):
 
     def look(self, store):
         """Everything Game-Shelf does with a store's files. No error may get out, and what's kept and sent has to be usable."""
-        for kept in (app.categories, app.imported, app.imported_notes, app.my_details, app.epic_names, app.errors, app.accounts, app.switched, app.arriving, app.moves, store_steam.licenses, store_steam.piece_sizes):
+        for kept in (app.categories, app.imported, app.imported_notes, app.my_details, app.epic_names, app.errors, app.accounts, app.held, app.agreed, app.arriving, app.moves, store_steam.licenses, store_steam.piece_sizes):
             kept.clear()
         store_steam.sharing["problem"] = ""
         stores.READERS.clear()

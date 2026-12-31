@@ -1,5 +1,9 @@
 """Everything keeps working when some or all of the stores aren't on this PC, and when a store or a game's folder goes while it's used."""
 import builtins
+import contextlib
+import copy
+import ctypes
+import errno
 import functools
 import http.client
 import itertools
@@ -10,6 +14,7 @@ import sqlite3
 import threading
 import time
 import traceback
+from ctypes import wintypes
 from unittest import mock
 
 import app
@@ -18,6 +23,7 @@ import datafiles
 import findgames
 import loaders
 import saves
+import store_steam
 import stores
 import system
 
@@ -102,7 +108,10 @@ class Missing(AppCase):
                     app.read_stores()
                     app.games[IDS[store]]["minutes"] = 95
                     self.have(*(s for s in STORES if s != store), how=how)
+                    known = copy.deepcopy(app.games[IDS[store]])
                     app.read_stores()
+                    self.assertEqual((app.games[IDS[store]], app.held), (known, {store: {"why": "away", "id": "", "name": ""}}))  # until the user agrees
+                    self.agree(store)
                     self.assertEqual({i: g["gone"] for i, g in app.games.items()}, dict.fromkeys(IDS.values(), False))
                     self.assertEqual(app.games[IDS[store]]["minutes"], 95)
                     self.assertFalse(app.games[IDS[store]]["installed"])  # its folder went too
@@ -112,6 +121,14 @@ class Missing(AppCase):
                     self.have(*STORES)
                     app.read_stores()
                     self.assertEqual((set(app.games), app.snapshot()["missing"]), (set(IDS.values()), []))
+                    self.assertEqual((app.held, app.agreed), ({}, {}))  # so it's asked again the next time
+
+    def agree(self, store):
+        """Continue, in the window about this store. It isn't asked again after that."""
+        self.replace(app, "start_sizing", lambda: None)
+        app.change_store({"store": store, "action": "agree", **app.held[store]})
+        app.read_stores()
+        self.assertEqual(app.held, {})
 
     def switch(self, store):
         """Someone else signs in to this store, with one game of their own. Returns that game's id."""
@@ -137,20 +154,69 @@ class Missing(AppCase):
         self.serve()
         for store in ("steam", "epic", "gog"):
             with self.subTest(store=store):
-                for kept in (app.games, app.errors, app.accounts, app.switched):
+                for kept in (app.games, app.errors, app.accounts, app.held, app.agreed):
                     kept.clear()
                 self.have(*STORES)
                 self.write("Steam", "config", "loginusers.vdf", text=made_up.text_vdf({"users": {}}))
                 self.replace(system, "gog_account", lambda: ("77", "Me"))
-                self.assertEqual(self.ask("POST", "/api/refresh", {"all": True})[1]["switched"], [])
+                self.assertEqual(self.ask("POST", "/api/refresh", {"all": True})[1]["held"], {})
                 app.favorites.add(IDS[store])
                 new = self.switch(store)
-                status, found = self.ask("POST", "/api/refresh", {"all": True})
-                self.assertEqual((status, found["switched"], found["errors"]), (200, [store], {}))
+                known = copy.deepcopy(app.games)
+                for _ in range(2):  # it isn't taken in later either, without an answer
+                    status, found = self.ask("POST", "/api/refresh", {"all": True})
+                    self.assertEqual((status, {s: h["why"] for s, h in found["held"].items()}, found["errors"], app.games), (200, {store: "account"}, {}, known))
+                left = self.ask("POST", "/api/import", {"all": True})[1]["imported"]["notes"]
+                self.assertEqual(len([n for n in left if "was left out" in n]), 1)
+                self.assertEqual(self.ask("POST", "/api/store", {"store": store, "action": "agree", "why": "away", "name": ""})[1]["held"], found["held"])  # an answer to something else
+                status, found = self.ask("POST", "/api/store", {"store": store, "action": "agree", **found["held"][store]})
+                self.assertEqual((status, found["held"], found["errors"]), (200, {}, {}))
                 self.assertEqual({g["id"]: g["gone"] for g in found["games"]}, {**dict.fromkeys(IDS.values(), False), new: False, IDS[store]: True})
                 self.assertIn(IDS[store], found["favorites"])  # it may only be for a while
-                self.assertEqual(self.ask("POST", "/api/store", {"store": store, "action": "seen"})[1]["switched"], [])
-                self.assertEqual(self.ask("POST", "/api/refresh", {"all": True})[1]["switched"], [])
+                self.assertEqual(self.ask("POST", "/api/refresh", {"all": True})[1]["held"], {})
+
+    def test_an_account_that_changed_while_it_was_closed(self):
+        self.replace(app, "start_sizing", lambda: None)
+        self.have(*STORES)
+        self.write("Steam", "config", "loginusers.vdf", text=made_up.text_vdf({"users": {str(777 + 76561197960265728): {"PersonaName": "Other"}}}))
+        app.refresh()
+        self.assertEqual(datafiles.load(app.STORE_SETTINGS)["accounts"]["steam"], str(made_up.ME))
+        self.switch("steam")
+        for kept in (app.games, app.accounts, app.held, app.agreed):
+            kept.clear()
+        app.load_everything()
+        app.refresh()
+        self.assertEqual((app.snapshot()["held"], "steam:20" in app.games), ({"steam": {"why": "account", "name": "Other"}}, False))
+        self.agree("steam")
+        self.assertIn("steam:20", app.games)
+
+    def test_an_account_that_went_away(self):
+        """Signed out, for example. Steam still has its games then, so it's read again once the user agrees."""
+        self.replace(app, "start_sizing", lambda: None)
+        self.have(*STORES)
+        app.refresh()
+        user = os.path.join(self.folder, "Steam", "userdata")
+        os.rename(user, user + " away")
+        known = copy.deepcopy(app.games)
+        app.refresh()
+        self.assertEqual((app.held["steam"]["why"], app.games), ("unknown", known))
+        self.agree("steam")
+        self.assertEqual((app.accounts["steam"], app.games["steam:10"]["gone"]), (str(made_up.ME), False))
+        os.rename(user + " away", user)
+        app.refresh()
+        self.assertEqual((app.held, app.agreed), ({}, {}))
+        os.rename(user, user + " away")
+        app.refresh()
+        self.assertEqual(app.held["steam"]["why"], "unknown")
+
+    def test_without_games_there_is_nothing_to_ask(self):
+        self.replace(app, "start_sizing", lambda: None)
+        self.have(*STORES)
+        app.refresh()
+        app.games.clear()
+        self.switch("steam")
+        app.refresh()
+        self.assertEqual((app.held, "steam:20" in app.games, app.accounts["steam"]), ({}, True, "777"))
 
     def test_a_store_that_goes_while_it_is_read(self):
         """Before each file in turn that Game-Shelf opens, such as when its launcher is uninstalled just then."""
@@ -344,5 +410,164 @@ class Missing(AppCase):
         game = stores.make_game("steam", "7", "Moon", installed=True, path=self.folder)
         self.replace(app, "removing", {"steam:7": 100})
         self.replace(stores, "uninstalled", lambda game: False)
-        self.replace(app, "folder_size", lambda path: app.removing.clear() or 50)
+        self.replace(app, "folder_size", lambda path, **more: app.removing.clear() or 50)
         self.assertEqual(app.removal([game])["progress"], {"steam:7": .5})
+
+    # ---- what Windows doesn't let us read
+    @contextlib.contextmanager
+    def refusing(self, roots, at, times=10 ** 9):
+        """Refuse one file or folder in these: the one that's looked into after so many others. It stays refused, or for so many times."""
+        store_steam.licenses.clear()  # it's read once as long as it doesn't change
+        state = {"left": at, "what": None, "times": times}
+        roots = [os.path.normcase(r) for r in roots]
+
+        def ask(do, path=".", *more, **named):
+            here = os.path.normcase(str(path).replace("/", os.sep).partition("?mode")[0].removeprefix("file:"))
+            if any(r in here for r in roots) and "w" not in str(more[:1]):
+                if state["what"] is None:
+                    if state["left"] == 0:
+                        state["what"] = here
+                    state["left"] -= 1
+                if here == state["what"] and state["times"]:
+                    state["times"] -= 1
+                    raise PermissionError(errno.EACCES, "Access is denied", str(path))
+            return do(path, *more, **named)
+        with (mock.patch.object(builtins, "open", functools.partial(ask, open)), mock.patch.object(os, "scandir", functools.partial(ask, os.scandir)),
+              mock.patch.object(os, "listdir", functools.partial(ask, os.listdir)), mock.patch.object(sqlite3, "connect", functools.partial(ask, sqlite3.connect))):
+            yield state
+
+    def two_of_each(self):
+        """All stores, with all that's read of them: times played, an account, a second game that isn't installed."""
+        self.have(*STORES)
+        steam = made_up.steam(self, {n: {"common": {"name": name, "type": "game"}} for n, name in ((10, "Apple"), (11, "Fig"))}, {1: ([10, 11], {})},
+                              installed=[(10, {})], played={"10": {"Playtime": "60", "LastPlayed": "1700000000"}}, owners=[(1, made_up.ME, 1600000000)])
+        there = os.path.dirname(self.write("Banana", "x"))
+        made_up.epic(self, [(n, t, {"categories": [{"path": "games"}]}, {}) for n, t in (("One", "Banana"), ("Two", "Kiwi"))],
+                     [{"installationId": "i", "artifactId": "One", "complete": True, "dir": there, "writtenAt": "2024-01-01T00:00:00Z"}])
+        self.write("Epic", "last-played.json", text=json.dumps({"abc123": {"One": "2024-01-02T03:04:05Z"}}))
+        made_up.battlenet(self, {"Pear": {"title": "Pear", "license": 5}, "Plum": {"title": "Plum", "license": 6}}, licenses=[5, 6], installed={"pear": {}}, played={"pear": 1700000000})
+        return {"steam": [steam], "epic": [os.path.join(self.folder, "Epic")], "gog": [os.path.join(self.folder, "Galaxy")],
+                "battlenet": [os.path.join(self.folder, "Battle.net"), os.path.join(self.folder, "bn")]}
+
+    def listed(self):
+        return {i: {k: v for k, v in g.items() if k != "_cover"} for i, g in app.games.items()}
+
+    def test_a_store_file_that_may_not_be_read(self):
+        """Each one in turn. The list either has everything all the same, or stays as it was with the reason said."""
+        self.replace(app.logs, "problem", lambda: None)
+        self.replace(datafiles, "WAITS", ())
+        for store, roots in self.two_of_each().items():
+            app.games.clear()
+            app.errors.clear()
+            app.read_stores()
+            self.assertEqual(app.errors, {})
+            known, said = self.listed(), set()
+            self.assertEqual(sum(g["store"] == store for g in known.values()), 1 if store == "gog" else 2)
+            for at in range(60):
+                app.errors.clear()
+                with self.refusing(roots, at) as state:
+                    app.read_stores()
+                if state["what"] is None:
+                    break
+                with self.subTest(store=store, what=state["what"]):
+                    self.assertEqual(self.listed(), known)
+                    self.assertLessEqual(set(app.errors), {store})
+                    for words in ("needs an update", "Open Steam", "sign in", "Errno", "PermissionError"):
+                        self.assertNotIn(words, app.errors.get(store, ""))
+                    said.update(app.errors)
+                    app.read_stores()  # it may be read again
+                    self.assertEqual((app.errors, self.listed()), ({}, known))
+            self.assertTrue(0 < at < 59 and said, store)
+
+    def test_a_store_file_that_is_in_use_for_a_moment(self):
+        self.replace(datafiles, "WAITS", (.001,) * 3)
+        for store, roots in self.two_of_each().items():
+            app.games.clear()
+            app.read_stores()
+            known = self.listed()
+            for at in range(60):
+                with self.subTest(store=store, at=at), self.refusing(roots, at, times=2) as state:
+                    app.read_stores()
+                    self.assertEqual((app.errors, self.listed()), ({}, known))
+                if state["what"] is None:
+                    break
+
+    def test_files_that_windows_really_locks(self):
+        """The others here are made up. This has them open the way that lets no other program in."""
+        self.replace(app.logs, "problem", lambda: None)
+        self.replace(datafiles, "WAITS", (.001,))
+        self.two_of_each()
+        app.read_stores()
+        known, kernel = self.listed(), ctypes.WinDLL("kernel32")
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        for store, *path in (("steam", "Steam", "appcache", "packageinfo.vdf"), ("epic", "Epic", "installations.jsonl"), ("gog", "Galaxy", "storage", "galaxy-2.0.db"), ("battlenet", "bn", "Agent", "product.db")):
+            with self.subTest(store):
+                held = kernel.CreateFileW(os.path.join(self.folder, *path), 0x80000000, 0, None, 3, 0, None)  # to read it, sharing nothing
+                self.assertNotIn(held, (None, wintypes.HANDLE(-1).value))
+                try:
+                    app.read_stores()
+                finally:
+                    kernel.CloseHandle(held)
+                self.assertEqual((set(app.errors), self.listed()), ({store}, known))
+                self.assertIn(f"didn't let Game-Shelf read “{path[-1]}”", app.errors[store])
+                app.read_stores()
+                self.assertEqual((app.errors, self.listed()), ({}, known))
+
+    def test_our_own_files_that_may_not_be_read(self):
+        from .test_malformed import GOOD
+        self.replace(datafiles, "WAITS", (.001,) * 3)
+        paths = {name: os.path.join(app.DATA, name) for name in GOOD}
+        for name, path in paths.items():
+            datafiles.save(path, GOOD[name])
+        listing = sorted(os.listdir(app.DATA))
+
+        def all_of_it():
+            return {name: datafiles.contents(path) for name, path in paths.items()}
+        before = all_of_it()
+        for name, path in paths.items():
+            with self.subTest(name):
+                with self.refusing([path], 0), self.assertRaises(datafiles.CantStart) as found:
+                    app.load_everything()
+                self.assertIn(f"{name} couldn't be read", str(found.exception))
+                self.assertIn("Your data is unchanged", str(found.exception))
+                self.assertEqual((sorted(os.listdir(app.DATA)), all_of_it()), (listing, before))
+                with self.refusing([path], 0, times=2) as state:  # in use for a moment
+                    self.assertEqual(datafiles.load(path), GOOD[name])
+                self.assertEqual(state["times"], 0)
+
+    def test_a_size_with_a_part_that_may_not_be_read(self):
+        top = os.path.dirname(self.write("Moon", "moon.exe", text="x" * 100))
+        self.write("Moon", "data", "more.bin", text="x" * 500)
+
+        def measure(last, refused):
+            app.games["gog:1"] = stores.make_game("gog", "1", "Moon", installed=True, path=top)
+            app.sizes.clear()
+            app.measured.clear()
+            app.sizes.update({top: last} if last else {})
+            with self.refusing([refused], 0):
+                app.start_sizing()
+                app.wait_for_sizes()
+            return app.sizes.get(top)
+        inner = os.path.join(top, "data")
+        for last, refused, size in ((700, top, 700), (None, top, None), (700, inner, 700), (None, inner, 100), (50, inner, 100), (700, "nothing like this", 600)):
+            with self.subTest(last=last, refused=refused):
+                self.assertEqual(measure(last, refused), size)
+
+    def test_the_account_of_gog_when_windows_does_not_say(self):
+        os.makedirs(self.folder, exist_ok=True)
+        root = made_up.gog(self, [(1, {"title": {"title": "Mine"}}, {}), (2, {"title": {"title": "Not mine"}}, {"user": "88"})])
+        self.replace(system, "gog_folder", lambda: root)
+        for who in (("77", "Me"), ("", ""), ("77", "Me")):
+            self.replace(system, "gog_account", lambda who=who: who)
+            app.read_stores()
+            app.note_accounts()
+            self.assertEqual((set(app.games), app.accounts["gog"]), ({"gog:1"}, "77"))
+            if app.held:
+                self.agree("gog")
+                self.assertEqual(set(app.games), {"gog:1"})
+        self.replace(system, "gog_account", lambda: ("88", "Other"))
+        app.read_stores()
+        self.agree("gog")
+        self.assertEqual({i: g["gone"] for i, g in app.games.items()}, {"gog:1": True, "gog:2": False})

@@ -7,7 +7,7 @@ import urllib.parse
 
 import system
 from datafiles import parsed
-from store_common import (StoreError, StoreMissing, chosen_folders, dlc_list, folder_made, iso_to_unix, make_game, newest_in_logs, score,
+from store_common import (StoreError, StoreMissing, accounts, chosen_folders, dlc_list, folder_made, iso_to_unix, make_game, newest_in_logs, score,
                           year_of)
 
 LABEL = "GOG Galaxy"
@@ -44,6 +44,8 @@ def open_galaxy():
     path = os.path.join(home(), "storage", "galaxy-2.0.db")
     if not os.path.exists(path):
         raise StoreMissing("GOG Galaxy isn't installed on this PC.")
+    with open(path, "rb"):  # PermissionError if we may not. The database would only say that it's unable to open it
+        pass
     return sqlite3.connect("file:" + path.replace("\\", "/") + "?mode=ro", uri=True, timeout=10)
 
 
@@ -52,7 +54,7 @@ def read(known=frozenset()):
     try:
         # GOG's own releases only: Galaxy's copies of other stores are ignored on purpose.
         # Galaxy can keep the library of an account used before, so only the one signed in now counts.
-        user = system.gog_account()[0]
+        user = system.gog_account()[0] or accounts.get("gog", "")  # the one seen last, if Windows doesn't say now
         if not db.execute("SELECT 1 FROM LibraryReleases WHERE CAST(userId AS TEXT) = ? LIMIT 1", (user,)).fetchone():
             user = ""
         keys = [r[0] for r in db.execute(

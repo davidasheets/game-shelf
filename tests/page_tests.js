@@ -1645,21 +1645,64 @@ test("The list from last time is there while the stores are read, and drawn anew
     left=1;take({...JSON.parse(JSON.stringify(before)),reading:true});window.fetch=async()=>{throw Error("gone")};await free();same(box.childNodes.length,0,"The bar goes when the server doesn't answer");
   }finally{spy.disconnect();window.fetch=real}
 });
+test("A store that changed is asked about before anything is taken in",async()=>{
+  const real=window.fetch,sent=[],d=$("ask"),free=()=>patient(()=>d.open);
+  const r=await real("/api/library",{headers:{"X-Token":TOKEN}}),before=await r.json(),copy=more=>({...JSON.parse(JSON.stringify(before)),...more});
+  const held={steam:{why:"account",name:"Other <b>"},gog:{why:"away",name:""}};
+  window.fetch=async(url,o)=>{
+    if(url!=="/api/store")return real(url,o);
+    const body=JSON.parse(o.body);sent.push(body);return new Response(JSON.stringify(copy({held:body.store==="gog"?{}:{gog:held.gog}})))};
+  const press=n=>d.querySelectorAll(".acts button")[n].click();
+  try{
+    take(copy({held}));await free();
+    same([d.textContent.includes("signed in to a different account, “Other <b>”"),d.textContent.includes("Nothing new was taken in")],[true,true],"Steam's window");
+    press(1);await patient(()=>d.open&&d.textContent.includes("GOG"));same([d.textContent.includes("isn't on this PC anymore"),sent.length],[true,0],"Then GOG's, and nothing was agreed to");
+    press(1);await patient(()=>!d.open);same([$("errors").querySelectorAll("[data-held]").length,sent.length],[2,0],"The notices stay");
+    take(copy({held}));await new Promise(r=>setTimeout(r,60));same(d.open,false,"Not asked twice");
+    $("errors").querySelector("[data-held=steam]").click();await free();press(0);await patient(()=>sent.length===1&&!lib.held.steam);
+    same([sent[0],Object.keys(lib.held)],[{store:"steam",action:"agree",why:"account",name:"Other <b>"},["gog"]],"Agreed");
+    firstTrouble=true;askedStores.add(heldKey("gog"));take(copy({errors:{epic:"Made-up trouble."}}));await free();
+    same([d.textContent.includes("Epic couldn't be read"),d.textContent.includes("Made-up trouble.")],[true,true],"One that can't be read, at the start");
+    press(0);await patient(()=>!d.open);take(copy({errors:{epic:"Made-up trouble."}}));await new Promise(r=>setTimeout(r,60));same(d.open,false,"Said once");
+  }finally{window.fetch=real;if(d.open)d.close();take(copy({}))}
+});
 test("Series with only one game can be left out of the choices and the groups",async()=>{
   const give=(title,...series)=>{lib.games.find(g=>g.title===title).series=series};
   const box=()=>sideBox("series").querySelector("[data-lone]"),labels=()=>ticks("series").map(t=>t.label);
   const made=()=>{give("Full","Pair","Single");give("Bare","Pair");give("Lent","Alone");lib.favorites=[];take(lib)};
   made();
   openBox("series");pickIn($("group"),"series");
-  same([box().checked,labels(),heads()],[true,["Pair","No series","Alone","Single"],["Alone","Pair","Single","No series"]],"With them");
+  same([box().checked,labels(),heads()],[true,["No series","Pair","Alone","Single"],["Alone","Pair","Single","No series"]],"With them");
   const all=titles();box().click();
-  same([labels().filter(x=>x!=="No series"),heads().filter(x=>x!=="No series"),titles()],[["Pair"],["Pair","Series with one game"],all],"Without them, and no game is gone");
+  same([labels().filter(x=>x!=="No series"),heads().filter(x=>x!=="No series"),titles()],[["Series with one game","Pair"],["Pair","Series with one game"],all],"Without them, and no game is gone");
   pickIn($("group"),"sort");pickIn($("sort"),"series");same(heads().at(-1),"Series with one game","Same as sort");
   pickIn($("group"),"series");
   await saveView("Mine");made();same(sameView("Mine"),true,"In a view");  // the answer has the games as they were
   $("side").querySelector("[data-clear]").click();same([box().checked,sameView("Mine")],[false,true],"Clear all leaves it");
   box().click();same([labels().includes("Single"),sameView("Mine")],[true,false],"Back again");
   tick("series","Single");box().click();same([ticks("series").find(t=>t.label==="Single")?.input.checked,titles()],[true,["Full"]],"One that's ticked stays");
+  tick("series","Single");tick("series",LONE);same([titles(),ticks("series").find(t=>t.label===LONE).count],[["Lent"],"1"],"Only their games");
+  pickIn(sideBox("series").querySelector("[data-mode]"),"none");same(titles(),all.filter(t=>t!=="Lent"),"All but theirs");
+  pickIn(sideBox("series").querySelector("[data-mode]"),"any");same(clean(JSON.parse(JSON.stringify(S))).filters.find(f=>f.k==="series").on,[LONE],"Kept in a view");
+  box().click();same([labels().includes(LONE),boxOf("series").on,titles()],[false,[],all],"With the box ticked again there's no such choice");
+});
+test("No series and the one-game series stay on top of the whole list",()=>{
+  const give=(title,...series)=>{lib.games.find(g=>g.title===title).series=series};
+  give("Full",...Array.from({length:12},(_,i)=>"ABCDEFGHIJKL"[i]+" saga"));give("Bare",...Array.from({length:12},(_,i)=>"ABCDEFGHIJKL"[i]+" saga"));give("Lent","Alone");take(lib);
+  openBox("series");const labels=()=>ticks("series").map(t=>t.label);
+  sideBox("series").querySelector("[data-lone]").click();
+  const some=labels();same([some.includes(LONE),some.length],[true,8],"The short list");
+  const tops=["No series",LONE];same(some.slice(0,2),tops,"On top");
+  const order=v=>pickIn(sideBox("series").querySelector("[data-order]"),v),more=()=>sideBox("series").querySelector("[data-whole]").click(),rest=()=>labels().slice(tops.length).map(x=>x[0]).join("");
+  more();same([labels().slice(0,tops.length),rest()],[tops,"ABCDEFGHIJKL"],"The whole list");more();
+  lib.games.push({...lib.games.find(g=>g.title==="Bare"),id:"gog:99",title:"Extra",series:["L saga"]});take(lib);  // so that one has three
+  same([labels().slice(0,2),rest()[0]],[tops,"L"],"The most games first");
+  more();same([labels().slice(0,2),rest()],[tops,"LABCDEFGHIJK"],"The whole list, too");
+  order("name");same([labels().slice(0,2),rest()],[tops,"ABCDEFGHIJKL"],"By name");
+  same([JSON.parse(localStorage.shelfSorted).series,JSON.stringify(S).includes("sorted")],["name",false],"Remembered, but no part of a view");
+  more();same(rest(),"ABCDEF","The short list by name");
+  more();tick("series","L saga");more();same([labels().slice(0,2),labels()[2]],[tops,"L saga"],"A ticked one that's not in the short list comes after those on top");
+  tick("series","L saga");order("");delete localStorage.shelfSorted;
 });
 test("One game in two stores is still only one game of its series",()=>{
   lib.games.push({...lib.games.find(g=>g.title==="Full"),id:"gog:77",store:"gog",series:[]});take(lib);S.combine=false;
@@ -1861,7 +1904,7 @@ test("Nothing is asked when no look-up was cut short",()=>offered({unfinished:{}
       try{
         due=false;lookedAt=Infinity;closer=0;  // no looking for installs in the middle of a test
         lastRefresh=Infinity;  // or the page refreshes by itself on a slow PC, and the games here, which no store has, are gone
-        S=clean();query="";viewName="";picked.clear();leave();folded={};finding={};whole={};adding=false;$("q").value="";$("toast").textContent="";
+        S=clean();query="";viewName="";picked.clear();leave();folded={};sorted={};finding={};whole={};adding=false;$("q").value="";$("toast").textContent="";
         take(JSON.parse(fresh));
         await run();results[name]="";
       }catch(e){results[name]=String(e.stack||e)}

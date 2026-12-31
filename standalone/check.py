@@ -195,6 +195,8 @@ def try_update(exe, first_signature, second_signature):
 
     def replace(app, new, sign):
         server = wait(30, lambda: processes(f"$_.ParentProcessId -eq {app.pid} -and $_.Name -eq 'pythonw.exe'"))
+        if not server:
+            sys.exit(f"Its server wasn't found. Still running: {bool(processes(f'$_.ProcessId -eq {app.pid}'))}. Its windows: {list(windows(app))}")
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "Game-Shelf.exe"), "wb") as f:
             f.write(new)

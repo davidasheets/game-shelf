@@ -9,7 +9,7 @@ import time
 import steam_tags
 import system
 from datafiles import parsed
-from store_common import (StoreError, StoreMissing, chosen_folders, dlc_list, folder_made, load_json, make_game, proto_fields, score,
+from store_common import (StoreError, StoreMissing, chosen_folders, dlc_list, files_in, folder_made, load_json, make_game, proto_fields, score,
                           tidy, year_of)
 
 LABEL = "Steam"
@@ -140,7 +140,7 @@ def read_apps(root):
     """{appid: details} from appcache/appinfo/appinfo_XX.vdf."""
     header, row = 44, 80
     apps = {}
-    for path in glob.glob(os.path.join(root, "appcache", "appinfo", "appinfo_*.vdf")):
+    for path in files_in(os.path.join(root, "appcache", "appinfo"), "appinfo_*.vdf"):
         with open(path, "rb") as f:
             buf = f.read()
         if buf[:4] != b"\x2a\x44\x56\x07":
@@ -189,6 +189,8 @@ def family_members(user):
             settings = parse_text_vdf(f.read())
         members = settings.get("userlocalconfigstore", settings).get("familygroup", {}).get("members", {})
         return {int(m["accountid"]): str(m.get("name") or "") for m in members.values()}
+    except PermissionError:
+        raise
     except (OSError, ValueError, LookupError, TypeError, AttributeError):
         return {}
 
@@ -248,6 +250,8 @@ def bought_dates(root, packages):
     user, dates = user_folder(root), {}
     try:
         owners = read_licenses(user) if user else {}
+    except PermissionError:
+        raise
     except (OSError, ValueError, LookupError, TypeError):
         return {}
     me = int(os.path.basename(os.path.dirname(user))) if user else 0
@@ -271,6 +275,8 @@ def find_shared(root, packages):
     except FileNotFoundError:
         sharing["problem"] = "missing" if len(family) > 1 else ""  # nothing is shared without a family
         return {}
+    except PermissionError:
+        raise
     except (OSError, ValueError, LookupError, TypeError):
         sharing["problem"] = "changed" if len(family) > 1 else ""
         return {}
@@ -286,7 +292,8 @@ def find_shared(root, packages):
 
 
 def user_folder(root):
-    found = glob.glob(os.path.join(root, "userdata", "*", "config", "localconfig.vdf"))
+    found = [os.path.join(folder, "config", "localconfig.vdf") for folder in files_in(os.path.join(root, "userdata"))]
+    found = [path for path in found if os.path.exists(path)]
     return os.path.dirname(max(found, key=os.path.getmtime)) if found else None
 
 
@@ -316,7 +323,7 @@ def installing():
 def read_installed(root):
     out = {}
     for folder in library_folders(root):
-        for path in glob.glob(os.path.join(folder, "steamapps", "appmanifest_*.acf")):
+        for path in files_in(os.path.join(folder, "steamapps"), "appmanifest_*.acf"):
             with open(path, encoding="utf-8", errors="replace") as f:
                 state = parse_text_vdf(f.read()).get("appstate", {})
             if state.get("appid") and int(state.get("stateflags", 0)) & 4:  # 4 = fully installed
@@ -496,9 +503,12 @@ def account():
     if not user:
         return "", ""
     number = os.path.basename(os.path.dirname(user))
-    with open(os.path.join(home(), "config", "loginusers.vdf"), encoding="utf-8", errors="replace") as f:
-        users = parse_text_vdf(f.read()).get("users", {})
-    return number, users.get(str(int(number) + 76561197960265728), {}).get("personaname", "")
+    try:
+        with open(os.path.join(home(), "config", "loginusers.vdf"), encoding="utf-8", errors="replace") as f:
+            users = parse_text_vdf(f.read()).get("users", {})
+        return number, users.get(str(int(number) + 76561197960265728), {}).get("personaname", "")
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return number, ""  # only the name is in there
 
 
 def saved_collections():

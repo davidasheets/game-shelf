@@ -46,7 +46,7 @@ GOOD = {
     "save-locations.json": {"checked": 1.5, "etag": "x", "games": {"Moon": {"ids": ["gog:1"], "also": [], "files": {}}}},
     "settings.json": {"messages": "10", "skippedVersion": "1.3.0", "preferredStore": "gog", "saveList": "asked"},
     "steam-reviews.json": {"checked": 1, "games": {"gog:1": {"app": 4, "name": "Moon", "percent": 80, "level": 8, "count": 9}}, "none": ["steam:2"], "part": {"since": 1700000000, "ids": ["gog:1"]}},
-    "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True, "quickStart": True, "lookups": {"version": app.VERSION, "since": 5, "left": {"saves": 0, "reviews": 9, "sizes": 5, "details": 0, "dlc": 7}}, "pace": {"files": {"seconds": .2, "count": 9}}},
+    "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "agreed": {"gog": "away"}, "sharingChecked": True, "quickStart": True, "lookups": {"version": app.VERSION, "since": 5, "left": {"saves": 0, "reviews": 9, "sizes": 5, "details": 0, "dlc": 7}}, "pace": {"files": {"seconds": .2, "count": 9}}},
     "turned-off.json": {"options": ["store"]},
     "views.json": {"All": {"q": ""}},
     "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "from": ["steam"], "gog": "3", "gogAt": 7, "low": [1.5, 1700000000], "ownSeen": True, "usual": 9, "page": "https://www.gog.com/game/star", "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}]}],
@@ -101,7 +101,7 @@ class Files(AppCase):
     def start(self):
         """What the page gets from a new start with these files."""
         for kept in (app.games, app.categories, app.hidden, app.imported, app.imported_notes, app.epic_names, app.views, app.last_view, app.turned_off,
-                     app.chosen, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.switched, custom.mine, giveaways.found, stores.chosen_folders):
+                     app.chosen, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.held, app.agreed, custom.mine, giveaways.found, stores.chosen_folders):
             kept.clear()
         deals.wishes.clear()
         reviews.table = {"checked": 0, "games": {}, "none": []}
