@@ -113,7 +113,7 @@ class Page(Files):
             ("custom", new), ("custom", {**new, "id": "custom:c1", "cover": None}), ("custom", {"action": "remove", "id": "custom:c2"}), ("custom", {"action": "inspect", "path": self.game}), ("custom", {"action": "covers", "title": "Moon"}),
             ("custom", {"action": "browse", "what": "folder", "start": self.game}), ("custom", {"action": "scan", "folder": self.folder}), ("wishlist", {"action": "stores"}), ("wishlist", {"action": "bring", "store": "steam"}), ("wishlist", {"action": "bringing"}), ("wishlist", {"action": "list"}),
             ("wishlist", {"action": "search", "text": "Fig"}), ("wishlist", {"action": "checking"}), ("wishlist", {"action": "check", "all": True, "id": "9"}), ("wishlist", {"action": "add", "id": "900"}), ("wishlist", {"action": "remove", "id": "9"}),
-            ("wishlist", {"action": "want", "id": "9", "want": "3.5"}), ("wishlist", {"action": "told", "ids": ["9"]}), ("wishlist", {"action": "own-seen", "ids": ["9"]}), ("wishlist", {"action": "daily", "on": True}),
+            ("wishlist", {"action": "want", "id": "9", "want": "3.5"}), ("wishlist", {"action": "told", "ids": ["9"]}), ("wishlist", {"action": "own-seen", "ids": ["9"]}), ("wishlist", {"action": "daily", "on": True}), ("wishlist", {"action": "off", "percent": 40}),
             ("giveaways", {"action": "check"}), ("giveaways", {"action": "seen"}), ("giveaways", {"action": "daily", "on": False}), ("giveaways", {"action": "luna"}), ("giveaways", {"action": "list"}),
             ("saves", one), ("launch", {**one, "action": "folder"}), ("launch", {**one, "action": "play"}), ("launch", {"id": "custom:c1", "action": "play"}), ("launch", {"id": "steam:2", "action": "install"})]
 

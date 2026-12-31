@@ -1,5 +1,6 @@
 """Steam: its library, installs and links. See stores.py for what each store's file offers."""
 import glob
+import html
 import os
 import re
 import struct
@@ -9,7 +10,7 @@ import steam_tags
 import system
 from datafiles import parsed
 from store_common import (StoreError, StoreMissing, chosen_folders, dlc_list, folder_made, load_json, make_game, proto_fields, score,
-                          year_of)
+                          tidy, year_of)
 
 LABEL = "Steam"
 LAUNCHER = "Steam"
@@ -18,7 +19,7 @@ CATEGORIES = "Steam"
 HIDDEN = "hidden"  # the id of the collection Steam keeps hidden games in
 OPEN = "steam://open/main"
 PAGE = {"name": "Steam", "time": True, "sells": True,
-        "gives": ["cats", "own", "added", "installedAt", "updatedAt", "lastPlayed", "year", "genres", "features", "tags", "rating", "reviews", "critics", "developer", "publisher", "installSize", "dlc", "dlcOwned", "dlcUnowned"],
+        "gives": ["cats", "own", "added", "installedAt", "updatedAt", "lastPlayed", "year", "genres", "series", "features", "tags", "rating", "reviews", "critics", "developer", "publisher", "installSize", "dlc", "dlcOwned", "dlcUnowned"],
         "folderHelp": "Paste the path of the folder Steam is in, such as D:\\Steam."}
 
 
@@ -90,6 +91,49 @@ def parse_binary_vdf(buf, pos, keys=None):
         else:
             raise ValueError(f"unknown field type {kind}")
         out[key.lower()] = value
+
+
+# Steam calls it a franchise, and publishers also use it for their own name or a label, such as "tinyBuild" or "EA Play".
+LABELS = {"eaplay", "frontierdev", "mastermindstrategies", "playstationstudios"}
+LIKE_A_LABEL = re.compile(r"^more from\b|\b(games|publishing|publisher|official|studios?|media|entertainment|interactive|digital|indies?)$", re.I)
+COMPANY = re.compile(r"(inc|ltd|llc|gmbh|games?|studios?|entertainment|interactive|software|publishing|digital)+$")
+
+
+def letters(text):
+    return re.sub(r"[\W_]+", "", str(text).casefold())
+
+
+def associated(details, kind):
+    """The names Steam has under "associations" for a developer, publisher or franchise."""
+    common = details.get("common") if isinstance(details, dict) else None
+    found = common.get("associations") if isinstance(common, dict) else None
+    return [str(a.get("name", "")) for a in found.values() if isinstance(a, dict) and a.get("type") == kind] if isinstance(found, dict) else []
+
+
+def series_of(apps, titles):
+    """{app id: [series]} for the games in titles, {app id: title}, without what is really a maker or a label."""
+    makers = {letters(name) for details in apps.values() for kind in ("developer", "publisher") for name in associated(details, kind)}
+    companies = makers | {COMPANY.sub("", m) for m in makers} - {""}
+    found = {}  # {its letters: [(app id, how it's written there)]}
+    for app_id, title in titles.items():
+        for name in associated(apps.get(app_id), "franchise"):
+            name = re.sub(r"\s+(game )?(series|franchise)$", "", tidy(re.sub("[\u2060\xad]", "", html.unescape(name))), flags=re.I)
+            short = re.sub(r"\s+games$", "", name, flags=re.I)
+            if letters(short) and letters(short) in letters(title):
+                name = short  # "The Crew Games"
+            if letters(name):
+                found.setdefault(letters(name), []).append((app_id, name))
+    out = {}
+    for key, where in found.items():
+        in_title = sum(key in letters(titles[app_id]) for app_id, _ in where) * 2 >= len(where)
+        spellings = [name for _, name in where]
+        name = max(sorted(set(spellings)), key=spellings.count)  # XCOM and X-COM are one
+        if key in LABELS or not in_title and (key in companies or COMPANY.sub("", key) in companies or LIKE_A_LABEL.search(name)):
+            continue
+        for app_id, _ in where:
+            if name not in out.setdefault(app_id, []):
+                out[app_id].append(name)
+    return {app_id: sorted(names, key=str.casefold) for app_id, names in out.items()}
 
 
 def read_apps(root):
@@ -393,6 +437,9 @@ def read(known=frozenset()):
             dlc=dlc_list(add_ons.get(app_id, {}), [int(i) for i in re.findall(
                 r"\d+", str(apps.get(app_id, {}).get("extended", {}).get("listofdlc") or ""))]),
             _cover=cover, _coverUrl=cover_url))
+    series = series_of(apps, {int(g["id"][6:]): g["title"] for g in games})
+    for g in games:
+        g["series"] = series.get(int(g["id"][6:]), [])
     return games
 
 

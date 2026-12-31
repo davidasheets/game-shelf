@@ -41,6 +41,25 @@ class Steam(Case):
                   "critics": 77, "minutes": 95, "lastPlayed": 1700000000, "installed": False, "gone": False, "sharedBy": None, "path": None}
         self.assertEqual({k: game[k] for k in wanted}, wanted)
 
+    def series(self, *games):
+        """games: (title, franchise names, publisher). Returns the series of each."""
+        apps = {n: game_info(title, common={"associations": {str(i): {"type": kind, "name": name} for i, (kind, name) in enumerate(
+            [("publisher", publisher), *(("franchise", f) for f in franchises)])}}) for n, (title, franchises, publisher) in enumerate(games, 10)}
+        found = self.read(apps, {1: (list(apps), {})})
+        return [found[str(n)]["series"] for n in apps]
+
+    def test_series(self):
+        self.assertEqual(self.series(("Moon 2", ["Moon"], "A"), ("Moon Tactics", ["Moon", "Space &amp; Time Series"], "B"), ("Alone", [], "C")), [["Moon"], ["Moon", "Space & Time"], []])
+
+    def test_makers_and_labels_are_no_series(self):
+        self.assertEqual(self.series(("Moon", ["Tiny Maker", " EA Play ", "Moon"], "Tiny Maker"), ("Star", ["Tiny Maker Digital", "Nice Indies", "More from Someone"], "B"), ("Sun", ["\u2060", ""], "C")), [["Moon"], [], []])
+
+    def test_a_series_named_like_its_maker_stays_when_the_games_are_too(self):
+        self.assertEqual(self.series(("Moon", ["Moon"], "Moon"), ("The Crew 2", ["The Crew Games"], "B")), [["Moon"], ["The Crew"]])
+
+    def test_one_series_written_two_ways(self):
+        self.assertEqual(self.series(("XCOM 1", ["XCOM"], "A"), ("X-COM 2", ["X-COM"], "A"), ("XCOM 3", ["XCOM"], "A")), [["XCOM"]] * 3)
+
     def test_only_games_are_listed(self):
         apps = {10: game_info("Game"), 11: game_info("Film", "video"), 12: game_info("Demo", "demo"), 13: game_info("Extra", "dlc", common={"parent": "10"})}
         self.assertEqual(set(self.read(apps, {1: ([10, 11, 12, 13], {})})), {"10"})

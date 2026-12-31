@@ -18,7 +18,7 @@ const pickIn=(select,value)=>{select.value=value;if(select.value!==value)throw E
 const ALL=["Bare","Full","Lent","Tucked"],without=(...some)=>ALL.filter(t=>!some.includes(t));
 
 // ---- the "none" choice of every filter with a list
-const NONE={dlc:["No DLC",without("Full")],cats:["No category",["Bare","Lent","Tucked"]],genres:["No genre",without("Full")],features:["Not known",without("Full")],tags:["No tags",without("Full")],developer:["Unknown",without("Full")],
+const NONE={dlc:["No DLC",without("Full")],cats:["No category",["Bare","Lent","Tucked"]],genres:["No genre",without("Full")],series:["No series",without("Full")],features:["Not known",without("Full")],tags:["No tags",without("Full")],developer:["Unknown",without("Full")],
   publisher:["Unknown",without("Full")],fav:["Not favorites",without("Full")],own:["Your own",without("Lent")],progress:["No status",without("Full")],drive:["No known drive",without("Full")],status:["Not installed",["Bare","Lent"]]};
 for(const [k,[label,want]] of Object.entries(NONE)){
   test(`${KINDS[k].name}: "${label}" shows exactly the games without one`,()=>{
@@ -113,7 +113,7 @@ test("Every filter is covered by one of these tests",()=>
   same(Object.keys(KINDS).filter(k=>!KINDS[k].num&&!KINDS[k].date&&!(k in NONE)),["store"],"Filters without a test"));
 
 // ---- grouping
-for(const [by,name] of Object.entries({category:"No category",genre:"No genre",feature:"Features not known",rating:"No age rating",developer:"Unknown developer",publisher:"Unknown publisher",year:"Unknown year",
+for(const [by,name] of Object.entries({category:"No category",genre:"No genre",series:"No series",added:"No date",feature:"Features not known",rating:"No age rating",developer:"Unknown developer",publisher:"Unknown publisher",year:"Unknown year",
   reviews:"No reviews",critics:"No critic score",installedAt:"Not installed",installSize:"Size not known",played:"Not played",progress:"No status",score:"No score",drive:"No known drive"}))
   test(`Group by ${by}: "${name}" holds the games without one, and comes last`,()=>{
     lib.favorites=[];take(lib);pickIn($("group"),by);
@@ -340,6 +340,21 @@ test("Only the games being checked say so",async()=>{
       const all=$("wall").onclick();same($("toast").textContent,wanted,n+" new games");await patient(()=>wbusy==="all");await wsaves;await Promise.resolve();finish();await all;
     }
   }finally{finish?.();askWish=real;wish=before;wsort=sort;showPage("games")}
+});
+
+test("A wished-for discount marks the games without a price of their own",async()=>{
+  const real=askWish,before=wish,sent=[];
+  const w=(id,want,price)=>({id,ids:[id],title:id,steam:"",thumb:"",want,told:true,added:1,checked:1,usual:20,low:null,deals:[{store:"Steam",price,usual:20,link:"x"}],from:[]});
+  const games=[w("Half",null,10),w("Little",null,15),w("Mine",4,5)],says=()=>games.map(g=>$("wlist").querySelector(`[data-wstatus="${g.id}"]`).textContent);
+  askWish=async body=>{if(body.action!=="off")return wish;sent.push(body.percent);if(body.percent>100)throw Error("Type a number from 1 to 100, or leave it empty.");return {...wish,off:body.percent||0}};
+  const type=async v=>{$("wpercent").value=v;$("wpercent").dispatchEvent(new Event("change",{bubbles:true}));await new Promise(r=>setTimeout(r,20))};
+  try{
+    wish={games,daily:false,due:false,off:0};showPage("wish");drawWish();
+    same([says(),$("wpercent").value],[["No price set","No price set","$1.00 above"],""],"None");
+    await type("50");same([says(),$("wnote").textContent.includes("Half is at least 50% off.")],[["50% off","Waiting for 50% off","$1.00 above"],true],"Half off");
+    await type("500");same([$("wpercent").value,$("toast").firstChild.textContent],["50","Type a number from 1 to 100, or leave it empty."],"Too much");
+    await type("");same([says()[0],sent],["No price set",[50,500,null]],"Off again");
+  }finally{askWish=real;wish=before;showPage("games")}
 });
 
 test("The wishlist's columns sort both ways, with games without a price last",()=>{
@@ -1157,7 +1172,7 @@ test("Every filter is in exactly one group of Add filter",()=>{
   $("side").querySelector("[data-add]").click();
   const seen=[...$("side").querySelectorAll(".kinds>div")].map(d=>[d.querySelector("h3").textContent,[...d.querySelectorAll("button")].map(b=>b.textContent)]);
   same(seen,[["Location",["Store","On this PC","Install drive","Family share"]],["Date",["Bought date","Install date","Last updated","Last played","Released"]],["Time",["Time played","Steam time","GOG time","Epic time"]],
-    ["Categories",["My categories","Favorites","My status","Genre","Features","Tags","Age rating","My score","Steam reviews","Critic score"]],["Creators",["Developer","Publisher"]],["Size",["Size"]],["DLC",["DLC","Owned DLC","Unowned DLC"]]],"Groups");
+    ["Categories",["My categories","Favorites","My status","Genre","Series","Features","Tags","Age rating","My score","Steam reviews","Critic score"]],["Creators",["Developer","Publisher"]],["Size",["Size"]],["DLC",["DLC","Owned DLC","Unowned DLC"]]],"Groups");
 });
 test("A group without filters left isn't shown, and boxes keep the order of the groups",()=>{
   for(const k of ["installSize","developer","publisher"]){$("side").querySelector("[data-add]").click();$("side").querySelector(`[data-new="${k}"]`).click()}
@@ -1170,7 +1185,7 @@ test("View options has every choice once, in the same groups as the filters",()=
   const seen=[...document.querySelectorAll("#fields>div")].map(d=>[d.querySelector("h3").textContent,[...d.querySelectorAll("input")].map(b=>b.value)]);
   same(seen.flatMap(x=>x[1]).sort(),[...PICKABLE].sort(),"Choices");
   same(seen,[["Location",["store","installed","drive"]],["Date",["added","installedAt","updatedAt","lastPlayed","year"]],["Time",["minutes"]],
-    ["Categories",["cats","progress","genres","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]],["DLC",["dlc","dlcOwned","dlcUnowned"]]],"Groups");
+    ["Categories",["cats","progress","genres","series","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]],["DLC",["dlc","dlcOwned","dlcUnowned"]]],"Groups");
 });
 test("Every choice in View options can be ticked and unticked, for covers and for the list",()=>{
   for(const [view,key] of [["covers","overlay"],["rows","columns"]]){
@@ -1185,7 +1200,7 @@ test("Every choice in View options can be ticked and unticked, for covers and fo
 test("The sort menus have every choice once, in the same groups",()=>{
   const seen=id=>[...$(id).children].map(x=>x.tagName==="OPTGROUP"?[x.label,[...x.children].map(o=>o.value)]:x.value);
   const groups=[["Location",["store","installed","drive"]],["Date",["added","installedAt","updatedAt","lastPlayed","year"]],["Time",["minutes"]],
-    ["Categories",["cats","progress","genres","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]],["DLC",["dlc","dlcOwned","dlcUnowned"]]];
+    ["Categories",["cats","progress","genres","series","features","tags","rating","score","reviews","critics"]],["Creators",["developer","publisher"]],["Size",["installSize"]],["DLC",["dlc","dlcOwned","dlcUnowned"]]];
   same(seen("sort"),["title",...groups],"Sort");same(seen("sort2"),["",...groups],"Then");
   pickIn($("sort"),"minutes");
   same(seen("sort2"),["","title",...groups.filter(g=>g[0]!=="Time")],"Then, without the only choice of a group");
@@ -1534,7 +1549,7 @@ test("Size is what's on disk once a game is installed, and marked as an estimate
 test("Manage filters says which stores have the information, and what is borrowed",()=>{
   for(const [s,{gives,fromSteam=[]}] of Object.entries(ABOUT))same([...gives,...fromSteam].filter(k=>!ORDER.includes(k)||gives.includes(k)&&fromSteam.includes(k)),[],s);
   const said=Object.fromEntries(ORDER.map(k=>[k,sourcesOf(k)]).filter(([,from])=>from));
-  same(said,{own:"Steam",added:"Steam, GOG, Epic",year:"Steam, GOG; Epic [from Steam]",minutes:"Steam, GOG, Epic",features:"Steam, GOG, Epic",tags:"Steam, GOG; Epic [from Steam]",
+  same(said,{own:"Steam",added:"Steam, GOG, Epic",year:"Steam, GOG; Epic [from Steam]",minutes:"Steam, GOG, Epic",series:"Steam",features:"Steam, GOG, Epic",tags:"Steam, GOG; Epic [from Steam]",
     rating:"Steam, GOG; Epic and Battle.net [from Steam]",reviews:"Steam; GOG, Epic and Battle.net [from Steam]",critics:"Steam, GOG",
     publisher:"Steam, GOG, Battle.net; Epic [from Steam]",installSize:"Steam, GOG, Epic; Battle.net [only when installed]",dlc:"Steam, GOG, Epic",dlcOwned:"Steam, GOG, Epic",dlcUnowned:"Steam, GOG, Epic"},"Sources");
   drawOffers();
@@ -1601,7 +1616,21 @@ test("A heart that can't be saved goes back and says why",()=>answering("favorit
 }));
 test("Games are grouped by when they were played",()=>{
   same([0,Date.now()/1000,Date.now()/1000-3*86400,new Date(2019,5,1)/1000].map(dateGroup),["No date","Today","Last 7 days","2019"],"Groups");
-  lib.favorites=[];take(lib);pickIn($("sort"),"lastPlayed");pickIn($("group"),"sort");same(heads(),["Last 30 days","No date"],"In the list");
+  lib.favorites=[];take(lib);pickIn($("sort"),"lastPlayed");pickIn($("group"),"sort");same(heads(),["Last 30 days","Never played","No date"],"In the list");
+});
+test("Group by last played or bought date has the newest first, then the years",()=>{
+  const now=Date.now()/1000,year=y=>new Date(y,5,1)/1000;
+  lib.favorites=[];S.combine=false;
+  const [a,b,c,d,...rest]=lib.games;
+  for(const [g,t] of [[a,year(2015)],[b,now],[c,year(2018)],[d,null]]){g.lastPlayed=g.added=t;g.minutes=5}
+  for(const g of rest){g.lastPlayed=g.added=null;g.minutes=0}
+  take(lib);pickIn($("group"),"added");same(heads(),["Today","2018","2015","No date"],"Bought");
+  pickIn($("group"),"lastPlayed");same(heads(),["Today","2018","2015",...(rest.length?["Never played"]:[]),"No date"],"Played");
+});
+test("A game's copies in other stores show the series Steam gives",()=>{
+  const full=lib.games.find(g=>g.title==="Full");
+  lib.games.push({...full,id:"gog:77",store:"gog",series:[]});take(lib);S.combine=false;render();
+  same(entries.filter(g=>g.title==="Full").map(g=>g.series),entries.filter(g=>g.title==="Full").map(()=>["Saga"]),"Each copy");
 });
 test("A game that's gone is removed only after asking",()=>answering("forget",body=>({...lib,games:lib.games.filter(g=>!body.ids.includes(g.id))}),async sent=>{
   const button=()=>$("detail").querySelector('[data-act="forget"]');

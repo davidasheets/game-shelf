@@ -44,7 +44,7 @@ def fill():
     now = int(time.time())
     full = stores.make_game("steam", "1", "Full", genres=["RPG"], developer="Able", publisher="Public", year=2001, minutes=600, lastPlayed=now - 864000,
                             added=now - 10**8, installed=True, installedAt=now - 10**7, updatedAt=now - 10**6, path=r"D:\Invented\Full", size=5 * 10**9, installSize=5 * 10**9,
-                            reviews=90, reviewLevel=8, critics=88, features=["Single-player", "Achievements"], tags=["Turn-Based", "Dark"],
+                            reviews=90, reviewLevel=8, critics=88, features=["Single-player", "Achievements"], tags=["Turn-Based", "Dark"], series=["Saga"],
                             dlc={"owned": [{"name": "Extra", "id": "11"}], "total": 3, "missing": ["12", "13"]})
     gameinfo.table["steam"]["1"] = {"checked": now, "rating": gameinfo.american("t")}
     app.games.clear()

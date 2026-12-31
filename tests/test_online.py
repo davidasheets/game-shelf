@@ -27,7 +27,7 @@ class Wishlist(Case):
         super().setUp()
         self.replace(deals, "wishes", [])
         self.replace(deals, "offered", {})
-        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": []})
+        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": [], "off": 0})
         self.replace(deals, "last_request", 0.0)
         self.answers, self.asked = {"7": {"deals": [offer("1", "5.00"), offer("2", "4.00")], "cheapestPriceEver": {"price": "2.50", "date": 100}}}, []
         self.replace(deals, "fetch", self.fetch)
@@ -77,6 +77,31 @@ class Wishlist(Case):
         deals.handle({"action": "check", "id": "7"})
         self.assertFalse(deals.wishes[0]["told"])
 
+    def test_a_discount_counts_for_games_without_a_price_of_their_own(self):
+        def wish(number, price, want=None, usual=20):
+            return {**deals.blank(), "id": number, "title": number, "want": want, "deals": [{"store": "Steam", "price": price, "usual": usual, "link": "x"}]}
+        deals.wishes += [wish("half", 10), wish("nearly", 10.2), wish("own price", 5, want=4), wish("no usual", 1, usual=None), {**deals.blank(), "id": "unchecked"}]
+        self.assertEqual([w["id"] for w in deals.wishes if deals.reached(w)], [])
+        self.assertEqual(deals.handle({"action": "off", "percent": 50})["off"], 50)
+        self.assertEqual([w["id"] for w in deals.wishes if deals.reached(w)], ["half"])
+        self.assertEqual([w["id"] for w in deals.wishes if w["told"]], ["half"])  # it's in view, so not news
+        for wrong in (0, 101, 5.5, "50", True):
+            with self.assertRaises(deals.DealsError):
+                deals.handle({"action": "off", "percent": wrong})
+        deals.load()
+        self.assertEqual(deals.settings["off"], 50)
+        self.assertEqual(deals.handle({"action": "off", "percent": None})["off"], 0)
+        self.assertEqual([w["id"] for w in deals.wishes if w["told"]], [])
+
+    def test_a_reached_discount_is_news(self):
+        self.add()
+        deals.handle({"action": "off", "percent": 50})
+        self.answers["7"]["deals"] = [offer("1", "12")]
+        self.assertFalse(deals.reached(deals.handle({"action": "check", "id": "7"})["games"][0]))
+        self.answers["7"]["deals"] = [offer("1", "4")]
+        game = deals.handle({"action": "check", "id": "7"})["games"][0]
+        self.assertEqual((deals.reached(game), game["told"]), (True, False))
+
     def test_never_more_than_25_games_in_a_request(self):
         deals.wishes += [{**deals.blank(), "id": str(i), "ids": [str(i)], "title": str(i)} for i in range(100, 160)]
         deals.check()
@@ -98,7 +123,7 @@ class CheapShark(Case):
 
     def setUp(self):
         super().setUp()
-        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": []})
+        self.replace(deals, "settings", {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": [], "off": 0})
         self.replace(deals, "last_request", -100.0)
 
     def test_it_waits_when_told_to(self):

@@ -295,9 +295,9 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
     <label>Group <select id="group">
    <option value="">Nothing</option><option value="sort">Same as sort</option>
    <optgroup label="Location"><option value="store">Store</option><option value="installed">Installed</option><option value="drive">Install drive</option></optgroup>
-   <optgroup label="Date"><option value="installedAt">Install date</option><option value="updatedAt">Last updated</option><option value="year">Release year</option></optgroup>
+   <optgroup label="Date"><option value="added">Bought date</option><option value="installedAt">Install date</option><option value="updatedAt">Last updated</option><option value="lastPlayed">Last played</option><option value="year">Release year</option></optgroup>
    <optgroup label="Time"><option value="played">Time played</option></optgroup>
-   <optgroup label="Categories"><option value="category">My categories</option><option value="progress">My status</option><option value="genre">Genre</option><option value="feature">Features</option><option value="rating">Age rating</option><option value="score">My score</option><option value="reviews">Steam reviews</option><option value="critics">Critic score</option></optgroup>
+   <optgroup label="Categories"><option value="category">My categories</option><option value="progress">My status</option><option value="genre">Genre</option><option value="series">Series</option><option value="feature">Features</option><option value="rating">Age rating</option><option value="score">My score</option><option value="reviews">Steam reviews</option><option value="critics">Critic score</option></optgroup>
    <optgroup label="Creators"><option value="developer">Developer</option><option value="publisher">Publisher</option></optgroup>
    <optgroup label="Size"><option value="installSize">Size</option></optgroup></select></label>
    </div>
@@ -320,6 +320,7 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
   <form id="wfind"><input type="search" id="wtext" maxlength="80" placeholder="Add a game: type its title and press Enter" aria-label="Title of a game to add"><button class="btn">Search</button></form>
   <div id="wfound" role="status"></div><div id="wnote" role="status"></div><div id="wlist"></div>
   <p class="wline" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label><input type="checkbox" id="wdaily"> Check prices once a day while Game-Shelf is open</label></p>
+  <p class="wline"><label class="wwant" style="flex:none" title="For every game without a price of its own under Tell me at. Leave it empty to hear only about prices you set.">Tell me about games with no price set when they're at least <input type="number" id="wpercent" min="1" max="100" step="1" placeholder="None" aria-label="Percent off"> % off</label></p>
   <p class="meta" style="margin:0">Prices come from <a href="https://www.cheapshark.com/" target="_blank" rel="noopener">CheapShark</a>, in US dollars. It sees the titles you search for and the games you check, never your library. Games from your GOG wishlist show GOG's own price until CheapShark has been asked about them. The daily check is off unless you turn it on, because it sends the games on your wishlist each day.</p>
  </div></section>
  <section id="give" aria-label="Giveaways" hidden>
@@ -383,6 +384,7 @@ const FIELDS={__proto__:null,
   store:{name:"Store",width:"minmax(70px,.8fr)",min:70,first:1,sort:g=>storeNames(g),show:g=>storeNames(g)},
   installed:{name:"Installed",width:"90px",min:90,first:-1,sort:g=>+g.installed,show:g=>g.installed?"Installed":""},
   genres:{name:"Genre",width:"minmax(110px,2fr)",min:110,first:1,sort:g=>g.genres.join(", ")||null,show:g=>g.genres.join(", ")},
+  series:{name:"Series",hint:"From Steam. A copy of the game in another store shows it too.",width:"minmax(110px,1.4fr)",min:110,first:1,sort:g=>g.series.join(", ")||null,show:g=>g.series.join(", ")},
   features:{name:"Features",width:"minmax(120px,2fr)",min:120,first:1,sort:g=>g.features.join(", ")||null,show:g=>g.features.join(", ")},
   tags:{name:"Tags",width:"minmax(120px,2fr)",min:120,first:1,sort:g=>g.tags.join(", ")||null,show:g=>g.tags.join(", ")},
   rating:{name:"Age rating",width:"minmax(130px,.9fr)",min:130,first:1,sort:g=>g.rating?g.rating.age:null,show:g=>ratingText(g.rating),over:v=>"Rated "+v},
@@ -429,6 +431,7 @@ const KINDS={__proto__:null,
   status:{name:"On this PC",many:1,of:g=>[g.installed?"in":g.gone?"":"out",g.several?"dup":"",g.gone?"gone":"",g.hid?"hid":""].filter(Boolean),label:v=>HERE[v],all:()=>["in","out","dup",...["gone","hid"].filter(v=>entries.some(g=>v==="hid"?g.hid:g.gone&&(!g.hid||hiddenShown())))]},
   cats:{name:"My categories",many:1,of:g=>g.cats.length?g.allCats:[...g.allCats,UNFILED],label:v=>v===UNFILED?"No category":v+cameFrom(v),all:()=>[...shownCats(),UNFILED]},
   genres:{name:"Genre",many:1,of:g=>g.genres.length?g.genres:[""],label:v=>v||"No genre"},
+  series:{name:"Series",many:1,of:g=>g.series.length?g.series:[""],label:v=>v||"No series"},
   features:{name:"Features",many:1,of:g=>g.features.length?g.features:[""],label:v=>v||"Not known"},
   tags:{name:"Tags",many:1,of:g=>g.tags.length?g.tags:[""],label:v=>v||"No tags"},
   rating:{name:"Age rating",unit:"years",num:g=>g.rating?g.rating.age:null},
@@ -456,7 +459,7 @@ const KINDS={__proto__:null,
 };
 // The groups in "Add filter", the sort menus and View options; the Group menu has the same ones. The boxes on the left follow the same order.
 const SECTIONS={Location:["store","status","drive","own"],Date:["added","installedAt","updatedAt","lastPlayed","year"],Time:["minutes",...TIMES],
-  Categories:["cats","fav","progress","genres","features","tags","rating","score","reviews","critics"],Creators:["developer","publisher"],Size:["installSize"],DLC:["dlc","dlcOwned","dlcUnowned"]};
+  Categories:["cats","fav","progress","genres","series","features","tags","rating","score","reviews","critics"],Creators:["developer","publisher"],Size:["installSize"],DLC:["dlc","dlcOwned","dlcUnowned"]};
 const ORDER=Object.values(SECTIONS).flat();
 const fieldGroups=Object.entries(SECTIONS).map(([name,all])=>[name,all.map(k=>k==="status"?"installed":k).filter(k=>k in FIELDS)]);
 const WHEN={__proto__:null,any:"Any time",d30:"In the last 30 days",y1:"In the last year",o1:"Over 1 year ago",o5:"Over 5 years ago",none:""};
@@ -683,7 +686,7 @@ function wishPage(w){
   return {url:dlcPage(wstore,{id:w.steam,name:w.title}),how:wstore==="steam"?"The game's page":"Searches for the title"};
 }
 const usd=n=>n===0?"Free":"$"+n.toFixed(2);
-const wbest=w=>w.deals[0],wreached=w=>w.want!=null&&!!w.deals.length&&wbest(w).price<=w.want;
+const wbest=w=>w.deals[0],wreached=w=>!!w.deals.length&&(w.want!=null?wbest(w).price<=w.want:wish.off>0&&woff(w)>=wish.off);
 // Who gave the price shown, or said there is none, and when.
 const gogsPrice=w=>!!w.gogAt&&(w.deals.length?!wbest(w).link.startsWith("https://www.cheapshark.com/"):!w.ids.length);
 const sourceOf=w=>gogsPrice(w)?"GOG":"CheapShark";
@@ -709,7 +712,7 @@ function showPage(to){
   else if(to==="give"){seenDlc(true);drawGive();seenGive()}
   else $("scroll").scrollTop=gamesTop;
 }
-const wstatus=w=>wreached(w)?'<small class="hit">At your price</small>':w.want==null?"<small>No price set</small>":w.deals.length?`<small>${usd(wbest(w).price-w.want)} above</small>`:"<small>Check to compare</small>";
+const wstatus=w=>wreached(w)?`<small class="hit">${w.want==null?woff(w)+"% off":"At your price"}</small>`:w.want==null?`<small>${wish.off?`Waiting for ${wish.off}% off`:"No price set"}</small>`:w.deals.length?`<small>${usd(wbest(w).price-w.want)} above</small>`:"<small>Check to compare</small>";
 // The warning about games that needn't be bought any more.
 const unseenOwned=()=>ownedWishes().filter(([w])=>!w.ownSeen); // without those the warning was closed for
 const ownedWishes=()=>wish.games.map(w=>[w,ownedIn(w.title,w.steam)]).filter(([,own])=>own);
@@ -724,7 +727,7 @@ function drawWishTop(){
   const hits=wish.games.filter(wreached);
   $("wcount").textContent=(hits.length?"● ":"")+(wish.games.length||"");
   $("pages").children[1].title=hits.length?"A game is at your price":"";
-  $("wnote").innerHTML=(wproblem?`<p class="warn"><span>${esc(wproblem)}</span></p>`:"")+(hits.length?`<p class="warn"><span>${hits.length===1?`${esc(hits[0].title)} is`:`${hits.length} games are`} at or below your price.</span></p>`:"")+ownedNote();
+  $("wnote").innerHTML=(wproblem?`<p class="warn"><span>${esc(wproblem)}</span></p>`:"")+(hits.length?`<p class="warn"><span>${hits.length===1?`${esc(hits[0].title)} is`:`${hits.length} games are`} ${hits.every(w=>w.want!=null)?"at or below your price":hits.every(w=>w.want==null)?`at least ${wish.off}% off`:`at your price or at least ${wish.off}% off`}.</span></p>`:"")+ownedNote();
 }
 function drawFound(){
   $("wfound").innerHTML=wfound===null?"":wbusy==="search"?'<p class="wbox">Searching…</p>':`<div class="wbox">${wfound.map(g=>{
@@ -797,7 +800,7 @@ function drawWish(){
      <div class="wacts"><a class="btn" href="${esc(shop.url)}" target="_blank" rel="noopener noreferrer" data-key="shop${w.id}" title="${esc(shop.how)}" aria-label="Open ${esc(w.title)} on ${STORES[shopStore()]}">Open on ${STORES[shopStore()]}</a><button class="btn" data-wcheck="${w.id}" data-key="check${w.id}"${wbusy&&wbusy!=="search"?" disabled":""}>${busy?"Checking…":"Check deals"}</button>${b?`<button class="btn" data-wopen="${w.id}" data-key="open${w.id}" aria-expanded="${open}">${open?"Hide stores":"Stores"}</button>`:""}<div class="wwant"><label>Tell me at $ <input type="number" min="0" step="any" data-want="${w.id}" data-key="want${w.id}" value="${w.want??""}" placeholder="None" aria-label="Tell me when ${esc(w.title)} costs this many dollars or less"></label><span data-wstatus="${w.id}">${wstatus(w)}</span></div><button class="drop" data-wdrop="${w.id}" data-key="drop${w.id}" title="Remove from wishlist" aria-label="Remove ${esc(w.title)} from the wishlist">×</button></div></div>
      ${open?`<div class="wbox" style="margin:10px 0 0">${w.deals.map(d=>`<div class="wline"><span>${esc(d.store)}</span><span>${usd(d.price)}</span><a class="btn" href="${esc(d.link)}" target="_blank" rel="noopener noreferrer" aria-label="Open the deal at ${esc(d.store)}">Open deal</a></div>`).join("")}<small>Check which launcher a key works with before you buy.</small></div>`:""}</div>`}).join("")||"<p>Your wishlist is empty. Search for a game above to add it, or bring in your wishlists from Steam and GOG.</p>");
   $("wall").disabled=!wish.games.length||!!wbusy&&wbusy!=="search";$("wall").textContent=wbusy==="all"?"Checking…":"Check all";$("wall").setAttribute("aria-busy",wbusy==="all");
-  fitWish();$("wsort").querySelector("[value=pref]").textContent=colName("pref");$("wsort").value=wsort;$("wdaily").checked=wish.daily;
+  fitWish();$("wsort").querySelector("[value=pref]").textContent=colName("pref");$("wsort").value=wsort;$("wdaily").checked=wish.daily;if(document.activeElement!==$("wpercent"))$("wpercent").value=wish.off||"";
   if(key){const e=[...$("wlist").querySelectorAll("[data-key]")].find(e=>e.dataset.key===key);if(e){if(typed!==null)e.value=typed;e.focus({preventScroll:true})}}
 }
 let askWish=body=>api("wishlist",body);
@@ -863,7 +866,7 @@ async function tellWish(){
   telling=true;
   try{
     wish=await askWish({action:"told",ids:news.map(w=>w.id)});
-    const lines=news.slice(0,5).map(w=>`${w.title} is ${usd(wbest(w).price)} at ${wbest(w).store}. You asked for ${usd(w.want)}.`);
+    const lines=news.slice(0,5).map(w=>`${w.title} is ${usd(wbest(w).price)} at ${wbest(w).store}${w.want==null?`, ${woff(w)}% off`:`. You asked for ${usd(w.want)}`}.`);
     if(await ask({title:news.length===1?"Price reached":`${news.length} prices reached`,text:lines.join(" ")+(news.length>5?` And ${news.length-5} more.`:""),ok:"Show wishlist",no:"Close"}))showPage("wish");
   }catch{}finally{telling=false}
 }
@@ -894,6 +897,11 @@ $("wdaily").onchange=attempt(async e=>{
   const on=e.target.checked;
   try{wish=await askWish({action:"daily",on})}catch(err){e.target.checked=!on;throw err}
   if(wish.due)dailyWish();
+});
+$("wpercent").onchange=attempt(async e=>{
+  const box=e.target,percent=box.value===""&&!box.validity.badInput?null:+box.value;
+  try{wish=await askWish({action:"off",percent})}catch(err){box.value=wish.off||"";throw err}
+  drawWish();
 });
 $("wlist").addEventListener("click",attempt(async e=>{
   const d=e.target.closest("button")?.dataset;
@@ -1235,7 +1243,7 @@ function buildEntries(){
     return {...g,all,stores:all.map(c=>c.store),installed:here.length>0,size:here.some(c=>c.size!=null)?here.reduce((n,c)=>n+(c.size||0),0):null,
       minutes:(S.time==="total"?copies.get(g.id):all).reduce((n,c)=>n+c.minutes,0),times:Object.fromEntries(all.map(c=>[c.store,c.minutes])),lastPlayed:most("lastPlayed"),...reviewsOf(copies.get(g.id)),...criticsOf(all),...room(all),...dlcOf(all),installedAt:most("installedAt"),updatedAt:most("updatedAt"),added:Math.min(...all.map(c=>c.added||Infinity))===Infinity?null:Math.min(...all.map(c=>c.added||Infinity)),
       year:first("year"),developer:first("developer")||"",publisher:first("publisher")||"",summary:first("summary")||"",
-      genres:every(c=>c.genres).sort(collator.compare),features:every(c=>c.features),tags:every(c=>c.tags),rating:ageRating(copies.get(g.id)),allCats:every(c=>catsOf.get(c.id)||[]),cats:every(c=>catsOf.get(c.id)||[]).filter(n=>!lib.hidden.includes(n)).sort(collator.compare),several:copies.get(g.id).filter(c=>!c.gone&&!c.sharedBy).length>1,gone:g.gone,fav:copies.get(g.id).some(c=>favs.has(c.id)),...noted(copies.get(g.id)),drive:driveOf(here.find(c=>c.path)?.path)};
+      genres:every(c=>c.genres).sort(collator.compare),series:[...new Set(copies.get(g.id).flatMap(c=>c.series))].sort(collator.compare),features:every(c=>c.features),tags:every(c=>c.tags),rating:ageRating(copies.get(g.id)),allCats:every(c=>catsOf.get(c.id)||[]),cats:every(c=>catsOf.get(c.id)||[]).filter(n=>!lib.hidden.includes(n)).sort(collator.compare),several:copies.get(g.id).filter(c=>!c.gone&&!c.sharedBy).length>1,gone:g.gone,fav:copies.get(g.id).some(c=>favs.has(c.id)),...noted(copies.get(g.id)),drive:driveOf(here.find(c=>c.path)?.path)};
   });
   byId=new Map(entries.map(g=>[g.id,g]));
 }
@@ -1282,11 +1290,15 @@ function dateGroup(at){
   const recent=age({installed:true},at);
   return recent===SINCE[4]?String(new Date(at*1000).getFullYear()):at?recent:"No date";
 }
+const whenGroup=(g,field)=>field==="lastPlayed"&&KINDS.lastPlayed.never(g)?KINDS.lastPlayed.none:dateGroup(g[field]);
+// The newest first: "Today" and so on, then the years.
+const whenRank=k=>SINCE.includes(k)?SINCE.indexOf(k):+k?1e4-k:1e4;
 // "Same as sort": the one group a game falls in for a sort. The list is already sorted, so groups come out in order.
 function sortGroup(g,field){
   switch(field){
     case"title":return g.sortTitle.trim().normalize("NFKD").match(/^\p{L}/u)?.[0].toUpperCase()||"Numbers and symbols";
     case"genres":return g.genres[0]||"No genre";
+    case"series":return g.series[0]||"No series";
     case"features":return g.features[0]||"Features not known";
     case"tags":return g.tags[0]||"No tags";
     case"rating":return ageGroup(g.rating);
@@ -1303,7 +1315,7 @@ function sortGroup(g,field){
     case"installSize":return roomGroup(g.installSize);
     case"dlc":return g.dlcs?"Has DLC":g.dlcKnown?"No DLC":"DLC not known";
     case"dlcOwned":case"dlcUnowned":{const n=KINDS[field].num(g);return n==null?"No DLC":n?n<=5?"1 to 5":n<=20?"6 to 20":"More than 20":"None"}
-    case"lastPlayed":case"added":return dateGroup(g[field]);
+    case"lastPlayed":case"added":return whenGroup(g,field);
     case"installedAt":case"updatedAt":return g.installed?dateGroup(g[field]):"Not installed";
   }
   const store=FIELDS[field].timeOf;
@@ -1315,11 +1327,13 @@ function groupsFor(g){
     case"sort":return[sortGroup(g,S.sort)];
     case"category":return g.cats.length?g.cats:["No category"];
     case"genre":return g.genres.length?g.genres:["No genre"];
+    case"series":return g.series.length?g.series:["No series"];
     case"feature":return g.features.length?g.features:["Features not known"];
     case"rating":return[ageGroup(g.rating)];
     case"store":return g.stores.map(s=>STORES[s]);
     case"installed":return[g.installed?"Installed":g.gone?"Not available":"Not installed"];
     case"installedAt":case"updatedAt":return[age(g,g[S.group])];
+    case"lastPlayed":case"added":return[whenGroup(g,S.group)];
     case"reviews":return[reviewGroup(g)];
     case"critics":return[criticGroup(g.critics)];
     case"progress":return[progressGroup(g)];
@@ -1388,8 +1402,8 @@ function render(keep){
   if(S.group){
     const map=new Map();
     for(const g of others)for(const k of groupsFor(g)){if(!map.has(k))map.set(k,[]);map.get(k).push(g)}
-    const last=k=>k===NO_DRIVE||/^(Unknown (developer|publisher|year)|No (genre|category|reviews|critic score|status|score|age rating)|Features not known)$/.test(k),steps=Object.values(PROGRESS);
-    heads=S.group==="sort"?[...map.keys()]:[...map.keys()].sort((a,b)=>last(a)-last(b)||(S.group==="played"?PLAY.indexOf(b)-PLAY.indexOf(a):["installedAt","updatedAt"].includes(S.group)?SINCE.indexOf(a)-SINCE.indexOf(b):S.group==="reviews"?REVIEWS.indexOf(b)-REVIEWS.indexOf(a):S.group==="installSize"?ROOM.indexOf(b)-ROOM.indexOf(a):S.group==="rating"?(parseInt(a.slice(5))||0)-(parseInt(b.slice(5))||0):S.group==="progress"?steps.indexOf(a)-steps.indexOf(b):["critics","score"].includes(S.group)?parseInt(b)-parseInt(a):S.group==="year"?b-a:collator.compare(a,b)));
+    const last=k=>k===NO_DRIVE||/^(Unknown (developer|publisher|year)|No (genre|series|category|reviews|critic score|status|score|age rating|date)|Never played|Features not known)$/.test(k),steps=Object.values(PROGRESS);
+    heads=S.group==="sort"?[...map.keys()]:[...map.keys()].sort((a,b)=>last(a)-last(b)||(S.group==="played"?PLAY.indexOf(b)-PLAY.indexOf(a):["installedAt","updatedAt"].includes(S.group)?SINCE.indexOf(a)-SINCE.indexOf(b):["lastPlayed","added"].includes(S.group)?whenRank(a)-whenRank(b)||collator.compare(a,b):S.group==="reviews"?REVIEWS.indexOf(b)-REVIEWS.indexOf(a):S.group==="installSize"?ROOM.indexOf(b)-ROOM.indexOf(a):S.group==="rating"?(parseInt(a.slice(5))||0)-(parseInt(b.slice(5))||0):S.group==="progress"?steps.indexOf(a)-steps.indexOf(b):["critics","score"].includes(S.group)?parseInt(b)-parseInt(a):S.group==="year"?b-a:collator.compare(a,b)));
     for(const k of heads){items.push({head:k,n:map.get(k).length});items.push(...map.get(k))}
   }else if(loved.length&&others.length){heads=["Other games"];items=[{head:heads[0],n:others.length},...others]}
   else items=loved.length?[]:others;
@@ -1856,7 +1870,7 @@ function openGame(id){
   const g=byId.get(id),d=$("detail");
   if(!g)return;
   const also=copies.get(id).filter(c=>!c.gone&&!g.all.some(o=>o.id===c.id)).map(c=>gameLink({id:c.id,title:STORES[c.store]})+esc(sharer(c))).join(", "),anyHere=g.all.some(c=>c.installed);
-  const facts=[["Genre",g.genres.join(", ")],["Features",g.features.join(", ")],["Tags",g.tags.join(", ")],["Age rating",ratingText(g.rating)],["Developer",g.developer],["Publisher",g.publisher!==g.developer&&g.publisher],["Released",g.year],["Steam reviews",FIELDS.reviews.show(g)],["Critic score",g.critics&&`${g.critics} (from ${g.criticsBy})`],...(S.time==="store"&&g.store!=="custom"?TIMES.map(k=>[`Time on ${STORES[FIELDS[k].timeOf]}`,FIELDS[k].show(g)]):[["Time played",hours(g.minutes)]]),["Last played",day(g.lastPlayed)],["Bought date",day(g.added)],...g.all.filter(c=>c.installed).flatMap(c=>[["Installed",c.installedAt],["Last updated",c.updatedAt]].filter(d=>d[1]).map(([n,t])=>[n+(g.all.filter(o=>o.installed).length>1?` (${STORES[c.store]})`:""),new Date(t*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})])),["Also on",also&&{html:also}],...g.all.filter(c=>c.sharedBy).map(c=>["Shared by",c.sharedBy+(g.all.length>1?` (${STORES[c.store]})`:"")]),["Size on disk",g.installed&&bytes(g.size)],...g.all.filter(c=>!c.installed&&!c.gone&&c.installSize).map(c=>["Install size"+(g.all.length>1?` (${STORES[c.store]})`:""),"About "+bytes(c.installSize)]),...g.all.filter(c=>c.path).map(c=>["Folder",c.path])].filter(f=>f[1]);
+  const facts=[["Genre",g.genres.join(", ")],["Series",g.series.join(", ")],["Features",g.features.join(", ")],["Tags",g.tags.join(", ")],["Age rating",ratingText(g.rating)],["Developer",g.developer],["Publisher",g.publisher!==g.developer&&g.publisher],["Released",g.year],["Steam reviews",FIELDS.reviews.show(g)],["Critic score",g.critics&&`${g.critics} (from ${g.criticsBy})`],...(S.time==="store"&&g.store!=="custom"?TIMES.map(k=>[`Time on ${STORES[FIELDS[k].timeOf]}`,FIELDS[k].show(g)]):[["Time played",hours(g.minutes)]]),["Last played",day(g.lastPlayed)],["Bought date",day(g.added)],...g.all.filter(c=>c.installed).flatMap(c=>[["Installed",c.installedAt],["Last updated",c.updatedAt]].filter(d=>d[1]).map(([n,t])=>[n+(g.all.filter(o=>o.installed).length>1?` (${STORES[c.store]})`:""),new Date(t*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})])),["Also on",also&&{html:also}],...g.all.filter(c=>c.sharedBy).map(c=>["Shared by",c.sharedBy+(g.all.length>1?` (${STORES[c.store]})`:"")]),["Size on disk",g.installed&&bytes(g.size)],...g.all.filter(c=>!c.installed&&!c.gone&&c.installSize).map(c=>["Install size"+(g.all.length>1?` (${STORES[c.store]})`:""),"About "+bytes(c.installSize)]),...g.all.filter(c=>c.path).map(c=>["Folder",c.path])].filter(f=>f[1]);
   const actions=g.all.map((c,i)=>{
     const id=esc(c.id),name=STORES[c.store],item=(act,label,title="")=>`<button class="row" data-act="${act}" data-copy="${id}"${title&&` title="${esc(title)}"`}>${label}</button>`;
     if(c.gone)return `<div class="copy"><span>${name} · <span class="bad">Not available</span></span><button class="btn" data-act="forget" data-copy="${id}">Remove from Game-Shelf</button><small>${name} doesn't list this game in your library.</small></div>`;

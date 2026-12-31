@@ -325,6 +325,13 @@ class Wishlists(Case):
         self.assertEqual([q["steamAppID"] for q in self.lookups if "steamAppID" in q], ["620"])
         self.assertEqual([w["ids"] for w in deals.wishes], [["36"], []])
 
+    def test_the_daily_check_includes_every_game_when_waiting_for_a_discount(self):
+        self.bring("steam")
+        deals.handle({"action": "off", "percent": 50})
+        self.replace(deals, "due", lambda: True)
+        deals.handle({"action": "daily-check"})
+        self.assertEqual([q["steamAppID"] for q in self.lookups if "steamAppID" in q], ["620,70"])
+
     def test_adding_a_game_that_came_from_a_store(self):
         self.bring("steam")
         deals.offered["36"] = {"id": "36", "ids": ["36"], "title": "Portal 2", "steam": "620", "thumb": ""}

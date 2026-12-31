@@ -22,7 +22,7 @@ from .test_app import AppCase
 
 WRONG = (None, 5, -1.5, True, "x", [], {}, [None], [[]], {"a": None}, {"a": {}})
 RATING = {"board": "PEGI", "name": "12+", "age": 12}
-GAME = {**stores.make_game("gog", "1", "Moon", genres=["Puzzle"], tags=["Space"], developer="Me", year=2020, minutes=5, added=9, path="C:\\Moon", size=7),
+GAME = {**stores.make_game("gog", "1", "Moon", genres=["Puzzle"], tags=["Space"], series=["Moons"], developer="Me", year=2020, minutes=5, added=9, path="C:\\Moon", size=7),
         "dlc": {"owned": [{"name": "More", "id": "2"}], "total": 3, "missing": ["gog_8", "gog_9"]}, "ageRating": RATING}
 GOOD = {
     "library.json": {"gog:1": GAME, "steam:2": stores.make_game("steam", "2", "Sun")},
@@ -50,7 +50,7 @@ GOOD = {
     "turned-off.json": {"options": ["store"]},
     "views.json": {"All": {"q": ""}},
     "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "from": ["steam"], "gog": "3", "gogAt": 7, "low": [1.5, 1700000000], "ownSeen": True, "usual": 9, "page": "https://www.gog.com/game/star", "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}]}],
-                      "settings": {"daily": False, "lastDay": "", "stores": {"1": "Steam"}, "storesAt": 1.5, "waitUntil": 0, "dropped": ["gog:4"]}},
+                      "settings": {"daily": False, "lastDay": "", "stores": {"1": "Steam"}, "storesAt": 1.5, "waitUntil": 0, "dropped": ["gog:4"], "off": 50}},
 }
 BROKEN = {"empty": b"", "cut off": b'{"version": 1, "data": {"a": ', "zeros": b"\0" * 99, "not UTF-8": b'{"a": "\xff\xfe"}', "too deep": b"[" * 200_000,
           "two in one": b"{}{}", "a comma too many": b'{"version": 1, "data": {},}', "a list": b"[]", "null": b"null", "a number": b"5", "a text": b'"x"'}
@@ -133,7 +133,7 @@ class Files(AppCase):
             for field, value in game.items():
                 if field in usual:
                     self.assertTrue(fits(value, usual[field]), f"{game['id']} {field}: {value!r}")
-            for field in ("genres", "tags", "features"):
+            for field in ("genres", "tags", "features", "series"):
                 self.assertTrue(datafiles.are_texts(game[field]), field)
             self.assertTrue(all(isinstance(d["name"], str) for d in (game["dlc"] or {"owned": []})["owned"]))
             for d in (game["dlc"] or {"unowned": []})["unowned"]:

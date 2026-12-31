@@ -36,6 +36,7 @@ COLUMNS = {  # {heading: what goes under it}
     "My score": lambda g: g["note"].get("score", ""),
     "Categories": lambda g: "; ".join(g["categories"]),
     "Genres": lambda g: "; ".join(g["genres"]),
+    "Series": lambda g: "; ".join(g["series"]),
     "Features": lambda g: "; ".join(g["features"]),
     "Tags": lambda g: "; ".join(g["tags"]),
     "Age rating": lambda g: f'{g["ageRating"]["board"]} {g["ageRating"]["name"]}' if g["ageRating"] else "",

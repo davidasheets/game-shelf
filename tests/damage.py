@@ -191,7 +191,7 @@ class Launchers(AppCase):
             return {"common": {"name": name, "type": kind, **more.pop("common", {})}, **more}
         apps = {10: info("Quest", common={
                     "genres": {"0": 3}, "category": {"category_38": 1, "category_2": 1}, "store_tags": {"0": 122, "1": 21}, "steam_release_date": 1000000000,
-                    "associations": {"0": {"type": "developer", "name": "Nobody"}, "1": {"type": "publisher", "name": "No One"}}, "review_percentage": 91, "review_score": 8,
+                    "associations": {"0": {"type": "developer", "name": "Nobody"}, "1": {"type": "publisher", "name": "No One"}, "2": {"type": "franchise", "name": "Quest"}}, "review_percentage": 91, "review_score": 8,
                     "metacritic_score": 77, "library_assets_full": {"library_capsule": {"image": {"english": "a.jpg"}}}},
                     extended={"listofdlc": "11,12"}, depots={"100": {"manifests": {"public": {"gid": "5", "size": "900"}}, "config": {"oslist": "windows"}}}),
                 11: info("Quest Extra", "dlc", common={"parent": "10"}), 20: info("Borrowed"), 30: info("Arriving")}

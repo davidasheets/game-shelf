@@ -36,6 +36,7 @@ def make_game(store, app_id, title, **extra):
     game = {
         "id": f"{store}:{app_id}", "store": store, "title": tidy(title), "genres": [],
         "features": [], "tags": [],  # what the game can do, in the words of FEATURES, and the store's own tags
+        "series": [],  # such as "Fallout". Only Steam says
         "ageRating": None,  # {"board", "name", "age"}, see gameinfo.py
         "developer": "", "publisher": "", "year": None, "minutes": 0, "lastPlayed": None,
         "added": None, "installed": False, "installedAt": None, "updatedAt": None,

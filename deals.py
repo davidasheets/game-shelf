@@ -38,7 +38,8 @@ wishes = []  # [{"id", "ids", "title", "steam", "thumb", "want", "told", "added"
 # "gogAt": when GOG itself was asked for its price, "page": the game's page at GOG. See gog_prices.
 # "ownSeen": the user closed the warning that they own it already. It goes with the entry, so adding the game again warns again.
 # "ids": CheapShark sometimes lists a game twice, once as "(GOG)". "told": the user has seen that the price was reached.
-settings = {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": []}
+settings = {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": [], "off": 0}
+# "off": the user also wants to be told about games without a price of their own that are at least this many percent off. 0 for no.
 # "dropped": games of the stores' wishlists the user took off here, such as "steam:620", so they aren't brought in again.
 offered = {}  # {id: search result}, so that only games CheapShark itself listed can be added
 last_request = 0.0
@@ -80,7 +81,7 @@ def blank():
 
 def public():
     with lock:
-        return {"games": [{k: v for k, v in w.items() if k != "gog"} for w in wishes], "daily": settings["daily"], "due": due(), "newAtOnce": NEW_AT_ONCE}
+        return {"games": [{k: v for k, v in w.items() if k != "gog"} for w in wishes], "daily": settings["daily"], "off": settings["off"], "due": due(), "newAtOnce": NEW_AT_ONCE}
 
 
 def today():
@@ -289,7 +290,7 @@ def check(ids=None, new=0):
 def not_looked_up(waited_for=False):
     """[(id, Steam's number)] of games CheapShark hasn't been asked about yet."""
     with lock:
-        return [(w["id"], w["steam"]) for w in wishes if w["steam"].isdigit() and not w["ids"] and not w["checked"] and (w["want"] is not None or not waited_for)]
+        return [(w["id"], w["steam"]) for w in wishes if w["steam"].isdigit() and not w["ids"] and not w["checked"] and (w["want"] is not None or settings["off"] or not waited_for)]
 
 
 def ask_prices(ids):
@@ -371,8 +372,18 @@ def prices(listings, names):
     return {"deals": deals, "low": low, "usual": deals[0]["usual"] if deals else None}
 
 
+def discount(deal):
+    """In whole percent, rounded like woff on the page."""
+    usual = deal.get("usual")
+    return int((1 - deal["price"] / usual) * 100 + .5) if datafiles.is_number(usual) and usual > deal["price"] else 0
+
+
 def reached(w):
-    return w["want"] is not None and bool(w["deals"]) and w["deals"][0]["price"] <= w["want"]
+    if not w["deals"]:
+        return False
+    if w["want"] is None:
+        return 0 < settings["off"] <= discount(w["deals"][0])
+    return w["deals"][0]["price"] <= w["want"]
 
 
 def settle(w):
@@ -506,6 +517,14 @@ def handle(body):
         elif action == "own-seen":
             for w in wishes:
                 w["ownSeen"] = w["ownSeen"] or w["id"] in (body.get("ids") or [])
+        elif action == "off":
+            percent = body.get("percent")
+            if percent is not None and not (type(percent) is int and 0 < percent <= 100):
+                raise DealsError("Type a number from 1 to 100, or leave it empty.")
+            settings["off"] = percent or 0
+            for w in wishes:
+                if w["want"] is None:
+                    w["told"] = reached(w)  # the list shows them already, so they aren't news
         elif action == "daily":
             settings["daily"] = body.get("on") is True
         else:
