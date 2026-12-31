@@ -155,12 +155,27 @@ static class Program
 
     static Stream Resource(string name) { return Assembly.GetExecutingAssembly().GetManifestResourceStream(name); }
 
+    static string Mark { get { return Path.Combine(App, "version.txt"); } }
+
+    static string Version() { using (var reader = new StreamReader(Resource("version.txt"))) return reader.ReadToEnd(); }
+
+    static bool Unpacked() { return File.Exists(Mark) && File.ReadAllText(Mark) == Version(); }
+
+    // What the window says until the page is there. The same two files tell app.py whether this is a first start.
+    public static string Note()
+    {
+        try { if (Unpacked()) return "Opening your games..."; }
+        catch (Exception e) { if (!Expected(e)) throw; }  // Unpack tries again and says what's wrong
+        if (File.Exists(Path.Combine(Home, "library.json")) || File.Exists(Path.Combine(Home, "categories.json")))
+            return "Updating Game-Shelf. Your games and settings stay as they are.";
+        return "Setting up Game-Shelf. This takes a few seconds the first time...";
+    }
+
     // Unpack the program the first time, and again when the exe has been replaced by another version.
     public static void Unpack()
     {
-        string version, mark = Path.Combine(App, "version.txt"), fresh = App + ".new";
-        using (var reader = new StreamReader(Resource("version.txt"))) version = reader.ReadToEnd();
-        if (File.Exists(mark) && File.ReadAllText(mark) == version) return;
+        if (Unpacked()) return;
+        string fresh = App + ".new";
         Directory.CreateDirectory(Home);
         if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
         using (var zip = new ZipArchive(Resource("payload.zip")))
@@ -170,9 +185,9 @@ static class Program
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
                 using (var from = entry.Open()) using (var to = File.Create(file)) from.CopyTo(to);
             }
-        File.WriteAllText(Path.Combine(fresh, "version.txt"), version);
+        File.WriteAllText(Path.Combine(fresh, "version.txt"), Version());
         // Files of a copy that just closed can stay in use for a moment. The mark goes first and comes last, so a start that's cut short is done again.
-        Patiently(() => File.Delete(Directory.Exists(App) ? mark : fresh + ".none"));
+        Patiently(() => { if (File.Exists(Mark)) File.Delete(Mark); });
         Patiently(() =>
         {
             if (!Directory.Exists(App)) return;
@@ -184,7 +199,7 @@ static class Program
         foreach (string folder in Directory.GetDirectories(fresh)) Patiently(() => Directory.Move(folder, Path.Combine(App, Path.GetFileName(folder))));
         foreach (string file in Directory.GetFiles(fresh))
             if (Path.GetFileName(file) != "version.txt") Patiently(() => File.Move(file, Path.Combine(App, Path.GetFileName(file))));
-        Patiently(() => File.Move(Path.Combine(fresh, "version.txt"), mark));
+        Patiently(() => File.Move(Path.Combine(fresh, "version.txt"), Mark));
         Patiently(() => Directory.Delete(fresh, true));
     }
 }
@@ -300,7 +315,7 @@ class Window : Form
         MinimumSize = new Size(480, 360);
         note.Dock = DockStyle.Fill;
         note.TextAlign = ContentAlignment.MiddleCenter;
-        note.Text = File.Exists(Path.Combine(Program.App, "version.txt")) ? "Opening your games..." : "Setting up Game-Shelf. This takes a few seconds the first time...";
+        note.Text = Program.Note();
         Controls.Add(note);
         RestorePlace();
     }

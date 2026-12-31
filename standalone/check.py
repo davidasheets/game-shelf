@@ -242,6 +242,38 @@ def try_update(exe, first_signature, second_signature):
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
 
 
+def said(process):
+    """The texts in its window. Asking for them by message works for another program's window too."""
+    texts, window = [], windows(process).get("Game-Shelf")
+
+    def visit(part, _):
+        text = ctypes.create_unicode_buffer(200)
+        if user32.SendMessageTimeoutW(part, 0x000D, 200, text, 2, 1000, None) and text.value:  # WM_GETTEXT
+            texts.append(text.value)
+        return True
+
+    if window:
+        user32.EnumChildWindows(window, VISITOR(visit), 0)
+    return texts
+
+
+def check_notes(exe, folder):
+    """What the window says while it starts."""
+    home = os.path.join(folder, "Game-Shelf-data")
+    os.makedirs(home)
+    exe = shutil.copy(exe, folder)
+    with open(os.path.join(home, "categories.json"), "w", encoding="utf-8") as f:
+        f.write('{"version": 1, "data": {"Mine": []}}')
+    for when, words in (("over a version from before", "Updating Game-Shelf. Your games and settings stay as they are."), ("after that", "Opening your games...")):
+        process = subprocess.Popen([exe], cwd=folder)
+        try:
+            check(f"the window says what it does {when}", wait(30, lambda: words in said(process)), str(said(process)))
+            wait(30, lambda: os.path.exists(os.path.join(home, "program", "version.txt")) and not os.path.exists(os.path.join(home, "program.new")))
+        finally:
+            process.kill()
+            process.wait()
+
+
 def check_window(exe, home):
     program = os.path.join(home, "program")
     unpacked = os.path.join(program, "version.txt")
@@ -252,6 +284,7 @@ def check_window(exe, home):
     holder = subprocess.Popen([sys.executable, "-c", "input()"], cwd=program, stdin=subprocess.PIPE)  # like a launcher opened by an older version
     process = subprocess.Popen([exe], cwd=os.path.dirname(exe))
     try:
+        check("the window says it's being set up", wait(30, lambda: "Setting up Game-Shelf. This takes a few seconds the first time..." in said(process)), str(said(process)))
         done = wait(60, lambda: os.path.exists(unpacked) and start(program, "version.txt") != "old" and not os.path.exists(program + ".new"))
         check("the exe starts and unpacks itself, also over an older version whose folder is in use", done and holder.poll() is None, f"windows: {list(windows(process))}")
         check("nothing of the older version stays", not os.path.exists(os.path.join(program, "old.py")) and not os.path.exists(os.path.join(program, "runtime", "old.dll")))
@@ -415,6 +448,7 @@ def main():
         exe = shutil.copy(built, folder)
         home = os.path.join(folder, "Game-Shelf-data")
         check_window(exe, home)
+        check_notes(exe, os.path.join(folder, "notes"))
         if has_webview():
             check_update(exe, os.path.join(folder, "update"))
         check_server(exe, home, os.path.join(folder, "data"))
