@@ -246,30 +246,42 @@ class Commands(Case):
             stores.play(self.game)
         self.assertEqual(self.started, [])
 
-    INSTALLING = "[GameController] {Main} Install: uniqueId=Quest_retail regionCode=US productId=Quest"
-    PAGE = ("Battle.net.exe", '--uri="battlenet://Quest"')
+    INSTALL, PAGE = ("Battle.net.exe", "--game=quest --install"), ("Battle.net.exe", '--uri="battlenet://Quest"')
+    INSTALLING, OPENED = "[InstallFlow] {Main} Starting InstallFlow. uid=quest region=", "Handling URI: battlenet://Quest/"
 
     def not_here(self):
         made_up.battlenet(self, {"Quest": PAID}, licenses=[40])
-        self.game, = battlenet.read()
+        self.game = {**battlenet.read()[0], "_uids": ["quest_beta", "quest"]}
+
+    def test_the_page_of_a_game(self):
+        self.replies = {1: self.OPENED}
+        stores.open_game(self.game, "view")
+        self.assertEqual((self.started, self.shown), ([self.PAGE], 1))
 
     def test_install_opens_the_install_window(self):
         self.not_here()
-        self.replies = {1: self.INSTALLING}
-        stores.open_game(self.game, "install")
-        self.assertEqual((self.started, self.shown), ([self.PLAY], 1))
+        for line in (self.INSTALLING, "Ignoring the install request; an install flow is already open: uid=quest"):
+            self.started, self.shown, self.replies = [], 0, {1: line}
+            stores.open_game(self.game, "install")
+            self.assertEqual((self.started, self.shown), ([self.INSTALL], 1))
 
-    def test_install_opens_the_page_when_there_is_no_install_window(self):
+    def test_install_opens_battlenet_first_and_repeats_what_it_ignored(self):
         self.not_here()
-        self.replies = {1: self.INSTALLING.replace("productId=Quest", "productId=Quest2"), battlenet.TRIES + 1: "Handling URI: battlenet://Quest/"}
+        self.open, self.replies = False, {1: self.SIGNED_IN, 3: self.INSTALLING}
         stores.open_game(self.game, "install")
-        self.assertEqual(self.started, [self.PLAY] * battlenet.TRIES + [self.PAGE])
+        self.assertEqual(self.started, [("Battle.net Launcher.exe", ""), self.INSTALL, self.INSTALL])
 
-    def test_install_never_starts_a_game_that_is_here_in_whole_or_in_part(self):
+    def test_install_opens_the_page_after_one_try_when_no_window_comes(self):
+        self.not_here()
+        self.replies = {1: self.INSTALLING.replace("quest", "quest2"), 2: self.OPENED}  # another game's
+        stores.open_game(self.game, "install")
+        self.assertEqual(self.started, [self.INSTALL, self.PAGE])
+
+    def test_install_opens_the_page_of_a_game_that_is_on_record(self):
         for done in (True, False):
             made_up.battlenet(self, {"Quest": PAID}, licenses=[40], installed={"quest": {"done": done}})
-            self.started, self.replies = [], {1: "Handling URI: battlenet://Quest/"}
-            stores.open_game({**self.game, "installed": False}, "install")
+            self.started, self.replies = [], {1: self.OPENED}
+            stores.open_game(self.game, "install")
             self.assertEqual(self.started, [self.PAGE], done)
 
     def test_nobody_signs_in_to_install(self):
@@ -279,10 +291,11 @@ class Commands(Case):
             stores.open_game(self.game, "install")
         self.assertEqual(len(self.started), 1)
 
-    def test_the_page_of_a_game(self):
-        self.replies = {1: "Handling URI: battlenet://Quest/"}
-        stores.open_game(self.game, "view")
-        self.assertEqual((self.started, self.shown), ([self.PAGE], 1))
+    def test_only_a_plain_uid_goes_into_a_command(self):
+        self.not_here()
+        self.game["_uids"], self.replies = ['x" --other="y'], {1: self.OPENED}
+        stores.open_game(self.game, "install")
+        self.assertEqual(self.started, [self.PAGE])
 
     def test_a_window_closed_to_its_icon_is_opened_again(self):
         self.window, real = False, self.start

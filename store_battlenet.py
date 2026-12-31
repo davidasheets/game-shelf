@@ -384,19 +384,21 @@ class NotTaken(StoreError):
     """Battle.net is there, but didn't do what it was told."""
 
 
-def command(args, taken, trouble):
-    """Give Battle.net a command, opening it first if needed. taken: the line that says it was taken. trouble: what to say if it isn't."""
+def command(args, taken, trouble, tries=TRIES):
+    """Give Battle.net a command, opening it first if needed. taken: the line that says it was taken. trouble: what to say if it isn't.
+    tries: how often to give it when Battle.net is open already, as each time can bring its window to the front."""
     client, starter = program(MARK), program(STARTER)
     if not commanding.acquire(blocking=False):
         return  # a second click, while Battle.net is still opening for the first
     try:
         before = log_ends()
         if not system.is_running(MARK):
+            tries = TRIES
             start(starter, "")
             if not logged("Logged into Battle.net successfully", before, SIGN_IN_WAIT):
                 show()
                 raise StoreError("Battle.net is waiting for you to sign in. Do that, then try again.")
-        for _ in range(TRIES):
+        for _ in range(tries):
             start(client, args)
             if logged(taken, before, ANSWER_WAIT):
                 return
@@ -429,16 +431,26 @@ def play(game):
             f"Battle.net didn't start {game['title']}. See if it wants an update or a sign-in there, then try again.")
 
 
+def install_window(game):
+    """Open Battle.net's install window. False if it has some of the game on record already, or doesn't open it: its page is the place then."""
+    uids = [u for u in game["_uids"] if re.fullmatch(r"\w+", u, re.A)]
+    if not uids or read_installs().keys() & set(uids):
+        return False
+    uid = min(uids, key=lambda u: (len(u), u))  # the plainest one, not a test version
+    try:
+        command(f"--game={uid} --install", r"Starting InstallFlow\. uid=" + uid + r"\b|Ignoring the install request; an install flow is already open",
+                "Battle.net didn't open its install window.", tries=1)
+    except NotTaken:
+        return False
+    return True
+
+
 def open_game(game, action):
     if action == "uninstall":
         return uninstall(game)
     name = safe_name(game)
-    if action == "install" and not read_installs().keys() & set(game["_uids"]):  # with any of it on this PC, "launch" could start the game
-        try:
-            command(f'--exec="launch {name}"', r"Install: uniqueId=.* productId=" + name + r"\b", "It showed no install window.")
-            return show()
-        except NotTaken:
-            pass  # its page has an Install button too
+    if action == "install" and install_window(game):
+        return show()
     command(f'--uri="battlenet://{name}"', r"Handling URI: battlenet://" + name + r"\b",
             f"Battle.net didn't open {game['title']}. See if it wants a sign-in there, then try again.")
     show()
