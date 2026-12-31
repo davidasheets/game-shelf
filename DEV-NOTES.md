@@ -175,7 +175,14 @@ Set `VERSION` in `app.py`, which About and the exe's properties show, and commit
 
 GitHub then checks that the tag and `VERSION` agree, runs the unit tests, builds `Game-Shelf.exe` on its own Windows machine, starts it to check that it works (`standalone\check.py`, which does so on a desktop of its own that's never shown; add `--show` to see its windows), and puts it in a draft release with its SHA-256 fingerprint. If anything fails, there's no release. Nobody else sees the draft until you publish it. The steps are in `.github/workflows/release.yml`; "Run workflow" under Actions tries the build and the check without making a release.
 
-**Sign it before you publish it.** Download `Game-Shelf.exe` and `Game-Shelf.exe.sha256` from the draft into one folder, then sign with the main key:
+**Signing for Windows** happens on GitHub, with Microsoft's Artifact Signing, so that Windows shows who made the exe. The job `sign` waits until you approve it on the run's page. Without the repository variable `SIGNING_ACCOUNT` it's left out and the exe isn't signed for Windows. If signing goes wrong, there's no draft. It needs, under Settings on GitHub:
+
+- Secrets and variables, Actions, Variables: `SIGNING_ACCOUNT` and `SIGNING_PROFILE`, the names of the Artifact Signing account and its certificate profile, and `SIGNING_ENDPOINT`, the address for the account's region, such as `https://eus.codesigning.azure.net`.
+- Environments, `signing`: you as required reviewer, only the branch `main` and tags `v*`, and the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. There's no password: Azure trusts the environment `signing` of this repository, by a federated credential of the app registration that has the role Artifact Signing Certificate Profile Signer.
+
+"Inspect a draft" under Actions checks that the exe of a draft was built from its tag's code and nothing else (`standalone\compare.py`), and adds a copy with the password `infected` to the draft, for when a virus scanner complains.
+
+**Sign it for updates before you publish it.** This signature is apart from the one for Windows and comes after it, as it's for the finished file. Download `Game-Shelf.exe` and `Game-Shelf.exe.sha256` from the draft into one folder, then sign with the main key:
 
     py standalone\signing.py sign "<folder>\Game-Shelf.exe" "<your keys>\game-shelf-main.key"
 

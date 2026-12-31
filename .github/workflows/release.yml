@@ -1,6 +1,10 @@
-# Pushing a tag such as v1.0.0 runs the unit tests, builds Game-Shelf.exe, checks that it works and puts it in a draft release.
-# Sign the exe yourself and add the signature to the draft before you publish it (standalone/signing.py): the key is never on GitHub.
-# "Run workflow" on the Actions page does the build and the check only.
+# Pushing a tag such as v1.0.0 runs the unit tests, builds Game-Shelf.exe, checks that it works, has Microsoft's Artifact Signing sign it
+# for Windows and puts it in a draft release. Sign the exe for updates yourself and add that signature to the draft before you publish it
+# (standalone/signing.py): the key for that is never on GitHub.
+# "Run workflow" on the Actions page does the same, but makes no release.
+#
+# The three jobs are apart so that none can do more than it needs: only "sign" can ask for a signature, and only "draft" can change releases.
+# "sign" waits until you approve it, and is left out until the repository has the variable SIGNING_ACCOUNT. See DEV-NOTES.md.
 name: Release
 
 on:
@@ -8,13 +12,14 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write  # to make the draft release
+permissions: {}
 
 jobs:
-  release:
+  build:
     runs-on: windows-2025
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       # Actions are named by their exact commit, so nobody can swap in other code under the same version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -40,11 +45,73 @@ jobs:
       - name: Check that it works
         run: python -B standalone/check.py --show  # nobody sees the windows here, and on the hidden desktop the page saved nothing here
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: built
+          path: standalone/Game-Shelf.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: build
+    if: vars.SIGNING_ACCOUNT != ''
+    runs-on: windows-2025
+    timeout-minutes: 15
+    environment: signing  # you approve each run of this, and Azure gives a signature to nothing else
+    permissions:
+      id-token: write  # to show Azure which job this is, so there's no password to keep here
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: built
+          path: exe
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\exe\Game-Shelf.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com  # the certificates last three days, so without a time the signature would too
+          timestamp-digest: SHA256
+
+      - name: Check the signature
+        run: |
+          $found = Get-AuthenticodeSignature exe/Game-Shelf.exe
+          if ($found.Status -ne "Valid") { throw "Windows doesn't accept the signature: $($found.StatusMessage)" }
+          if (-not $found.TimeStamperCertificate) { throw "The signature has no time, so it would end with the certificate." }
+          "Signed by $($found.SignerCertificate.Subject)"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: signed
+          path: exe/Game-Shelf.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    needs: [build, sign]
+    # Without the variable there's no signing. But if signing was tried and went wrong, there's no release either.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && vars.SIGNING_ACCOUNT == '')) }}
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write  # to make the draft release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ${{ needs.sign.result == 'success' && 'signed' || 'built' }}
+          path: exe
+
       - name: Make the draft release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $hash = (Get-FileHash standalone/Game-Shelf.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  Game-Shelf.exe" | Set-Content standalone/Game-Shelf.exe.sha256
-          gh release create $env:GITHUB_REF_NAME standalone/Game-Shelf.exe standalone/Game-Shelf.exe.sha256 --repo $env:GITHUB_REPOSITORY --draft --verify-tag --generate-notes --title "Game-Shelf $env:GITHUB_REF_NAME"
+          $hash = (Get-FileHash exe/Game-Shelf.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Game-Shelf.exe" | Set-Content exe/Game-Shelf.exe.sha256
+          gh release create $env:GITHUB_REF_NAME exe/Game-Shelf.exe exe/Game-Shelf.exe.sha256 --repo $env:GITHUB_REPOSITORY --draft --verify-tag --generate-notes --title "Game-Shelf $env:GITHUB_REF_NAME"
