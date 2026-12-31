@@ -1248,8 +1248,11 @@ test("Refreshing never brings in the real stores on this PC",async()=>{
 test("About shows the version",async()=>{
   await $("about").onclick();
   const shown=$("version")?.textContent;$("licenses").close();
-  same(shown,"Version "+(await api("licenses",{})).version,"Version");
-  if(!/^Version \d+\.\d+\.\d+$/.test(shown))throw Error(`Not a version: ${shown}`);
+  same(shown,`Version ${(await api("licenses",{})).version} · Running from its code`,"Version");
+  const at=new Date(17e11).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"});
+  same([null,{commit:"abc1234",changed:true,built:17e8},{commit:"abc1234",changed:false,built:0},{commit:"",changed:false,built:0}].map(buildText),
+    ["",` · Test build, not a release: commit abc1234 with later changes, built ${at}`," · Test build, not a release: commit abc1234"," · Test build, not a release"],"Kinds of build");
+  if(!/^Version \d+\.\d+\.\d+ /.test(shown))throw Error(`Not a version: ${shown}`);
 });
 
 // ---- every choice there is

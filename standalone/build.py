@@ -5,16 +5,19 @@ first build downloads them from NuGet, Microsoft's package site, into webview2\\
 Only the files named here go in, so nothing from data\\ (your games, categories, favorites) is ever included.
 
 The public keys in keys\\ go in too, and the exe only accepts updates signed with one of them (signing.py). Without them it can still be
-built, but it refuses every update, so a release is built with --release, which insists on them.
+built, but it refuses every update, so a release is built with --release, which insists on them. Any other exe says under About and in its
+properties that it's a test build, and from which commit.
 """
 import hashlib
 import io
 import os
 import py_compile
 import re
+import json
 import struct
 import subprocess
 import sys
+import time
 import urllib.request
 import zipfile
 import zlib
@@ -139,8 +142,25 @@ def read(*path):
         return f.read()
 
 
-def payload():
+def about_build(release):
+    """What build.txt in the exe says about it: nothing for a release, otherwise the commit, whether the code was changed since, and when."""
+    if release:
+        return {}
+
+    def git(*command):
+        try:
+            done = subprocess.run(["git", "-C", APP, *command], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return ""  # built from a downloaded copy of the code, or without Git
+        return done.stdout.strip() if done.returncode == 0 else ""
+
+    commit = git("rev-parse", "--short", "HEAD")
+    return {"commit": commit, "changed": bool(commit and git("status", "--porcelain", "--", "standalone", *FILES)), "built": int(time.time())}
+
+
+def payload(about):
     found = {name: read(APP, name) for name in FILES}
+    found["build.txt"] = json.dumps(about).encode()
     base = sys.base_prefix
     for name in ("python.exe", "pythonw.exe", "python3.dll", PY + ".dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
         found["runtime/" + name] = read(base, name)
@@ -196,13 +216,16 @@ def main():
         sys.exit("There are no keys in standalone\\keys, so this version could never be updated. Make them with signing.py first.")
     fetch_parts()
     os.makedirs(OUT, exist_ok=True)
-    packed = payload()
+    built = about_build("--release" in sys.argv)
+    packed = payload(built)
     with zipfile.ZipFile(io.BytesIO(packed)) as z:  # what's inside decides the version, not when it was packed
         inside = "".join(f"{i.filename} {i.CRC} {i.file_size}\n" for i in sorted(z.infolist(), key=lambda i: i.filename))
     version = hashlib.sha256(inside.encode()).hexdigest()[:16]
     number = app_version()
+    title = "Game-Shelf" + (f" (test build {built['commit']}{'+' if built['changed'] else ''}".rstrip() + ")" if built else "")
     about = (f'[assembly: System.Reflection.AssemblyVersion("{number}.0")]\n[assembly: System.Reflection.AssemblyFileVersion("{number}.0")]\n'
-             f'[assembly: System.Reflection.AssemblyInformationalVersion("{number}")]\n')
+             f'[assembly: System.Reflection.AssemblyInformationalVersion("{number}")]\n'  # only a number: Main.cs compares it with an update's
+             f'[assembly: System.Reflection.AssemblyTitle("{title}")]\n')
     write("app.ico", icon())
     write("payload.zip", packed)
     write("version.txt", version.encode())
@@ -210,7 +233,7 @@ def main():
     said = compile_exe(EXE, keys)
     if not keys:
         print("There are no keys in standalone\\keys yet, so this exe refuses every update.")
-    print(said + f"Built {EXE} ({os.path.getsize(EXE) / 1e6:.1f} MB)")
+    print(said + f"Built {EXE}, {title} {number} ({os.path.getsize(EXE) / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":

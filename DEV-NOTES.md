@@ -29,6 +29,8 @@ This is for trying out changes, and needs Python 3. It opens in your browser and
 
     py standalone\build.py
 
+An exe built like this says under "About and licenses" that it's a test build, with its commit and when it was built. In Explorer, the file description under its properties says the same, such as "Game-Shelf (test build 07d9826+)", where the + means that the code was changed after that commit. Only a release, built on GitHub from a tag with `--release`, shows just its version. A copy that runs from the code says that instead.
+
 This makes `standalone\Game-Shelf.exe`. It needs Python 3, 64-bit Windows and the C# compiler that comes with Windows, and internet the first time, to download Microsoft's WebView2 files from NuGet; their fingerprints are checked. To use your own build, close Game-Shelf and copy the exe over the one in your Game-Shelf folder. Using it doesn't need Python.
 
 ## The exe

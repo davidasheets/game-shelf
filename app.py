@@ -356,6 +356,20 @@ def license_texts():
     return found
 
 
+def build_info():
+    """What About says about this copy besides its version: None for a release, {"code": True} when it isn't the exe, or what build.txt says of a test build."""
+    try:
+        with open(os.path.join(HERE, "build.txt"), "rb") as f:  # only in the exe: see about_build in standalone/build.py
+            said = datafiles.parsed(f.read(10_000).decode("utf-8"))
+    except FileNotFoundError:
+        return {"code": True}
+    except (OSError, ValueError):
+        said = None
+    if said == {}:
+        return None
+    return datafiles.fitted(said if isinstance(said, dict) else {}, {"commit": "", "changed": False, "built": 0})
+
+
 def store_details():
     """What the Stores and accounts window shows."""
     out = {}
@@ -1108,7 +1122,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, {})
                 change_store(body)
             elif self.path == "/api/licenses":
-                return self.reply(200, {"version": VERSION, "licenses": license_texts()})
+                return self.reply(200, {"version": VERSION, "build": build_info(), "licenses": license_texts()})
             elif self.path == "/api/data-folder":
                 os.makedirs(DATA, exist_ok=True)
                 system.open_folder(DATA)

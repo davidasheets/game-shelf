@@ -3,7 +3,9 @@ import ast
 import importlib.util
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 import app
 import custom
@@ -46,6 +48,29 @@ def build_script():
 class Build(unittest.TestCase):
     def test_the_exe_gets_the_version_that_about_shows(self):
         self.assertEqual(build_script().app_version(), app.VERSION)
+
+    def test_a_test_build_says_so_and_a_release_does_not(self):
+        script, said = build_script(), {"rev-parse": "abc1234", "status": " M app.py"}
+        with mock.patch.object(script.subprocess, "run", lambda command, **_: mock.Mock(returncode=0, stdout=said[command[3]] + "\n")):
+            self.assertEqual(script.about_build(True), {})
+            built = script.about_build(False)
+            self.assertEqual((built["commit"], built["changed"], built["built"] > 1.7e9), ("abc1234", True, True))
+            said["status"] = ""
+            self.assertFalse(script.about_build(False)["changed"])
+        with mock.patch.object(script.subprocess, "run", side_effect=FileNotFoundError):  # no Git
+            built = script.about_build(False)
+        self.assertEqual((built["commit"], built["changed"]), ("", False))
+
+    def test_about_reads_what_the_build_said(self):
+        unknown = {"commit": "", "changed": False, "built": 0}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(app, "HERE", folder):
+            self.assertEqual(app.build_info(), {"code": True})
+            for text, wanted in (("{}", None), ('{"commit": "abc1234", "changed": true, "built": 5}', {"commit": "abc1234", "changed": True, "built": 5}),
+                                 ("", unknown), ("[]", unknown), ("{", unknown), ('{"commit": 5, "changed": "x", "built": null}', unknown)):
+                with self.subTest(text), open(os.path.join(folder, "build.txt"), "w", encoding="utf-8") as f:
+                    f.write(text)
+                    f.flush()
+                    self.assertEqual(app.build_info(), wanted)
 
     def test_every_module_the_program_uses_is_packed(self):
         packed, todo, needed = set(build_script().FILES), ["app.py"], set()

@@ -297,8 +297,8 @@ def start(folder, name, most=100):
         return f.read(most)
 
 
-def exe_version(exe):
-    script = "(Get-Item -LiteralPath $env:CHECK_EXE).VersionInfo.ProductVersion"
+def exe_property(exe, name):
+    script = f"(Get-Item -LiteralPath $env:CHECK_EXE).VersionInfo.{name}"
     return subprocess.run(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "CHECK_EXE": exe}, capture_output=True, text=True).stdout.strip()
 
 
@@ -325,7 +325,10 @@ def check_server(exe, home, data):
         texts = json.loads(text).get("licenses", [])
         number = json.loads(text).get("version")
         check("About shows a version", re.fullmatch(r"\d+\.\d+\.\d+", number or ""), str(number))
-        check("the exe's properties say the same", exe_version(exe) == number, exe_version(exe))
+        kind = json.loads(text).get("build", "missing")  # None for a release
+        check("the exe's properties say the same", exe_property(exe, "ProductVersion") == number, exe_property(exe, "ProductVersion"))
+        said = "Game-Shelf" if kind is None else f"Game-Shelf (test build {kind.get('commit')}{'+' if kind.get('changed') else ''}".rstrip() + ")" if isinstance(kind, dict) else ""
+        check("and both say whether it's a release", exe_property(exe, "FileDescription") == said, f"{exe_property(exe, 'FileDescription')} / {kind}")
         check("all four licenses are in it", status == 200 and len(texts) == 4 and all(len(x["text"]) > 500 for x in texts), text[:200])
         status, text = ask(url + "api/custom", {"action": "save", "title": "Check"}, **{"X-Token": token[1]})
         check("a game can be added and is saved", status == 200 and os.path.exists(os.path.join(data, "custom-games.json")), text[:200])
