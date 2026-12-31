@@ -1,6 +1,6 @@
-"""For games on GOG's wishlist: GOG's own prices, and Steam's number for the same game.
+"""For games on GOG's wishlist: GOG's own prices, their pages, and Steam's number for the same game.
 
-GOG gives its prices to anyone and is sent only the games' numbers. Steam's numbers come from the PCGamingWiki list on this PC (saves.py).
+GOG gives its prices and pages to anyone and is sent only the games' numbers. Steam's numbers come from the PCGamingWiki list on this PC (saves.py).
 """
 import re
 import urllib.error
@@ -14,6 +14,7 @@ import saves
 import web
 
 PRICES = "https://api.gog.com/products/prices?countryCode=US&currency=USD&ids="
+PRODUCTS = "https://api.gog.com/products?ids="
 AT_ONCE = 50
 
 
@@ -47,6 +48,21 @@ def prices(numbers):
         except (ValueError, LookupError, TypeError, AttributeError) as e:
             logs.problem()
             raise GogError("GOG's prices weren't understood. The way it gives them may have changed.") from e
+    return found
+
+
+def pages(numbers):
+    """{GOG's number: the address of its page}, as far as GOG says. Without them the buttons search for the title instead."""
+    found = {}
+    try:
+        for at in range(0, len(numbers), AT_ONCE):
+            url = PRODUCTS + urllib.parse.quote(",".join(numbers[at:at + AT_ONCE]))
+            with web.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-shelf"}), timeout=20) as reply:
+                for p in datafiles.parsed(reply.read(5_000_000)):
+                    if isinstance(p.get("slug"), str) and re.fullmatch(r"\w+", p["slug"], re.A):
+                        found[str(p["id"])] = "https://www.gog.com/en/game/" + p["slug"]
+    except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:
+        logs.note(f"GOG's pages couldn't be read: {type(e).__name__}")
     return found
 
 

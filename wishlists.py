@@ -132,5 +132,6 @@ def handle(body):
         raise WishlistError(f"{stores.LABELS[store]}'s answer wasn't understood. It may have changed.") from e
     brought = deals.bring_in(store, found, listed)
     if store == "gog":
+        deals.gog_pages()
         deals.gog_prices()
     return {**brought, **deals.public()}

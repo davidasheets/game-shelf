@@ -272,6 +272,7 @@ def check(ids=None, new=0):
     """Get today's prices for these games, or for all of them. new: how many may be looked up for the first time. Returns how many of those are left."""
     if ids is None:
         fill_steam()
+    gog_pages(ids)
     problem = gog_prices(ids)  # first, because it works while CheapShark wants a rest
     full, left = "", 0
     if ids is None:
@@ -326,6 +327,18 @@ def ask_prices(ids):
 
 def from_cheapshark(w):
     return any(d["link"].startswith(DEAL_PAGE) for d in w["deals"])
+
+
+def gog_pages(ids=None):
+    """Get the page of GOG's games that have none yet: its wishlist doesn't always give them."""
+    with lock:
+        chosen = {w["gog"] for w in wishes if w["gog"].isdigit() and not w["page"] and (ids is None or w["id"] in ids)}
+    found = gogshop.pages(sorted(chosen)) if chosen else {}
+    with lock:
+        for w in wishes:
+            w["page"] = w["page"] or found.get(w["gog"], "")
+        if found:
+            save()
 
 
 def gog_prices(ids=None):

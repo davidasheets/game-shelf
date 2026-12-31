@@ -317,6 +317,30 @@ test("Store wishlists are brought in, with a warning about games already owned",
   }finally{askWish=real;wish=before;wsort=sort;$("wsort").value=sort;localStorage.removeItem("shelfWishSort");$("winto").close();showPage("games")}
 });
 
+test("Buttons for a store say whether they open the game's page or search",()=>{
+  const before=[wish,wopen,lib.settings,give,wsort],page="https://www.gog.com/en/game/air",search="https://www.gog.com/en/games?query=Air",shark="https://www.cheapshark.com/redirect?dealID=x";
+  const buttons=more=>{
+    wish={games:[{id:"g1",ids:[],title:"Air",steam:"",thumb:"",want:null,told:false,added:1,checked:0,gogAt:0,usual:null,low:null,deals:[],from:[],page:"",...more}],daily:false,due:false};drawWish();
+    return [...$("wlist").querySelectorAll(".wacts a")].map(a=>[a.textContent,a.getAttribute("href")])};
+  const deal=(store,link)=>({store,price:3,usual:6,link}),steam="https://store.steampowered.com/search/?term=Air",app="https://store.steampowered.com/app/7",epic="https://store.epicgames.com/en-US/browse?q=Air&sortBy=relevancy&sortDir=DESC";
+  try{
+    lib.settings={};showPage("wish");
+    same(buttons({}),[["Search on Steam",steam]],"Added by hand");
+    same(buttons({from:["steam"],steam:"7"}),[["Open on Steam",app]],"From Steam: one button is enough");
+    same(buttons({from:["gog"],page}),[["Search on Steam",steam],["Open on GOG",page]],"From GOG");
+    same(buttons({from:["gog"]}),[["Search on Steam",steam],["Search on GOG",search]],"From GOG, which gave no page");
+    same(buttons({from:["gog","steam"],steam:"7",page}),[["Open on Steam",app],["Open on GOG",page]],"From both");
+    same(buttons({from:["gog"],page,gogAt:5,deals:[deal("GOG",search)]})[1],["Open on GOG",page],"Its page became known after its price");
+    same(buttons({from:["gog"],page,checked:5,deals:[deal("GOG",shark)]})[1],["Open on GOG",shark],"CheapShark's link goes to the page");
+    same($("wlist").querySelectorAll(".wacts a")[1].getAttribute("aria-label"),"Open Air on GOG","Read aloud");
+    wopen="g1";buttons({from:["gog"],gogAt:5,deals:[deal("GOG",search),deal("Steam",shark)]});
+    same([...$("wlist").querySelectorAll(".wbox a")].map(a=>a.textContent),["Search on GOG","Open deal"],"In the list of stores");wopen="";
+    lib.settings={preferredStore:"gog"};same(buttons({from:["steam"],steam:"7",page}),[["Open on GOG",page],["Open on Steam",app]],"Another preferred store");
+    lib.settings={preferredStore:"epic"};same(buttons({from:["gog"],page}),[["Search on Epic",epic],["Open on GOG",page]],"Epic");
+    showPage("give");const gift=(store,link)=>{give={...give,checked:1,hidden:[],games:[{id:"x",store,title:"Air",steam:"",link,image:"",worth:"",ends:0,starts:0,endDay:""}]};drawGive();return $("glist").querySelector('[data-key="shopx"]').textContent};
+    same([gift("epic","https://store.epicgames.com/en-US/p/air"),gift("steam",app)],["Open on Epic","Search on Epic"],"Giveaways");
+  }finally{[wish,wopen,lib.settings,give,wsort]=before;showPage("games")}
+});
 test("Only the games being checked say so",async()=>{
   const real=askWish,before=wish,sort=wsort;let now=[],finish;
   const w=(id,title)=>({id,ids:[id],title,steam:"",thumb:"",want:null,told:false,added:1,checked:0,usual:null,low:null,deals:[],from:[]});
@@ -430,6 +454,7 @@ test("One preferred store, marked under Stores and accounts, counts everywhere",
     same([sent,marks(),preferred(),shopStore()],[[["preferredStore","epic"]],["Epic Preferred"],"epic","epic"],"Marked");
     same([places()===at,document.activeElement===b("epic"),getComputedStyle(b("epic")).backgroundColor!==getComputedStyle(b("steam")).backgroundColor],[true,true,true],"Nothing moves, and its button is green");
     same([$("wlist").querySelector('[data-key="shop1"]').textContent,$("wlist").querySelector(".wgame .cpref").textContent],["Open on Epic","$4.00"],"On the wishlist");
+    wish.games[0].deals=[];drawWish();same($("wlist").querySelector('[data-key="shop1"]').textContent,"Search on Epic","Without a price its page isn't known");wish.games[0].deals=w.deals;
     $("shops").querySelector('[data-prefer="battlenet"]').click();await patient(()=>marks()[0]==="Battle.net Preferred");
     same([shopStore(),$("shops").textContent.includes("Steam is used"),places()===at],["steam",true,true],"Battle.net sells nothing else");
     sent.length=0;const start=[lib.lastView,S,viewName,keptView];lib.settings={};lib.lastView={name:"",settings:{...S,prefer:"gog"}};startView();await patient(()=>preferred()==="gog");

@@ -56,7 +56,7 @@ class Wishlists(Case):
         self.gog_page = '<b>Wishlisted by</b> <span class="user" gog-user="456">'
         self.steam = {620: "Portal 2", 70: "Half-Life"}
         self.gog = [{"id": 5, "title": "Moon", "image": "//images-1.gog-statics.com/abc"}, {"id": 6, "title": "PORTAL 2", "image": None}]
-        self.asked, self.broken, self.no_prices, self.priced = [], None, False, []
+        self.asked, self.broken, self.no_prices, self.priced, self.no_pages, self.paged = [], None, False, [], False, []
         self.wiki = {}
         self.replace(wishlists.gogshop, "steam_numbers", lambda games: {n: self.wiki[n] for n, _ in games if n in self.wiki})
         self.replace(wishlists.web, "urlopen", self.urlopen)
@@ -83,6 +83,11 @@ class Wishlists(Case):
             self.priced.append(numbers)
             found = {"_embedded": {"items": [{"_embedded": {"product": {"id": int(n)}, "prices": [{"currency": {"code": "USD"}, "basePrice": "999 USD", "finalPrice": f"{n}49 USD"}]}}
                                              for n in numbers if n != "6"]}}
+        elif url.startswith(wishlists.gogshop.PRODUCTS):
+            self.paged.append(urllib.parse.unquote(url.removeprefix(wishlists.gogshop.PRODUCTS)).split(","))
+            if self.no_pages:
+                raise OSError("no")
+            found = [{"id": int(n), "slug": {"5": "moon_game", "6": "../x"}.get(n)} for n in self.paged[-1]]
         elif url.startswith("https://www.gog.com/"):
             return io.BytesIO(self.gog_page.encode())
         else:
@@ -128,8 +133,8 @@ class Wishlists(Case):
         self.assertNotIn("76561197960265851", self.asked[1])
         self.asked.clear()
         self.bring("gog")
-        self.assertEqual((self.asked[0], len(self.asked)), ("https://www.gog.com/u/Me%20%26%20you/wishlist", 3))
-        self.assertEqual([("Me" in u, "456" in u) for u in self.asked[2:]], [(False, False)])
+        self.assertEqual((self.asked[0], len(self.asked)), ("https://www.gog.com/u/Me%20%26%20you/wishlist", 4))
+        self.assertEqual([("Me" in u, "456" in u) for u in self.asked[2:]], [(False, False)] * 2)
         self.assertTrue(self.asked[1].startswith("https://embed.gog.com/public_wishlist/456/"))
 
     def test_a_gog_page_without_a_list_says_what_to_do(self):
@@ -147,7 +152,7 @@ class Wishlists(Case):
 
     def test_every_page_of_gog_is_read(self):
         self.gog = [{"id": n, "title": f"Game {n}", "image": None} for n in range(1, 6)]
-        self.assertEqual((len(self.bring("gog")["new"]), len(self.asked)), (5, 5))
+        self.assertEqual((len(self.bring("gog")["new"]), len(self.asked)), (5, 6))
 
     def test_taken_off_there_goes_here_too(self):
         self.bring("steam")
@@ -352,6 +357,23 @@ class Wishlists(Case):
         self.assertTrue(all(w["gogAt"] and not w["checked"] for w in deals.wishes))
         deals.handle({"action": "check", "all": True})
         self.assertEqual((self.priced, self.lookups), ([["5", "6"]] * 2, []))  # and CheapShark wasn't needed
+
+    def test_a_gog_game_without_a_page_gets_it_by_its_number(self):
+        for w in self.gog:
+            w.pop("url", None)
+        self.no_pages = True
+        with self.logged("GOG's pages couldn't be read: OSError"):
+            self.bring("gog")
+        self.assertEqual([(w["page"], bool(w["gogAt"])) for w in deals.wishes], [("", True)] * 2)  # the prices came anyway
+        self.no_pages = False
+        self.paged.clear()
+        deals.handle({"action": "check", "id": "gog:5"})
+        self.assertEqual({w["id"]: w["page"] for w in deals.wishes}, {"gog:5": "https://www.gog.com/en/game/moon_game", "gog:6": ""})
+        deals.wishes.clear()
+        deals.load()
+        self.assertEqual([w["page"] for w in deals.wishes if w["id"] == "gog:5"], ["https://www.gog.com/en/game/moon_game"])
+        deals.handle({"action": "check", "all": True})
+        self.assertEqual(self.paged, [["5"], ["6"]])  # only for those that have none
 
     def test_gog_prices_come_while_cheapshark_wants_a_rest(self):
         self.no_prices = True
