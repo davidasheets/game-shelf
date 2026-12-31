@@ -1627,6 +1627,27 @@ test("Group by last played or bought date has the newest first, then the years",
   take(lib);pickIn($("group"),"added");same(heads(),["Today","2018","2015","No date"],"Bought");
   pickIn($("group"),"lastPlayed");same(heads(),["Today","2018","2015",...(rest.length?["Never played"]:[]),"No date"],"Played");
 });
+test("Series with only one game can be left out of the choices and the groups",async()=>{
+  const give=(title,...series)=>{lib.games.find(g=>g.title===title).series=series};
+  const box=()=>sideBox("series").querySelector("[data-lone]"),labels=()=>ticks("series").map(t=>t.label);
+  const made=()=>{give("Full","Pair","Single");give("Bare","Pair");give("Lent","Alone");lib.favorites=[];take(lib)};
+  made();
+  openBox("series");pickIn($("group"),"series");
+  same([box().checked,labels(),heads()],[true,["Pair","No series","Alone","Single"],["Alone","Pair","Single","No series"]],"With them");
+  const all=titles();box().click();
+  same([labels().filter(x=>x!=="No series"),heads().filter(x=>x!=="No series"),titles()],[["Pair"],["Pair","Series with one game"],all],"Without them, and no game is gone");
+  pickIn($("group"),"sort");pickIn($("sort"),"series");same(heads().at(-1),"Series with one game","Same as sort");
+  pickIn($("group"),"series");
+  await saveView("Mine");made();same(sameView("Mine"),true,"In a view");  // the answer has the games as they were
+  $("side").querySelector("[data-clear]").click();same([box().checked,sameView("Mine")],[false,true],"Clear all leaves it");
+  box().click();same([labels().includes("Single"),sameView("Mine")],[true,false],"Back again");
+  tick("series","Single");box().click();same([ticks("series").find(t=>t.label==="Single")?.input.checked,titles()],[true,["Full"]],"One that's ticked stays");
+});
+test("One game in two stores is still only one game of its series",()=>{
+  lib.games.push({...lib.games.find(g=>g.title==="Full"),id:"gog:77",store:"gog",series:[]});take(lib);S.combine=false;
+  openBox("series");same([entries.filter(g=>g.series.includes("Saga")).length>1,ticks("series").some(t=>t.label==="Saga")],[true,true],"With it");
+  sideBox("series").querySelector("[data-lone]").click();same(ticks("series").some(t=>t.label==="Saga"),false,"Without it");
+});
 test("A game's copies in other stores show the series Steam gives",()=>{
   const full=lib.games.find(g=>g.title==="Full");
   lib.games.push({...full,id:"gog:77",store:"gog",series:[]});take(lib);S.combine=false;render();

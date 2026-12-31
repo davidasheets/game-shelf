@@ -431,7 +431,7 @@ const KINDS={__proto__:null,
   status:{name:"On this PC",many:1,of:g=>[g.installed?"in":g.gone?"":"out",g.several?"dup":"",g.gone?"gone":"",g.hid?"hid":""].filter(Boolean),label:v=>HERE[v],all:()=>["in","out","dup",...["gone","hid"].filter(v=>entries.some(g=>v==="hid"?g.hid:g.gone&&(!g.hid||hiddenShown())))]},
   cats:{name:"My categories",many:1,of:g=>g.cats.length?g.allCats:[...g.allCats,UNFILED],label:v=>v===UNFILED?"No category":v+cameFrom(v),all:()=>[...shownCats(),UNFILED]},
   genres:{name:"Genre",many:1,of:g=>g.genres.length?g.genres:[""],label:v=>v||"No genre"},
-  series:{name:"Series",many:1,of:g=>g.series.length?g.series:[""],label:v=>v||"No series"},
+  series:{name:"Series",many:1,lone:"Include one-game series",of:g=>g.series.length?g.series:[""],label:v=>v||"No series"},
   features:{name:"Features",many:1,of:g=>g.features.length?g.features:[""],label:v=>v||"Not known"},
   tags:{name:"Tags",many:1,of:g=>g.tags.length?g.tags:[""],label:v=>v||"No tags"},
   rating:{name:"Age rating",unit:"years",num:g=>g.rating?g.rating.age:null},
@@ -464,7 +464,7 @@ const ORDER=Object.values(SECTIONS).flat();
 const fieldGroups=Object.entries(SECTIONS).map(([name,all])=>[name,all.map(k=>k==="status"?"installed":k).filter(k=>k in FIELDS)]);
 const WHEN={__proto__:null,any:"Any time",d30:"In the last 30 days",y1:"In the last year",o1:"Over 1 year ago",o5:"Over 5 years ago",none:""};
 const FIRST_BOXES=["store","status","cats"];
-const newBox=k=>KINDS[k].of?{k,mode:"any",on:[]}:KINDS[k].num?{k,lo:"",hi:"",blank:false}:{k,when:"any"};
+const newBox=k=>KINDS[k].of?{k,mode:"any",on:[],...(KINDS[k].lone&&{lone:true})}:KINDS[k].num?{k,lo:"",hi:"",blank:false}:{k,when:"any"};
 const backwards=f=>!f.on&&!f.when&&f.lo!==""&&f.hi!==""&&+f.lo>+f.hi;  // such as 1 to 0: marked red, and filters nothing until it's corrected
 const used=f=>f.on?f.on.length>0:f.when?f.when!=="any":(f.lo!==""||f.hi!=="")&&!backwards(f);
 function fits(f,g){
@@ -499,6 +499,7 @@ function cleanBoxes(r){
     if(f.on){f.on=[...new Set(Array.isArray(x.on)?x.on:[])].filter(v=>typeof v==="string"&&(x.k!=="store"||v in STORES)&&(x.k!=="status"||v in HERE)).map(v=>spell(x.k,v)).filter((v,i,all)=>all.indexOf(v)===i).sort();f.mode=x.mode==="none"||x.mode==="all"&&kind.many?x.mode:"any"}
     else if(f.when){if(x.when in WHEN)f.when=x.when}
     else{f.lo=num(x.lo);f.hi=num(x.hi);f.blank=x.blank===true&&!kind.full}
+    if("lone" in f)f.lone=x.lone!==false;
     list.push(f);
   }
   return list;
@@ -509,7 +510,17 @@ const hiddenShown=()=>{const f=boxOf("status");return !!f&&f.mode!=="none"&&f.on
 const only=k=>{const f=boxOf(k);return f&&f.mode!=="none"&&f.on.length===1?f.on[0]:""};
 // The category to offer renaming and so on for: the one being shown, if it's just one.
 const oneCat=()=>{const c=only("cats");return c===UNFILED?"":c};
-const clearBoxes=()=>{S.filters=S.filters.map(f=>newBox(f.k))};
+const clearBoxes=()=>{S.filters=S.filters.map(f=>({...newBox(f.k),...("lone" in f&&{lone:f.lone})}))};
+// The series to leave out of the choices and groups: those of one game, however many stores it's in, when that box is unticked.
+const LONE="Series with one game";
+function loneSeries(){
+  if(boxOf("series")?.lone!==false)return new Set();
+  const games=new Map();
+  for(const g of entries)if(!g.hid||hiddenShown())for(const s of g.series){if(!games.has(s))games.set(s,new Set());games.get(s).add(copies.get(g.id)[0].id)}
+  return new Set([...games].filter(([,all])=>all.size===1).map(([s])=>s));
+}
+let lone=new Set();
+const seriesGroups=g=>{const some=g.series.filter(s=>!lone.has(s));return some.length?some:[g.series.length?LONE:"No series"]};
 const GROUPS=[...$("group").options].map(o=>o.value),ALL_GROUPS=$("group").innerHTML;
 // Turns anything loaded from disk into a complete, valid set of settings, always in the same order.
 function clean(raw){
@@ -1298,7 +1309,7 @@ function sortGroup(g,field){
   switch(field){
     case"title":return g.sortTitle.trim().normalize("NFKD").match(/^\p{L}/u)?.[0].toUpperCase()||"Numbers and symbols";
     case"genres":return g.genres[0]||"No genre";
-    case"series":return g.series[0]||"No series";
+    case"series":return seriesGroups(g)[0];
     case"features":return g.features[0]||"Features not known";
     case"tags":return g.tags[0]||"No tags";
     case"rating":return ageGroup(g.rating);
@@ -1327,7 +1338,7 @@ function groupsFor(g){
     case"sort":return[sortGroup(g,S.sort)];
     case"category":return g.cats.length?g.cats:["No category"];
     case"genre":return g.genres.length?g.genres:["No genre"];
-    case"series":return g.series.length?g.series:["No series"];
+    case"series":return seriesGroups(g);
     case"feature":return g.features.length?g.features:["Features not known"];
     case"rating":return[ageGroup(g.rating)];
     case"store":return g.stores.map(s=>STORES[s]);
@@ -1400,10 +1411,11 @@ function render(keep){
   items=[];let heads=[];
   const loved=shown.filter(g=>g.fav),others=loved.length?shown.filter(g=>!g.fav):shown;
   if(S.group){
+    lone=loneSeries();
     const map=new Map();
     for(const g of others)for(const k of groupsFor(g)){if(!map.has(k))map.set(k,[]);map.get(k).push(g)}
-    const last=k=>k===NO_DRIVE||/^(Unknown (developer|publisher|year)|No (genre|series|category|reviews|critic score|status|score|age rating|date)|Never played|Features not known)$/.test(k),steps=Object.values(PROGRESS);
-    heads=S.group==="sort"?[...map.keys()]:[...map.keys()].sort((a,b)=>last(a)-last(b)||(S.group==="played"?PLAY.indexOf(b)-PLAY.indexOf(a):["installedAt","updatedAt"].includes(S.group)?SINCE.indexOf(a)-SINCE.indexOf(b):["lastPlayed","added"].includes(S.group)?whenRank(a)-whenRank(b)||collator.compare(a,b):S.group==="reviews"?REVIEWS.indexOf(b)-REVIEWS.indexOf(a):S.group==="installSize"?ROOM.indexOf(b)-ROOM.indexOf(a):S.group==="rating"?(parseInt(a.slice(5))||0)-(parseInt(b.slice(5))||0):S.group==="progress"?steps.indexOf(a)-steps.indexOf(b):["critics","score"].includes(S.group)?parseInt(b)-parseInt(a):S.group==="year"?b-a:collator.compare(a,b)));
+    const last=k=>k===LONE?.5:k===NO_DRIVE||/^(Unknown (developer|publisher|year)|No (genre|series|category|reviews|critic score|status|score|age rating|date)|Never played|Features not known)$/.test(k),steps=Object.values(PROGRESS);
+    heads=S.group==="sort"?[...map.keys()].sort((a,b)=>(a===LONE)-(b===LONE)):[...map.keys()].sort((a,b)=>last(a)-last(b)||(S.group==="played"?PLAY.indexOf(b)-PLAY.indexOf(a):["installedAt","updatedAt"].includes(S.group)?SINCE.indexOf(a)-SINCE.indexOf(b):["lastPlayed","added"].includes(S.group)?whenRank(a)-whenRank(b)||collator.compare(a,b):S.group==="reviews"?REVIEWS.indexOf(b)-REVIEWS.indexOf(a):S.group==="installSize"?ROOM.indexOf(b)-ROOM.indexOf(a):S.group==="rating"?(parseInt(a.slice(5))||0)-(parseInt(b.slice(5))||0):S.group==="progress"?steps.indexOf(a)-steps.indexOf(b):["critics","score"].includes(S.group)?parseInt(b)-parseInt(a):S.group==="year"?b-a:collator.compare(a,b)));
     for(const k of heads){items.push({head:k,n:map.get(k).length});items.push(...map.get(k))}
   }else if(loved.length&&others.length){heads=["Other games"];items=[{head:heads[0],n:others.length},...others]}
   else items=loved.length?[]:others;
@@ -1461,7 +1473,8 @@ function boxHtml(f){
     const count=v=>{const a=now.get(v)||0,b=all.get(v)||0;return a.toLocaleString()+(a===b?"":` (${b.toLocaleString()})`)};
     let vals=kind.all?.(),note="";
     if(!vals){
-      vals=[...all.keys()].sort((a,b)=>all.get(b)-all.get(a)||collator.compare(a,b));
+      const alone=kind.lone?loneSeries():new Set();
+      vals=[...all.keys()].filter(v=>!alone.has(v)).sort((a,b)=>all.get(b)-all.get(a)||collator.compare(a,b));
       const total=vals.length,want=(finding[k]||"").trim().toLowerCase(),limit=8;
       if(want)vals=vals.filter(v=>kind.label(v).toLowerCase().includes(want));
       const hits=vals.length;
@@ -1472,7 +1485,8 @@ function boxHtml(f){
     vals=[...f.on.filter(v=>!vals.includes(v)),...vals];
     body=`<select data-mode="${k}" data-key="m${k}" aria-label="${kind.name}: how to match">${[["any","Is any of"],...(kind.many?[["all",kind.many===1?"Has all of":kind.many]]:[]),["none","Is none of"]].map(([v,t])=>`<option value="${v}"${f.mode===v?" selected":""}>${t}</option>`).join("")}</select>`
      +(kind.all||all.size<=12?"":`<input type="text" data-find="${k}" data-key="f${k}" value="${esc(finding[k]||"")}" placeholder="Find" autocomplete="off" aria-label="Find in ${kind.name}">`)
-     +`<div data-live="o${k}">${vals.map(v=>`<label class="opt" title="${esc(kind.label(v))}"><input type="checkbox" data-tick="${k}" data-key="t${k} ${esc(v)}" value="${esc(v)}"${f.on.includes(v)?" checked":""}><span>${esc(kind.label(v))}</span><span>${count(v)}</span></label>`).join("")}${note}</div>`;
+     +`<div data-live="o${k}">${vals.map(v=>`<label class="opt" title="${esc(kind.label(v))}"><input type="checkbox" data-tick="${k}" data-key="t${k} ${esc(v)}" value="${esc(v)}"${f.on.includes(v)?" checked":""}><span>${esc(kind.label(v))}</span><span>${count(v)}</span></label>`).join("")}${note}</div>`
+     +(kind.lone?`<label class="opt"><input type="checkbox" data-lone="${k}" data-key="l${k}"${f.lone?" checked":""}><span title="Untick to leave them out of this list, and to put their games together when you group by series">${kind.lone}</span></label>`:"");
   }else if(f.when)body=`<select data-when="${k}" data-key="d${k}" aria-label="${kind.name}">${Object.entries(WHEN).map(([v,t])=>`<option value="${v}"${f.when===v?" selected":""}>${v==="none"?kind.none:t}</option>`).join("")}</select>`;
   else body=`<div class="range">${["lo","hi"].map(e=>`<input type="number" min="0" step="any" data-end="${e}" data-box="${k}" data-key="${e}${k}" value="${f[e]}" placeholder="Any"${backwards(f)?` aria-invalid="true" title="The first number is higher than the second"`:""} aria-label="${kind.name}, ${e==="lo"?"from":"to"}${kind.unit&&" ("+kind.unit+")"}">`).join("<span>to</span>")}${kind.unit&&`<span>${kind.unit}</span>`}</div>`
    +(kind.full?"":`<label class="opt"><input type="checkbox" data-blank="${k}" data-key="b${k}"${f.blank?" checked":""}><span title="${kind.without||"Also show games without one"}">${kind.without||"Also show games without one"}</span></label>`);
@@ -1514,7 +1528,7 @@ const cameFrom=name=>{const from=lib.categorySources[name];return from?.length?`
 const isHidden=name=>lib.hidden.includes(name);
 const shownCats=()=>Object.keys(lib.categories).filter(n=>!isHidden(n)).sort(collator.compare);
 // Empty boxes and their order don't make a view different.
-const viewText=s=>JSON.stringify({...s,filters:s.filters.filter(used).sort((a,b)=>a.k<b.k?-1:1)});
+const viewText=s=>JSON.stringify({...s,filters:s.filters.filter(f=>used(f)||f.lone===false).sort((a,b)=>a.k<b.k?-1:1)});
 const sameView=name=>{const v=clean(lib.views[name]);return !lacking(v).length&&viewText(allowed(v))===viewText(clean(S))};
 const progressOptions=now=>`<option value=""${now===""?" selected":""}>No status</option>`+STEPS.map(k=>`<option value="${k}"${now===k?" selected":""}>${esc(PROGRESS[k])}</option>`).join("");
 const scoreOptions=now=>`<option value=""${now===null?" selected":""}>No score</option>`+Array.from({length:TOP_SCORE},(_,i)=>TOP_SCORE-i).map(n=>`<option value="${n}"${now===n?" selected":""}>${n}</option>`).join("");
@@ -2060,6 +2074,7 @@ $("side").addEventListener("change",e=>{
   if(d.tick){const f=boxOf(d.tick);f.on=(t.checked?[...f.on,t.value]:f.on.filter(v=>v!==t.value)).sort()}
   else if(d.mode)boxOf(d.mode).mode=t.value;
   else if(d.when)boxOf(d.when).when=t.value;
+  else if(d.lone)boxOf(d.lone).lone=t.checked;
   else if(d.blank)boxOf(d.blank).blank=t.checked;
   else return;
   render();
