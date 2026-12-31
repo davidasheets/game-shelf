@@ -267,7 +267,8 @@ def check_window(exe, home):
         check("the window is there", wait(20, lambda: "Game-Shelf" in windows(process)), str(list(windows(process))))
         check("the window shows the page", wait(40, lambda: drawing(home)))
         check("the window's stored files have a limit", drawing(home, "--disk-cache-size=314572800"))
-        check("the page keeps what it shows for next time", wait(20, lambda: os.path.exists(os.path.join(home, "last-view.json"))))
+        kept = wait(60, lambda: os.path.exists(os.path.join(home, "last-view.json")))
+        check("the page keeps what it shows for next time", kept, "" if kept else found_instead(home, process))
         check("a first start offers the quick start", '"quickStart": true' in start(home, "store-settings.json", 5000))
         time.sleep(3)
         check("it's still running", process.poll() is None)
@@ -278,6 +279,17 @@ def check_window(exe, home):
         if process.poll() is None:
             process.kill()
             process.wait()
+
+
+def found_instead(home, process):
+    """What there is when the page doesn't do its part, for whoever reads this on GitHub, where it can't be looked at."""
+    script = "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine.Contains($env:CHECK_FOLDER) } | ForEach-Object { if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'main' } }"
+    parts = subprocess.run(["powershell", "-NoProfile", "-Command", script], env={**os.environ, "CHECK_FOLDER": home}, capture_output=True, text=True).stdout.split()
+    try:
+        log = start(home, "log.txt", 5000)
+    except OSError as e:
+        log = str(e)
+    return f"\nfiles: {sorted(os.listdir(home))}\nwindows: {list(windows(process))}\nparts of WebView2: {parts}\nlog:\n{log}"
 
 
 def start(folder, name, most=100):

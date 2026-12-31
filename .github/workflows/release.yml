@@ -38,7 +38,7 @@ jobs:
         run: python -B standalone/build.py ${{ github.event_name == 'push' && '--release' || '' }}  # a release has to have the keys for updates in it
 
       - name: Check that it works
-        run: python -B standalone/check.py
+        run: python -B standalone/check.py --show  # nobody sees the windows here, and on the hidden desktop the page saved nothing here
 
       - name: Make the draft release
         if: github.event_name == 'push'

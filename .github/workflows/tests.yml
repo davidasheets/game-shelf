@@ -43,4 +43,4 @@ jobs:
         run: python -B standalone/build.py  # only to be checked: it's kept nowhere, and accepts no updates without the keys
 
       - name: Check that it works
-        run: python -B standalone/check.py
+        run: python -B standalone/check.py --show  # nobody sees the windows here, and on the hidden desktop the page saved nothing here
