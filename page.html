@@ -2432,18 +2432,18 @@ const LOOKUPS={
     gets:"From GitHub, one list of save folders and wiki pages for every game PCGamingWiki knows, about 2.5 MB. Game-Shelf also fetches a newer one by itself once a week, unless you turn that off in Settings.",
     fills:a=>["No filters. It gives save folders, PCGamingWiki links and the Steam numbers of other stores' games."],also:a=>[`${a.covered.toLocaleString()} of your ${count(a.games)} are in the list.`]},
   reviews:{short:"Steam reviews",name:"Get Steam reviews for other stores' games",sends:"To Steam, for games you don't own there: their Steam numbers, or their titles where no number is known.",
-    gets:"From Steam, the player reviews, and the Steam numbers that age ratings and details need. It takes a minute or two.",
+    gets:"From Steam, the player reviews, and the Steam numbers that age ratings and details need.",
     fills:a=>[a.could&&`Reviews for up to ${count(a.could)}.`],also:a=>[a.nothing&&`${count(a.nothing)} looked up before, without a result.`],
     needs:all=>all.saves.at?"":"Refresh the PCGamingWiki save information first. It has the Steam numbers."},
   sizes:{short:"GOG install sizes",name:"Get install sizes for GOG games",sends:"To GOG: which of your GOG games it is about.",
-    gets:"From GOG, a small public file for each game. It takes a few minutes the first time, and later only fetches games with a new version or other add-ons.",
+    gets:"From GOG, a small public file for each game. After the first time, it only fetches games with a new version or other add-ons.",
     fills:a=>[a.could&&`Install sizes for up to ${count(a.could)}.`,a.newer&&`Newer sizes for ${count(a.newer)}.`],also:a=>[a.nothing&&`GOG has no size for ${count(a.nothing)}.`]},
   details:{short:"age ratings and details",name:"Get age ratings and missing details",sends:"To GOG and Steam: their own numbers for your games, and no titles.",
-    gets:"From GOG, age ratings, features and tags. From Steam, age ratings, and the publisher, release year and tags of Epic games. It takes a minute or two the first time, and later only asks about new games and ones last looked up over half a year ago.",
+    gets:"From GOG, age ratings, features and tags. From Steam, age ratings, and the publisher, release year and tags of Epic games. After the first time, it only asks about new games and ones last looked up over half a year ago.",
     fills:a=>[a.rating&&`Age ratings for up to ${count(a.rating)}.`,a.features&&`Features and tags for up to ${count(a.features,"GOG game")}.`,a.borrowed&&`Publisher, release year and tags for up to ${count(a.borrowed,"Epic game")}.`],
     also:(a,all)=>[a.nothing&&`${count(a.nothing)} looked up before, without an age rating.`,a.waiting&&`${count(a.waiting)} can't be looked up yet, because no Steam number is known.${all.reviews.at?"":" Get Steam reviews first to find more of them."}`]},
   dlc:{short:"DLC names and prices",name:"Get names and prices of DLC you don't own",sends:"To Steam and GOG: their own numbers for that DLC, and no titles.",
-    gets:"From Steam and GOG, the names, the prices in US dollars, and which are for sale. It takes about a minute the first time, and later only asks about new DLC and what was last looked up over a month ago. Epic doesn't give names.",
+    gets:"From Steam and GOG, the names, the prices in US dollars, and which are for sale. After the first time, it only asks about new DLC and what was last looked up over a month ago. Epic doesn't give names.",
     fills:a=>[a.could&&`Names and prices for up to ${a.could.toLocaleString()} DLC, in the windows of their games.`,a.again&&`News about ${a.again.toLocaleString()} DLC last looked up over a month ago.`],
     also:a=>[a.nothing&&`${a.nothing.toLocaleString()} looked up before ${a.nothing===1?"isn't":"aren't"} for sale.`]},
 };
@@ -2451,12 +2451,12 @@ const fetched=at=>at===null?"Date not known":!at?"Never":new Date(at*1000).toLoc
 let online=null; // what the server said last, with "about" from when the window was drawn
 const onlineSays=s=>s.now?`${s.message}…${s.total?` ${Math.floor(100*s.done/s.total)}%`:""}`:"";
 function drawLookups(){
-  const d=$("lookups"),{about}=online,focus=d.contains(document.activeElement)&&document.activeElement.dataset.get;
+  const d=$("lookups"),{about,seconds={}}=online,total=Object.values(seconds).reduce((n,s)=>n+s,0),focus=d.contains(document.activeElement)&&document.activeElement.dataset.get;
   d.innerHTML=`<h2 id="lutitle">Get online information</h2><p class="meta" style="margin:0">This is what the launchers don't keep on this PC. Apart from the weekly PCGamingWiki list, nothing here is looked up until you press a button, and no account details are ever sent.</p>`
    +Object.entries(LOOKUPS).map(([k,x])=>{
     const found=x.fills(about[k]).filter(Boolean),fills=[...(found.length?found:["Nothing new."]),...x.also(about[k],about).filter(Boolean)];
-    return `<section aria-label="${esc(x.name)}"><button class="btn" data-get="${k}">${esc(x.name)}</button><dl><dt>Sends</dt><dd>${esc(x.sends)}</dd><dt>Downloads</dt><dd>${esc(x.gets)}</dd><dt>Last fetched</dt><dd>${fetched(about[k].at)}</dd><dt>Could fill in</dt><dd>${fills.map(esc).join("<br>")}</dd></dl><p role="status" data-said="${k}"></p></section>`}).join("")
-   +`<div class="acts"><button class="btn main" data-get="all" title="All five, in this order">Get everything</button><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
+    return `<section aria-label="${esc(x.name)}"><button class="btn" data-get="${k}">${esc(x.name)}</button><dl><dt>Sends</dt><dd>${esc(x.sends)}</dd><dt>Downloads</dt><dd>${esc(x.gets)}</dd><dt>Last fetched</dt><dd>${fetched(about[k].at)}</dd><dt>Could fill in</dt><dd>${fills.map(esc).join("<br>")}</dd>${seconds[k]?`<dt>Usually takes</dt><dd>${duration(seconds[k]).replace(/^./,c=>c.toUpperCase())}</dd>`:""}</dl><p role="status" data-said="${k}"></p></section>`}).join("")
+   +`<div class="acts"><button class="btn main" data-get="all" title="All five, in this order">Get everything</button>${total?`<span class="meta" style="align-self:center">Usually takes ${duration(total)}</span>`:""}<button class="btn" data-close style="margin-left:auto">Close</button></div>`;
   showLookups();
   if(focus)d.querySelector(`[data-get="${focus}"]:not(:disabled),[data-close]`).focus();
 }
@@ -2600,7 +2600,7 @@ async function quickStart(pause=500){
     if(todo.length&&d.open){
       show(`${top}<h3>Get more details about your games online?</h3><p>The launchers don't keep everything on this PC. Game-Shelf can fill in the rest from:</p>
        <ul>${sites.map(([name,,text])=>`<li><b>${name}</b>: ${text()}</li>`).join("")}</ul>
-       <p>For your ${count(here().length)} this takes <b>${duration(total)}</b>, and you can use Game-Shelf meanwhile.</p><p class="meta">No account details are sent. You can also do this later, with Get online information in the settings menu.</p>`);
+       <p>For your ${count(here().length)} this usually takes <b>${duration(total)}</b>, and you can use Game-Shelf meanwhile.</p><p class="meta">No account details are sent. You can also do this later, with Get online information in the settings menu.</p>`);
       const yes=await choose("Get the details","Not now");
       await api("quick-start",{action:"done",getting:yes&&todo.includes("saves")}).catch(()=>{});  // all questions are answered, so this window never comes back
       if(yes){
@@ -2636,7 +2636,7 @@ async function offerToGoOn(){
   const {unfinished,seconds,now,over}=await api("online",{about:true}),ks=Object.keys(unfinished);
   if(now||!ks.length)return;
   const what=ks.map(k=>{const {total,left}=unfinished[k],done=total-left;return LOOKUPS[k].short+(done>0?` (${done.toLocaleString()} of ${total.toLocaleString()} done)`:"")});
-  const yes=await ask({title:"Continue getting online information?",text:`Game-Shelf was closed before it had everything you asked for. ${over?"It was updated since, so this starts from the beginning. To get:":"What it had by then is kept. Still to get:"} ${listOf(what)}. That takes ${duration(ks.reduce((n,k)=>n+seconds[k],0))}, and you can use Game-Shelf meanwhile.`,ok:"Continue",no:"Don't continue"});
+  const yes=await ask({title:"Continue getting online information?",text:`Game-Shelf was closed before it had everything you asked for. ${over?"It was updated since, so this starts from the beginning. To get:":"What it had by then is kept. Still to get:"} ${listOf(what)}. That usually takes ${duration(ks.reduce((n,k)=>n+seconds[k],0))}, and you can use Game-Shelf meanwhile.`,ok:"Continue",no:"Don't continue"});
   const said=await api("online",yes?{start:ks}:{action:"forget"});
   if(yes){online={about:online?.about,...said};followOnline()}else toast("You can still get the rest with Get online information in the settings menu.");
 }

@@ -1071,16 +1071,19 @@ const cardOf=k=>[...$("lookups").querySelector(`[data-get="${k}"]`).closest("sec
 test("Get online information says what each look-up sends, downloads and could fill in",async()=>{
   const real=api;let about=ABOUT_ONLINE;
   try{
-    api=async()=>nowOnline({about});
+    let seconds={saves:10,reviews:80,sizes:200,details:0,dlc:0};const total=()=>$("lookups").querySelector(".acts .meta")?.textContent;
+    api=async()=>nowOnline({about,seconds});
     await $("online").onclick();
+    same([["saves","reviews","sizes","details"].map(k=>cardOf(k)[4]),total()],[["Less than a minute","About a minute","About 3 minutes",undefined],"Usually takes about 5 minutes"],"How long");
     same([...$("lookups").querySelectorAll("section button")].map(b=>[b.dataset.get,b.disabled]),[["saves",false],["reviews",false],["sizes",false],["details",false],["dlc",false]],"Buttons");
     if(cardOf("saves")[2]!==new Date(17e11).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}))throw Error("Date: "+cardOf("saves")[2]);
-    same(["reviews","sizes"].map(k=>cardOf(k).slice(2)),[["Never","Reviews for up to 1,500 games."],["Date not known","Install sizes for up to 1 game.\nNewer sizes for 3 games.\nGOG has no size for 4 games."]],"Counts");
+    same(["reviews","sizes"].map(k=>cardOf(k).slice(2,4)),[["Never","Reviews for up to 1,500 games."],["Date not known","Install sizes for up to 1 game.\nNewer sizes for 3 games.\nGOG has no size for 4 games."]],"Counts");
     same(cardOf("details")[3].split("\n"),["Age ratings for up to 3,000 games.","Features and tags for up to 5 GOG games.","Publisher, release year and tags for up to 6 Epic games.",
       "7 games can't be looked up yet, because no Steam number is known. Get Steam reviews first to find more of them."],"Details");
     same(cardOf("dlc")[3].split("\n"),["Names and prices for up to 4,000 DLC, in the windows of their games.","News about 5 DLC last looked up over a month ago.","1 looked up before isn't for sale."],"DLC");
     about={...ABOUT_ONLINE,saves:{at:0,games:9,covered:0},sizes:{at:5,games:9,known:9,could:0,newer:0,nothing:0}};
-    $("lookups").close();await $("online").onclick();
+    seconds={};$("lookups").close();await $("online").onclick();
+    same(total(),undefined,"Nothing to say");
     same([cardOf("sizes")[3],$("lookups").querySelector('[data-get="reviews"]').disabled,$("lookups").querySelector('[data-said="reviews"]').textContent.includes("first")],["Nothing new.",true,true],"Without the list");
   }finally{api=real;$("lookups").close();online=null}
 });

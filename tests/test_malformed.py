@@ -46,7 +46,7 @@ GOOD = {
     "save-locations.json": {"checked": 1.5, "etag": "x", "games": {"Moon": {"ids": ["gog:1"], "also": [], "files": {}}}},
     "settings.json": {"messages": "10", "skippedVersion": "1.3.0", "preferredStore": "gog", "saveList": "asked"},
     "steam-reviews.json": {"checked": 1, "games": {"gog:1": {"app": 4, "name": "Moon", "percent": 80, "level": 8, "count": 9}}, "none": ["steam:2"], "part": {"since": 1700000000, "ids": ["gog:1"]}},
-    "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True, "quickStart": True, "lookups": {"version": app.VERSION, "since": 5, "left": {"saves": 0, "reviews": 9, "sizes": 5, "details": 0, "dlc": 7}}},
+    "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "switched": ["steam"], "sharingChecked": True, "quickStart": True, "lookups": {"version": app.VERSION, "since": 5, "left": {"saves": 0, "reviews": 9, "sizes": 5, "details": 0, "dlc": 7}}, "pace": {"files": {"seconds": .2, "count": 9}}},
     "turned-off.json": {"options": ["store"]},
     "views.json": {"All": {"q": ""}},
     "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "from": ["steam"], "gog": "3", "gogAt": 7, "low": [1.5, 1700000000], "ownSeen": True, "usual": 9, "page": "https://www.gog.com/game/star", "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}]}],
@@ -155,7 +155,7 @@ class Malformed(Files):
         self.assertEqual(GOOD.keys(), datafiles.FORMATS.keys())
         tried = {(name, where.partition("=")[0]) for name in GOOD for where, _ in spoiled(GOOD[name])}
         for name, field in (("store-settings.json", "quickStart"), ("store-settings.json", "lookups"), ("store-settings.json", "lookups.version"), ("store-settings.json", "lookups.since"), ("store-settings.json", "lookups.left"),
-                            ("store-settings.json", "lookups.left.sizes"), ("steam-reviews.json", "part"), ("steam-reviews.json", "part.since"), ("steam-reviews.json", "part.ids"), ("steam-reviews.json", "part.ids.0")):
+                            ("store-settings.json", "lookups.left.sizes"), ("store-settings.json", "pace"), ("store-settings.json", "pace.files.seconds"), ("steam-reviews.json", "part"), ("steam-reviews.json", "part.since"), ("steam-reviews.json", "part.ids"), ("steam-reviews.json", "part.ids.0")):
             self.assertIn((name, field), tried)
         self.all_good()
         sent = self.start()

@@ -3,6 +3,7 @@
 Run it with "Start Game-Shelf.bat", or: py app.py [--no-browser]
 It listens on this PC only and stops by itself a few minutes after the page is closed.
 """
+import contextlib
 import json
 import mimetypes
 import os
@@ -27,6 +28,7 @@ import giveaways
 import loaders
 import logs
 import online
+import pace
 import reviews
 import saves
 import settings
@@ -250,6 +252,7 @@ def load_store_settings():
     global sharing_checked
     sharing_checked = saved.get("sharingChecked") is True
     lookups = datafiles.fitted(saved["lookups"], {"version": "", "since": 0, "left": {}}) if isinstance(saved.get("lookups"), dict) else {"version": "", "since": 0, "left": {}}
+    pace.load(saved.get("pace"))
     asked = lookups["left"]
     online.begun.update(version=lookups["version"], since=lookups["since"], over=False)
     online.unfinished.clear()
@@ -265,7 +268,8 @@ def load_store_settings():
 
 def save_store_settings():
     save_json(STORE_SETTINGS, {"folders": stores.chosen_folders, "accounts": accounts, "switched": sorted(switched),
-                               "sharingChecked": sharing_checked, "quickStart": quick["due"], "lookups": {"version": online.begun["version"], "since": online.begun["since"], "left": dict(online.unfinished)}})
+                               "sharingChecked": sharing_checked, "quickStart": quick["due"], "lookups": {"version": online.begun["version"], "since": online.begun["since"], "left": dict(online.unfinished)},
+                               "pace": pace.saved()})
 
 
 def keep_unfinished():
@@ -1389,7 +1393,9 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     sys.stdout.flush()
-    lock.acquire(timeout=3)  # so no change is cut off halfway
+    if lock.acquire(timeout=3) and online.state["now"]:  # so no change is cut off halfway
+        with contextlib.suppress(Exception):
+            save_store_settings()  # how long the requests took so far, for the offer to go on
     # Not sys.exit: the thread that waits for the window can make that crash, and the window needs this code. It would also wait for
     # downloads, and cut a look-up off with an error, as if it had ended. Like this it's still unfinished, and the page offers to go on.
     os._exit(updates.RESTART if updates.restart else 0)

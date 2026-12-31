@@ -28,6 +28,7 @@ class AppCase(Case):
     def setUp(self):
         super().setUp()
         self.addCleanup(app.wait_for_sizes)  # it may still be saving
+        self.replace(app.pace, "usual", {})
         for kept in (app.games, app.errors, app.sizes, app.measured, app.categories, app.views, app.last_view, app.turned_off, app.chosen, app.favorites, app.my_details, app.chosen_loaders, app.accounts, app.switched,
                      app.hidden, app.imported, app.imported_notes, app.epic_names, custom.mine):
             kept.clear()

@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import datafiles
 import logs
+import pace
 import reviews
 import sizes
 import steam_tags
@@ -158,7 +159,8 @@ def ask_gog(numbers):
     def one(number):
         if not failed:  # stop asking once a request has failed for good
             try:
-                page = sizes.fetch(PAGE.format(number))  # None if GOG has no page for it any more
+                with pace.timed("files"):
+                    page = sizes.fetch(PAGE.format(number))  # None if GOG has no page for it any more
                 found[number] = {"checked": int(time.time()), **from_gog(page if isinstance(page, dict) else {})}
             except sizes.LookupFailed as e:
                 failed.append(str(e))
@@ -166,7 +168,7 @@ def ask_gog(numbers):
                 found[number] = {"checked": int(time.time()), "features": [], "tags": [], "rating": None}
         step("Getting GOG details")
 
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(sizes.THREADS) as pool:
         for at in range(0, len(ask), BATCH):
             list(pool.map(one, ask[at:at + BATCH]))
             if found:
@@ -180,7 +182,8 @@ def ask_about(apps, country):
     """{number: Steam's answer about it}"""
     query = {"ids": [{"appid": int(a)} for a in apps], "context": {"language": "english", "country_code": country},
              "data_request": {"include_ratings": True, "include_release": True, "include_basic_info": True, "include_tag_count": 20}}
-    reply = reviews.fetch(reviews.ITEMS + urllib.parse.urlencode({"input_json": json.dumps(query, separators=(",", ":"))}))
+    with pace.timed("items" if len(apps) == BATCH else ""):
+        reply = reviews.fetch(reviews.ITEMS + urllib.parse.urlencode({"input_json": json.dumps(query, separators=(",", ":"))}))
     return {str(i["appid"]): i for i in (reply.get("response") or {}).get("store_items") or [] if i.get("appid")}
 
 

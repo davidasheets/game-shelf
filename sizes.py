@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import datafiles
 import logs
+import pace
 import store_epic
 import store_gog
 import stores
@@ -26,6 +27,7 @@ FILE = os.path.join(
 lock = threading.Lock()
 table = {"gog": {}, "epic": {}, "checked": 0}  # epic: {name: bytes}, checked: when GOG was asked last
 # gog: {number: [address of the file, bytes, add-ons counted, add-ons not owned then]}
+THREADS = 4
 AT_ONCE = 100  # games, before what was found is saved
 state = {"done": 0, "total": 0, "message": "", "error": ""}
 
@@ -145,7 +147,8 @@ def look_up(games):
     def one(number):
         if not failed:  # stop asking once a request has failed for good
             try:
-                details = fetch(links[number])
+                with pace.timed("files"):
+                    details = fetch(links[number])
                 details = details if isinstance(details, dict) else {}
                 extra = store_gog.add_ons(details, number)
                 found[number] = [links[number], store_gog.total(details, number, owned), sorted(extra & owned), sorted(extra - owned)]
@@ -156,7 +159,7 @@ def look_up(games):
         with lock:
             state["done"] += 1
 
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(THREADS) as pool:
         for at in range(0, len(ask), AT_ONCE):
             list(pool.map(one, ask[at:at + AT_ONCE]))
             if found:  # what did arrive is kept, so trying again goes on from there

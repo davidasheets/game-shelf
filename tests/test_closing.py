@@ -115,6 +115,8 @@ class Closing(Case):
             process.stdin.close()  # what the window does
             self.assertEqual(process.wait(20), 0)
             self.assertLess(time.monotonic() - started, 4)  # after that the window would end it by force
+            if name == "sizes":
+                self.assertGreater(datafiles.load(os.path.join(folder, "store-settings.json"))["pace"]["files"]["count"], 20)  # for how long the rest takes
         process.wait(20)
         os.remove(os.path.join(folder, "asked.txt"))
         settings = os.path.join(folder, "store-settings.json")

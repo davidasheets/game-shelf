@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import datafiles
 import logs
+import pace
 import saves
 import web
 
@@ -23,6 +24,7 @@ FILE = os.path.join(
 SEARCH = "https://store.steampowered.com/api/storesearch/?"
 ITEMS = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?"
 BATCH = 50
+THREADS = 3
 AT_ONCE = 100  # games, before what was found is saved
 PART_KEPT = 7 * 86400
 
@@ -111,13 +113,16 @@ def fits(one, other):
 def search(title):
     query = urllib.parse.urlencode({"term": re.sub("[™®©]", "", title), "l": "english", "cc": "US"})
     key = saves.title_key(title)
-    return [int(i["id"]) for i in fetch(SEARCH + query).get("items") or [] if saves.title_key(i.get("name", "")) == key]
+    with pace.timed("search"):
+        found = fetch(SEARCH + query)
+    return [int(i["id"]) for i in found.get("items") or [] if saves.title_key(i.get("name", "")) == key]
 
 
 def details(apps):
     query = {"ids": [{"appid": a} for a in apps], "context": {"language": "english", "country_code": "US"},
              "data_request": {"include_reviews": True}}
-    reply = fetch(ITEMS + urllib.parse.urlencode({"input_json": json.dumps(query, separators=(",", ":"))}))
+    with pace.timed("items" if len(apps) == BATCH else ""):  # a few games take less, and would make the usual time too short
+        reply = fetch(ITEMS + urllib.parse.urlencode({"input_json": json.dumps(query, separators=(",", ":"))}))
     return {i["appid"]: i for i in reply.get("response", {}).get("store_items") or [] if i.get("appid")}
 
 
@@ -139,8 +144,9 @@ def best(apps, names, info, main=()):
 
 
 def to_search(games):
-    """For how many games Steam has to be searched by title. A guess while the PCGamingWiki list isn't here."""
-    groups = wanted(games)
+    """For how many games Steam still has to be searched by title. A guess while the PCGamingWiki list isn't here."""
+    done = begun()
+    groups = {key: group for key, group in wanted(games).items() if not done.issuperset(g["id"] for g in group)}
     if not saves.by_id:
         return len(groups) // 3
     known = numbers()
@@ -217,7 +223,7 @@ def find(groups, known):
                 failed.append(str(e))
         step("Getting Steam reviews")
 
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(THREADS) as pool:
         list(pool.map(one, groups))
     if failed:
         raise LookupFailed(failed[0])

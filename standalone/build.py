@@ -30,7 +30,7 @@ OUT = os.path.join(HERE, "build")
 EXE = os.path.join(HERE, "Game-Shelf.exe")
 PARTS = os.path.join(HERE, "webview2")
 CSC = os.path.expandvars(r"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe")  # the C# compiler that comes with Windows
-FILES = ["addons.py", "app.py", "custom.py", "datafiles.py", "deals.py", "details.py", "export.py", "findgames.py", "gameinfo.py", "giveaways.py", "loaders.py", "logs.py", "online.py", "reviews.py", "saves.py", "settings.py", "sizes.py",
+FILES = ["addons.py", "app.py", "custom.py", "datafiles.py", "deals.py", "details.py", "export.py", "findgames.py", "gameinfo.py", "giveaways.py", "loaders.py", "logs.py", "online.py", "pace.py", "reviews.py", "saves.py", "settings.py", "sizes.py",
          "store_common.py", "store_battlenet.py", "store_epic.py", "store_gog.py", "store_steam.py", "steam_tags.py", "stores.py", "system.py", "updates.py", "web.py", "windows.py", "wishlists.py", "gogshop.py", "page.html", "README.md", "LICENSE.txt"]
 SKIP = {"test", "idlelib", "tkinter", "turtledemo", "ensurepip", "site-packages", "__pycache__", "pydoc_data", "venv"}  # of Python's library
 PY = f"python{sys.version_info.major}{sys.version_info.minor}"

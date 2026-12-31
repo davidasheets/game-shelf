@@ -10,6 +10,7 @@ import addons
 import datafiles
 import gameinfo
 import logs
+import pace
 import reviews
 import saves
 import sizes
@@ -17,7 +18,8 @@ import stores
 
 
 def get_saves(games):
-    found = saves.update_now()
+    with pace.timed("list"):
+        found = saves.update_now()
     changed = f"{found['changed']:,} changed." if found["changed"] else "Nothing has changed since last time."
     return f"Save information downloaded for {found['games']:,} games. {changed}"
 
@@ -137,17 +139,22 @@ def status():
 def seconds(games):
     """{look-up: about how long it would take now}, or 0 when there's nothing for it to get. Only used to say what to expect.
 
-    Counted in requests, at two to three times what each took on a fast connection in December 2026.
+    Counted in requests, at what each usually takes on this PC; see pace.py.
     """
     asked = about(games)
     here = {g["store"] for g in games if not g["gone"]}
     dlc = {store: len(addons.due(store, numbers)) for store, numbers in addons.wanted(games).items()}
-    searches, known = reviews.to_search(games), asked["reviews"]["could"]
-    return {"saves": 10 if here - {"custom"} else 0,
-            "reviews": round(5 + searches * .15 + known / reviews.BATCH) if known else 0,
-            "sizes": round(2 + (asked["sizes"]["could"] + asked["sizes"]["newer"]) * .12) if asked["sizes"]["could"] + asked["sizes"]["newer"] else 0,
-            "details": round(2 + asked["details"]["features"] * .12 + len(games) / gameinfo.BATCH * 1.5) if here - {"custom"} else 0,
-            "dlc": round(2 + dlc["steam"] / addons.BATCH["steam"] * 1.5 + dlc["gog"] / addons.BATCH["gog"] * 3) if any(dlc.values()) else 0}
+    known = reviews.left(games) if asked["reviews"]["could"] or reviews.begun() else 0
+    searches = reviews.to_search(games) if known else 0
+    pages = asked["details"]["features"]
+    # Reviews find many of the Steam numbers that the details need, so before those it could be any game.
+    numbered = max(0, gameinfo.left(games) - pages) if reviews.table["checked"] else len(games)
+    search, items, file = pace.seconds("search"), pace.seconds("items"), pace.seconds("files") / sizes.THREADS
+    return {"saves": round(max(1, pace.seconds("list"))) if here - {"custom"} else 0,
+            "reviews": round(5 + searches * search / reviews.THREADS + known / reviews.BATCH * items) if known else 0,
+            "sizes": round(2 + (asked["sizes"]["could"] + asked["sizes"]["newer"]) * file) if asked["sizes"]["could"] + asked["sizes"]["newer"] else 0,
+            "details": round(2 + pages * file + numbered / gameinfo.BATCH * items * 1.5) if here - {"custom"} and pages + numbered else 0,
+            "dlc": round(2 + dlc["steam"] / addons.BATCH["steam"] * items * 1.5 + dlc["gog"] / addons.BATCH["gog"] * pace.seconds("names") * 2) if any(dlc.values()) else 0}
 
 
 def about(games):

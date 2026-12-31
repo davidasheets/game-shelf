@@ -12,6 +12,7 @@ import urllib.parse
 
 import datafiles
 import gogshop
+import pace
 import reviews
 import sizes
 from store_common import tidy
@@ -130,7 +131,8 @@ def add_to(public, ignore_unsold=False):
 def steam_items(numbers):
     """What Steam says about these, without the ones it doesn't show."""
     query = {"ids": [{"appid": int(n)} for n in numbers], "context": {"language": "english", "country_code": "US"}, "data_request": {}}
-    reply = reviews.fetch(reviews.ITEMS + urllib.parse.urlencode({"input_json": json.dumps(query, separators=(",", ":"))}))
+    with pace.timed("items" if len(numbers) == BATCH["steam"] else ""):
+        reply = reviews.fetch(reviews.ITEMS + urllib.parse.urlencode({"input_json": json.dumps(query, separators=(",", ":"))}))
     items = (reply.get("response") or {}).get("store_items")
     if not isinstance(items, list):
         raise reviews.LookupFailed("Steam's answer wasn't understood.")
@@ -184,7 +186,8 @@ def update_prices(ids):
 
 
 def ask_gog(numbers):
-    items = sizes.fetch(NAMES + urllib.parse.quote(",".join(numbers)))
+    with pace.timed("names" if len(numbers) == BATCH["gog"] else ""):
+        items = sizes.fetch(NAMES + urllib.parse.quote(",".join(numbers)))
     if not isinstance(items, list):
         raise sizes.LookupFailed("GOG's answer wasn't understood.")
     try:
