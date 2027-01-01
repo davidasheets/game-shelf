@@ -121,16 +121,18 @@ def end_with(pid, code):
     kernel.CloseHandle(handle)
 
 
-def check_update(built, place):
-    """Put another version in place of this one, the way the server asks for it: by ending with the code 5.
+def check_update(built, place, plain):
+    """plain: a folder for the keys made here, since OpenSSL can't open a path in another alphabet. The exe itself can.
+
+    Put another version in place of this one, the way the server asks for it: by ending with the code 5.
 
     The built exe has to refuse one that's signed with keys made here. A copy that differs only in accepting those keys shows the rest.
     """
     words = "only for this check"
     for name in ("keys", "public", "ours"):
-        os.makedirs(os.path.join(place, name))
-    keys = {kind: signing.make_key(kind, os.path.join(place, "keys"), words, os.path.join(place, "public")) for kind in signing.KINDS}
-    public = signing.public_keys(os.path.join(place, "public"))
+        os.makedirs(os.path.join(place if name == "ours" else plain, name))
+    keys = {kind: signing.make_key(kind, os.path.join(plain, "keys"), words, os.path.join(plain, "public")) for kind in signing.KINDS}
+    public = signing.public_keys(os.path.join(plain, "public"))
     exe = os.path.join(place, "ours", "Game-Shelf.exe")
     build.compile_exe(exe, public)
     signed = lambda kind, data: signing.signature("99.0.0", data, keys[kind], words, public)
@@ -445,14 +447,15 @@ def main():
         print("Windows gave no other desktop, so the windows of this check will show.", flush=True)
     built = os.path.join(HERE, "Game-Shelf.exe")
     check("the exe was built", os.path.isfile(built) and os.path.getsize(built) > 5_000_000)
-    folder = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-check-"))
+    folder = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-check-Игры-游戏-é-"))  # as with a user name in another alphabet
     try:
         exe = shutil.copy(built, folder)
         home = os.path.join(folder, "Game-Shelf-data")
         check_window(exe, home)
         check_notes(exe, os.path.join(folder, "notes"))
         if has_webview():
-            check_update(exe, os.path.join(folder, "update"))
+            with tempfile.TemporaryDirectory(prefix="Game-Shelf-check-") as plain:
+                check_update(exe, os.path.join(folder, "update"), plain)
         check_server(exe, home, os.path.join(folder, "data"))
     finally:
         wait(10, lambda: shutil.rmtree(folder, ignore_errors=True) or not os.path.exists(folder))

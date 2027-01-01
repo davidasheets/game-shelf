@@ -467,7 +467,7 @@ def local_prices(ids=None, missing=False):
     try:
         try:
             if steam:
-                currency = addons.steam_currency(country)
+                currency = addons.steam_currency(country) or "USD"  # without one, only games that are free have a price
                 at_steam = {n: [*p[:2], currency] for n, p in addons.steam_prices(sorted(set(steam.values()))).items() if p}
         except reviews.LookupFailed as e:
             problems.append(str(e))

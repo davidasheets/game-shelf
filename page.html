@@ -589,6 +589,13 @@ function currencyText(code){
   return "Currency: "+(new Set(at.map(([,c])=>c)).size>1?at.map(([store,c])=>`${name(c)} on ${STORES[store]}`).join(", "):name(at[0][1]));
 }
 const setting=k=>lib.settings?.[k]??SETTINGS[k].choices[0][0];
+// Edge takes numbers as its language writes them. With an English Edge on a PC that's set to write 1,50, it drops the comma without a word, and
+// that becomes 150. So there the comma is made a point.
+let decimalSign="%DECIMAL%";
+addEventListener("beforeinput",e=>{
+  if(decimalSign!==","||e.target.type!=="number"||!e.data?.includes(",")||(1.5).toLocaleString().includes(","))return;
+  e.preventDefault();document.execCommand("insertText",false,e.data.replace(/\.(?=.*,)/g,"").replace(",","."));
+});
 // A message can be a text, or a list of texts and games. A game's name is a link to its window, if it has one.
 const entryWith=id=>entries.find(g=>g.all.some(c=>c.id===id));
 function openCopy(id){const g=entryWith(id);if(g)openGame(g.id);return !!g}

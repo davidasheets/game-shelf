@@ -145,7 +145,7 @@ def steam_currency(country):
         found = [((game.get("data") or {}).get("price_overview") or {}).get("currency") for game in reply.values() if isinstance(game, dict) and isinstance(game.get("data"), dict)]
         code = next(filter(region.is_currency, found), None)
         if not code:
-            raise reviews.LookupFailed("Steam didn't say which currency it takes in your country.")
+            return ""  # only matters if there is a price, see steam_price
         currencies[country] = code
     return currencies.get(country, "USD")
 
@@ -155,6 +155,8 @@ def steam_price(item, currency="USD"):
     now = int(offer.get("final_price_in_cents") or 0)
     usual = int(offer.get("original_price_in_cents") or now)
     if usual:  # also when it's free for now
+        if not currency:
+            raise reviews.LookupFailed("Steam didn't say which currency it takes in your country.")
         return region.tagged(now / 100, usual / 100, currency)
     return [0, 0] if item.get("is_free") else None
 

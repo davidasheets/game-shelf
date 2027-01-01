@@ -7,6 +7,7 @@ import app
 import export
 import stores
 import system
+import windows
 
 from .test_app import AppCase
 
@@ -51,6 +52,23 @@ class Export(AppCase):
         self.assertRegex(asked[0][1], r"^Game-Shelf games \d{4}-\d\d-\d\d\.csv$")
         with open(path, "rb") as f:
             self.assertTrue(f.read().startswith(b"\xef\xbb\xbfTitle,Store,"))
+
+    def test_it_is_written_the_way_windows_writes_numbers(self):
+        app.games["steam:1"].update(minutes=90, genres=["RPG", "Indie"], developer="Able, Inc.")
+        self.replace(system, "number_style", lambda: (";", ","))
+        text = export.table(app.snapshot())
+        self.assertTrue(text.startswith("Title;Store;"))
+        row = next(r for r in csv.DictReader(io.StringIO(text), delimiter=";") if r["Store's number"] == "1")
+        self.assertEqual([row[k] for k in ("Hours played", "Genres", "Developer")], ["1,5", "RPG; Indie", "Able, Inc."])
+
+    def test_what_windows_says_about_numbers(self):
+        between, decimal = windows.number_style()
+        self.assertEqual((len(between), len(decimal), between == decimal), (1, 1, False))
+        for said, wanted in (({12: ";", 14: ","}, (";", ",")), ({12: ",", 14: "."}, (",", ".")), ({12: ",", 14: ","}, (";", ",")), ({12: "", 14: ""}, (",", ".")), ({12: '"', 14: "ab"}, (",", "."))):
+            def answer(name, what, text, size, said=said):
+                text.value = said[what]
+            with self.subTest(said), mock.patch.object(windows.ctypes, "windll", mock.Mock(kernel32=mock.Mock(GetLocaleInfoEx=answer))):
+                self.assertEqual(windows.number_style(), wanted)
 
     def test_cancelling_saves_nothing(self):
         self.replace(system, "browse", lambda what, start: "")

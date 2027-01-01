@@ -1173,7 +1173,7 @@ class Handler(BaseHTTPRequestHandler):
             last_seen = time.monotonic()
             nonce = secrets.token_urlsafe(16)  # marks our own script; the browser runs no other
             with open(os.path.join(HERE, "page.html"), encoding="utf-8") as f:
-                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1).replace("%PROGRESS%", PROGRESS_FOR_PAGE, 1).replace("%SETTINGS%", SETTINGS_FOR_PAGE, 1).replace("%COUNTRIES%", " ".join(region.COUNTRIES), 1).replace("%CURRENCIES%", json.dumps(region.CURRENCIES), 1)
+                page = f.read().replace("%TOKEN%", TOKEN).replace("%COVER_KEY%", COVER_KEY).replace("%NONCE%", nonce, 1).replace("%STORES%", STORES_FOR_PAGE, 1).replace("%PROGRESS%", PROGRESS_FOR_PAGE, 1).replace("%SETTINGS%", SETTINGS_FOR_PAGE, 1).replace("%COUNTRIES%", " ".join(region.COUNTRIES), 1).replace("%CURRENCIES%", json.dumps(region.CURRENCIES), 1).replace("%DECIMAL%", system.number_style()[1], 1)
             return self.reply(
                 200, page.encode(), "text/html; charset=utf-8", X_Frame_Options="DENY",
                 Content_Security_Policy=f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; "

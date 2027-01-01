@@ -13,7 +13,7 @@ import uuid
 import winreg
 from ctypes import wintypes
 
-__all__ = ["home_country", "NAME", "LISTED_AS", "PROGRAMS", "SHORTCUTS", "KINDS_TEXT", "EXAMPLE_FOLDER", "EXAMPLE_PROGRAM", "EXAMPLE_LOADER", "Declined",
+__all__ = ["home_country", "number_style", "NAME", "LISTED_AS", "PROGRAMS", "SHORTCUTS", "KINDS_TEXT", "EXAMPLE_FOLDER", "EXAMPLE_PROGRAM", "EXAMPLE_LOADER", "Declined",
            "private_folder", "steam_folder", "epic_folder", "gog_folder", "gog_account", "battlenet_folder", "battlenet_places",
            "uninstall_commands", "save_places", "is_full_path", "is_on_drive",
            "drive_ready", "bytes_written", "can_open", "open_address", "start_program", "start_gog", "is_running", "bring_forward_program", "open_folder", "about_program", "browse", "show_problem"]
@@ -68,6 +68,19 @@ def home_country():
         return text.value if ctypes.windll.kernel32.GetUserDefaultGeoName(text, len(text)) else ""
     except (OSError, AttributeError):  # Windows from before 2017 doesn't have it
         return ""
+
+
+def number_style():
+    """(what Windows puts between the items of a list, its decimal sign), such as (";", ","). Spreadsheets read CSV files by these."""
+    found = []
+    for what, usual in ((0x0C, ","), (0x0E, ".")):  # LOCALE_SLIST, LOCALE_SDECIMAL
+        text = ctypes.create_unicode_buffer(8)
+        try:
+            ctypes.windll.kernel32.GetLocaleInfoEx(None, what, text, len(text))
+        except (OSError, AttributeError):
+            pass
+        found.append(text.value if len(text.value) == 1 and text.value not in '"\r\n' else usual)
+    return (";" if found[1] == "," else ",", found[1]) if found[0] == found[1] else tuple(found)
 
 
 def private_folder():

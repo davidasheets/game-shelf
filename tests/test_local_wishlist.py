@@ -172,6 +172,16 @@ class LocalWishlist(Case):
             self.ask("check", all=True)
         self.assertEqual(self.shown(self.ask("list")), self.LOCAL)
 
+    def test_a_country_where_steam_sells_nothing(self):
+        self.currency, self.steam = None, {}
+        now = self.ask("check", all=True)
+        self.assertEqual(self.shown(now), {"Portal 2": self.LOCAL["Portal 2"][:1], "Half-Life": [], "Moon": self.LOCAL["Moon"], "Gone": []})
+        self.steam["70"] = (0, 0)
+        self.assertEqual(self.shown(self.ask("check", all=True))["Half-Life"], [])
+        self.steam["70"] = (819, 819)
+        with self.assertRaisesRegex(deals.DealsError, "which currency"):
+            self.ask("check", all=True)
+
     def test_strange_answers_are_a_plain_failure(self):
         for answer in (b"[]", b"5", b"null", b'{"response": {"store_items": [5]}}', b'{"_embedded": 5}', b'{"items": [5], "products": [5]}'):
             self.replace(web, "urlopen", lambda request, timeout, answer=answer: io.BytesIO(answer))

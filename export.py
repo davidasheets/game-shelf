@@ -7,6 +7,7 @@ import time
 import custom
 import details
 import stores
+import system
 
 
 class ExportError(Exception):
@@ -59,8 +60,10 @@ COLUMNS = {  # {heading: what goes under it}
 }
 
 
-def cell(value):
+def cell(value, decimal="."):
     """Spreadsheets run text that begins like a formula, and a title can be anything. An apostrophe keeps it text."""
+    if isinstance(value, float):
+        return str(value).replace(".", decimal)
     return "'" + value if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
 
 
@@ -71,12 +74,13 @@ def table(found):
         for i in ids:
             groups.setdefault(i, []).append(name)
     loved, out = set(found["favorites"]), io.StringIO()
-    rows = csv.writer(out)
+    between, decimal = system.number_style()  # with others, a spreadsheet puts all in one column, or takes 1.5 for a date
+    rows = csv.writer(out, delimiter=between)
     rows.writerow(COLUMNS)
     for g in sorted(found["games"], key=lambda g: (g["title"].casefold(), g["store"], g["id"])):
         g = {**g, "favorite": g["id"] in loved, "categories": sorted(groups.get(g["id"], []), key=str.casefold),
              "note": found["details"].get(g["id"], {})}
-        rows.writerow([cell(value(g)) for value in COLUMNS.values()])
+        rows.writerow([cell(value(g), decimal) for value in COLUMNS.values()])
     return out.getvalue()
 
 

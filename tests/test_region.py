@@ -214,7 +214,7 @@ class Asked(Case):
         for answer in ({}, {"620": None}, {"620": {"data": None}}, {"620": {"data": {"price_overview": None}}}, {"620": {"data": {"price_overview": {"currency": 5}}}}, {"620": {"data": {"price_overview": {"currency": "yen"}}}}):
             self.steam = answer
             with self.subTest(answer), self.assertRaisesRegex(reviews.LookupFailed, "which currency"):
-                addons.steam_currency("JP")
+                addons.steam_prices(["7"])
         self.assertEqual(addons.currencies, {})
 
     def test_strange_answers_are_told_and_change_nothing(self):

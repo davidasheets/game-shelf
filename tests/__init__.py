@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-tests-"))
+DATA = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-tests-Игры-游戏-é-"))  # as with a user name in another alphabet
 
 
 def remove(folder):
@@ -50,6 +50,7 @@ for name in ("open_address", "start_program", "start_gog", "bring_forward_progra
 for name in ("steam_folder", "epic_folder", "gog_folder", "battlenet_folder"):  # the stores on this PC are never found, only those a test makes up
     setattr(system, name, lambda name=name: os.path.join(DATA, "no-" + name))
 system.home_country = lambda: "US"  # wherever this PC is
+system.number_style = lambda: (",", ".")
 system.gog_account = lambda: ("", "")
 system.battlenet_places = lambda: {name: os.path.join(DATA, "no-battlenet", name) for name in ("agent", "cache", "settings")}
 system.uninstall_commands = lambda: []
@@ -64,7 +65,7 @@ class Case(unittest.TestCase):
         for name in os.listdir(DATA):
             path = os.path.join(DATA, name)
             shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
-        self.folder = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-tests-"))
+        self.folder = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-tests-Игры-游戏-é-"))
         self.addCleanup(remove, self.folder)
         self.replace(region, "now", {"country": "US"})
 

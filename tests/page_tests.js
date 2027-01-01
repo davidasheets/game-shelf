@@ -1955,6 +1955,15 @@ test("The quick start reads the stores, then does what's asked",()=>quickly({},a
   await until("All set");yes();await go;
   same([sent.slice(0,4),d.open,lib.quickStart],[["steam","gog","done",["saves","reviews","details"]],false,false],"Done");
 }));
+test("A typed comma is a decimal sign where Windows says so",()=>{
+  const was=decimalSign,box=document.createElement("input");box.type="number";box.step="any";document.body.append(box);
+  // Edge itself asks this way before it takes what's typed or pasted
+  const type=(...parts)=>{box.value="";box.focus();for(const data of parts)if(box.dispatchEvent(new InputEvent("beforeinput",{data,inputType:"insertText",bubbles:true,cancelable:true})))document.execCommand("insertText",false,data);return box.value};
+  try{
+    decimalSign=",";same([type("1",",","5","0"),type("1.50"),type("1.234,50"),type("7")],["1.50","1.50","1234.50","7"],"Comma");
+    decimalSign=".";same(type("1,500"),"1500","Left alone where it groups thousands");
+  }finally{decimalSign=was;box.remove()}
+});
 test("Outside the US the wishlist goes between local prices and US dollars",async()=>{
   const real=askWish,before=[wish,lib.settings,wsort,wopen,wview,wfound],sent=[],row=()=>$("wlist").querySelector(".wgame"),cell=c=>row().querySelector("."+c).textContent.trim();
   const g=more=>({id:"steam:1",ids:[],title:"Air",steam:"1",thumb:"",told:true,added:1,checked:9,gogAt:0,usual:null,low:null,from:[],page:"",want:null,...more}),base={daily:false,due:false,off:0,newAtOnce:300};
