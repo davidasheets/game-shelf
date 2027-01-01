@@ -1,7 +1,7 @@
 """The country whose prices are shown: the one chosen in Settings, at first the one Windows is set to.
 
 It's a country and not a currency, because every store decides by itself what someone pays where. In Turkey, Steam asks for US dollars and
-GOG for lira. The wishlist doesn't go by it: CheapShark only knows US prices.
+GOG for lira. CheapShark only knows US prices, so the wishlist keeps those apart from the ones of the country (deals.py).
 """
 import re
 

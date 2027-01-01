@@ -53,7 +53,7 @@ class Page(Files):
                 (app, "SOURCES", {"Steam": lambda: ({"Later": ["steam:2"], "Mine": ["steam:2"]}, [])}), (app, "NOTED", {"Steam": lambda: {"hidden": ["gog:1"], "scores": {"steam:2": 9}}}),
                 (online, "start", lambda names, listed: [n for n in online.ALL if n in names]), (updates, "check", lambda *args: {}), (updates, "state", {"done": 0, "total": 0, "stop": False}),
                 (wishlists, "accounts", lambda: {"steam": ("1", "Me"), "gog": ("Me", "Me")}), (wishlists, "READ", {s: self.wishlist for s in ("steam", "gog")}),
-                (deals, "check", lambda *args: 0), (deals, "search", lambda text: [str(text)]), (deals, "due", lambda: False), (giveaways, "ask", lambda source: None),
+                (deals, "check", lambda *args: 0), (deals, "search", lambda text: [str(text)]), (deals, "local_search", lambda text: ([str(text)], "")), (deals, "local_prices", lambda *args, **more: ""), (deals, "due", lambda: False), (giveaways, "ask", lambda source: None),
                 (addons, "update_prices", lambda ids: {"prices": {i: 1 for i in ids}}), (addons, "check_today", lambda games: None), (addons, "daily", dict(addons.daily)), (addons, "whole", set()),
                 (custom, "find_covers", lambda title, *files: {"covers": [str(title)]}), (export, "save", lambda found: "x"), (system, "browse", lambda what, start: ""),
                 (system, "open_folder", self.opened.append), (system, "open_address", self.opened.append), (system, "start_program", lambda *args: self.started.append(args)),
@@ -114,7 +114,7 @@ class Page(Files):
             ("custom", new), ("custom", {**new, "id": "custom:c1", "cover": None}), ("custom", {"action": "remove", "id": "custom:c2"}), ("custom", {"action": "inspect", "path": self.game}), ("custom", {"action": "covers", "title": "Moon"}),
             ("custom", {"action": "browse", "what": "folder", "start": self.game}), ("custom", {"action": "scan", "folder": self.folder}), ("wishlist", {"action": "stores"}), ("wishlist", {"action": "bring", "store": "steam"}), ("wishlist", {"action": "bringing"}), ("wishlist", {"action": "list"}),
             ("wishlist", {"action": "search", "text": "Fig"}), ("wishlist", {"action": "checking"}), ("wishlist", {"action": "check", "all": True, "id": "9"}), ("wishlist", {"action": "add", "id": "900"}), ("wishlist", {"action": "remove", "id": "9"}),
-            ("wishlist", {"action": "want", "id": "9", "want": "3.5"}), ("wishlist", {"action": "told", "ids": ["9"]}), ("wishlist", {"action": "own-seen", "ids": ["9"]}), ("wishlist", {"action": "daily", "on": True}), ("wishlist", {"action": "off", "percent": 40}),
+            ("wishlist", {"action": "want", "id": "9", "want": "3.5"}), ("wishlist", {"action": "told", "ids": ["9"]}), ("wishlist", {"action": "own-seen", "ids": ["9"]}), ("wishlist", {"action": "daily", "on": True}), ("wishlist", {"action": "off", "percent": 40}), ("settings", {"name": "cheapshark", "value": "on"}),
             ("giveaways", {"action": "check"}), ("giveaways", {"action": "seen"}), ("giveaways", {"action": "daily", "on": False}), ("giveaways", {"action": "luna"}), ("giveaways", {"action": "list"}),
             ("saves", one), ("launch", {**one, "action": "folder"}), ("launch", {**one, "action": "play"}), ("launch", {"id": "custom:c1", "action": "play"}), ("launch", {"id": "steam:2", "action": "install"})]
 

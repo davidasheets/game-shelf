@@ -94,7 +94,7 @@ nav h2{font-size:13px;font-weight:600;color:var(--dim);margin:18px 8px 4px}
 #pages{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}#pages .btn{flex:1 1 calc((400px - 100%)*999);display:flex;justify-content:space-between;gap:8px;text-align:left}#pages .btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 #wish,#give{overflow:auto;flex:1;min-height:0;padding:16px 20px 40px}#wwide{max-width:1400px}#give>*{max-width:980px}#wish p a,#give p a{color:var(--accent)}
 #give h3{margin:22px 0 8px;font-size:15px}#give h3 small{color:var(--dim);font-weight:400}#give .wgame{padding:9px 0}#give .wacts{flex:0 0 auto;padding:0}#give .wgame.off{opacity:.65}#give details summary{cursor:pointer;margin-top:22px;font-weight:600}
-.wtop{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:12px}.wtop h2{margin:0;flex:1;font-size:18px}
+.wtop{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:12px}.wtop h2{margin:0;flex:1;font-size:18px}#wview{display:flex;gap:4px}#wview[hidden]{display:none}#wview .btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 #wfind{display:flex;gap:8px;margin-bottom:8px}#wfind input{flex:1;min-width:0}
 .wbox{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;margin:0 0 12px}
 .wline{display:flex;gap:12px;align-items:center;padding:5px 0}.wline>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.wline small,.wgame small{color:var(--dim);font-size:.92em}
@@ -316,12 +316,12 @@ dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
  </header>
  <div id="scroll"><div id="errors" role="status"></div><div id="info"></div><div id="jump"></div><div id="heads" role="group" aria-label="Sort by column"></div><div id="list"></div></div>
  <section id="wish" aria-label="Wishlist" hidden><div id="wwide">
-  <div class="wtop"><h2>Wishlist</h2><label>Sort <select id="wsort"><option value="hit">Price reached first</option><option value="near">Closest to my price</option><option value="low">Closest to its lowest ever</option><option value="added">Newest on the list</option><option value="own">Already owned first</option><option value="title">Name</option><option value="usual">Original price</option><option value="cheap">Discount price</option><option value="off">Discount %</option><option value="shop">Lowest store</option><option value="pref">Price at Steam</option><option value="from">Price from</option><option value="checked">Last checked</option></select></label><details class="menu" id="wmenu"><summary class="btn">Columns <span aria-hidden="true">▾</span></summary><div role="group" aria-label="Columns to show"></div></details><button class="btn" id="wbring" title="Add the games on your Steam and GOG wishlists">Bring in from stores</button><button class="btn" id="wall">Check all</button></div>
+  <div class="wtop"><h2>Wishlist</h2><div id="wview" role="group" aria-label="Which prices to show" hidden><button class="btn" data-view="local" title="What Steam and GOG charge in your country">Local prices</button><button class="btn" data-view="us" title="US deals from CheapShark">US dollars</button></div><label>Sort <select id="wsort"><option value="hit">Price reached first</option><option value="near">Closest to my price</option><option value="low">Closest to its lowest ever</option><option value="added">Newest on the list</option><option value="own">Already owned first</option><option value="title">Name</option><option value="usual">Original price</option><option value="cheap">Discount price</option><option value="off">Discount %</option><option value="shop">Lowest store</option><option value="pref">Price at Steam</option><option value="from">Price from</option><option value="checked">Last checked</option></select></label><details class="menu" id="wmenu"><summary class="btn">Columns <span aria-hidden="true">▾</span></summary><div role="group" aria-label="Columns to show"></div></details><button class="btn" id="wbring" title="Add the games on your Steam and GOG wishlists">Bring in from stores</button><button class="btn" id="wall">Check all</button></div>
   <form id="wfind"><input type="search" id="wtext" maxlength="80" placeholder="Add a game: type its title and press Enter" aria-label="Title of a game to add"><button class="btn">Search</button></form>
-  <div id="wfound" role="status"></div><div id="wnote" role="status"></div><div id="wlist"></div>
+  <div id="wfound" role="status"></div><div id="wnote" role="status"></div><p class="meta" id="wus" style="margin:0 0 12px" hidden></p><div id="wlist"></div>
   <p class="wline" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><label><input type="checkbox" id="wdaily"> Check prices once a day while Game-Shelf is open</label></p>
   <p class="wline"><label class="wwant" style="flex:none" title="For every game without a price of its own under Tell me at. Leave it empty to hear only about prices you set.">Tell me about games with no price set when they're at least <input type="number" id="wpercent" min="1" max="100" step="1" placeholder="None" aria-label="Percent off"> % off</label></p>
-  <p class="meta" style="margin:0">Prices come from <a href="https://www.cheapshark.com/" target="_blank" rel="noopener">CheapShark</a>, in US dollars. It sees the titles you search for and the games you check, never your library. Games from your GOG wishlist show GOG's own price until CheapShark has been asked about them. The daily check is off unless you turn it on, because it sends the games on your wishlist each day.</p>
+  <p class="meta" id="wabout" style="margin:0">Prices come from <a href="https://www.cheapshark.com/" target="_blank" rel="noopener">CheapShark</a>, in US dollars. It sees the titles you search for and the games you check, never your library. Games from your GOG wishlist show GOG's own price until CheapShark has been asked about them. The daily check is off unless you turn it on, because it sends the games on your wishlist each day.</p>
  </div></section>
  <section id="give" aria-label="Giveaways" hidden>
   <div class="wtop"><h2>Giveaways</h2><small id="gwhen" class="meta"></small><button class="btn" id="gcheck">Check now</button></div>
@@ -583,8 +583,9 @@ const inCountry=(name=countryName())=>(/^United|Islands$|^(Netherlands|Philippin
 const countryOptions=()=>COUNTRIES.map(c=>[c,countryName(c)]).sort((a,b)=>collator.compare(a[1],b[1])).map(([c,name])=>`<option value="${c}"${c===country()?" selected":""}>${esc(name)}</option>`).join("");
 // "Currency: Euro (EUR)", or where they differ "Currency: US Dollar (USD) on Steam, Turkish Lira (TRY) on GOG"
 const CURRENCY_NAMES=new Intl.DisplayNames(["en"],{type:"currency"});
+const currencyAt=(store,code=country())=>Object.keys(CURRENCIES[store]).find(c=>CURRENCIES[store][c].split(" ").includes(code))??"USD";
 function currencyText(code){
-  const at=Object.entries(CURRENCIES).map(([store,all])=>[store,Object.keys(all).find(c=>all[c].split(" ").includes(code))??"USD"]).filter(([,c])=>c),name=c=>`${CURRENCY_NAMES.of(c)} (${c})`;
+  const at=Object.keys(CURRENCIES).map(store=>[store,currencyAt(store,code)]).filter(([,c])=>c),name=c=>`${CURRENCY_NAMES.of(c)} (${c})`;
   return "Currency: "+(new Set(at.map(([,c])=>c)).size>1?at.map(([store,c])=>`${name(c)} on ${STORES[store]}`).join(", "):name(at[0][1]));
 }
 const setting=k=>lib.settings?.[k]??SETTINGS[k].choices[0][0];
@@ -747,7 +748,7 @@ async function setCountry(code){
   const was=country(),had=lib.games.some(g=>g.dlc&&(g.dlc.unowned?.length||g.dlc.unsold));
   lib.settings=(await api("settings",{name:"country",value:code})).settings;lib.askCountry="";
   if(code===was)return;
-  take(await api("library"));lookGive();
+  take(await api("library"));lookGive();showWish();
   if(!had)return;
   const {finished}=await api("online",{});
   online={...await api("online",{start:["dlc"]}),about:online?.about,finished};
@@ -760,13 +761,16 @@ async function askCountry(){
   if(document.querySelector("dialog[open]"))return void setTimeout(attempt(askCountry),1000);
   askedCountry=true;
   const code=lib.askCountry,name=countryName(code);
-  const yes=await ask({title:`Show prices for ${inCountry(name)}?`,text:`Windows is set to ${inCountry(name)}, and Game-Shelf has shown US prices until now. It can show what DLC costs in ${inCountry(name)} instead, and look up the prices you have again. The wishlist stays in US dollars. You can change this in Settings.`,ok:`Use ${name}`,no:"Keep US prices"});
+  const yes=await ask({title:`Show prices for ${inCountry(name)}?`,text:`Windows is set to ${inCountry(name)}, and Game-Shelf has shown US prices until now. It can show what DLC costs in ${inCountry(name)} instead, and look up the prices you have again. The wishlist will show what Steam and GOG charge there. CheapShark's US deals, which it has shown until now, can be turned on beside them in Settings, where you can also change the country.`,ok:`Use ${name}`,no:"Keep US prices"});
   await setCountry(yes?code:"US");
 }
 
-// ---- the wishlist: its own page, with prices from CheapShark when a button is pressed (or daily, if that's turned on)
-let wish={games:[],daily:false,due:false},page="games",gamesTop=0,wopen="",wfound=null,wbusy="",wasked=new Set(),wsort="hit",wdown=false,wproblem="",wsaves=Promise.resolve();
-try{if([...$("wsort").options].some(o=>o.value===localStorage.shelfWishSort))wsort=localStorage.shelfWishSort;wdown=localStorage.shelfWishDown==="1"}catch{}
+// ---- the wishlist: its own page. Outside the US it has two views: the prices of Steam and GOG there ("local"), and, if that's turned on in
+// Settings, CheapShark's US deals ("us"). The server gives either under the same names, so nearly everything here works for both.
+// Prices come from CheapShark when a button is pressed (or daily, if that's turned on)
+let wish={games:[],daily:false,due:false},page="games",gamesTop=0,wopen="",wfound=null,wbusy="",wasked=new Set(),wsort="hit",wdown=false,wproblem="",wview="local",wmissed="",wsaves=Promise.resolve();
+try{if([...$("wsort").options].some(o=>o.value===localStorage.shelfWishSort))wsort=localStorage.shelfWishSort;wdown=localStorage.shelfWishDown==="1";if(localStorage.shelfWishView==="us")wview="us"}catch{}
+const local=()=>wish.view==="local",cheapshark=()=>!local()||wish.both;
 // The one store the user prefers, marked under Stores and accounts: to install from when a game is owned in several, and for the store
 // buttons and prices of the wishlist and the giveaways. Those need a shop that sells other games too, so for Battle.net they use Steam.
 const preferred=()=>Object.keys(SHOPS).includes(lib.settings?.preferredStore)?lib.settings.preferredStore:"steam";
@@ -784,9 +788,9 @@ const storeButton=(title,store,{url,how},key)=>{const does=searches(url)?"Search
 // Otherwise it's Steam's page by number, GOG's as its wishlist gave it, or a search for the title.
 function wishPage(w,wstore=shopStore()){
   const d=shopPrice(w,wstore);
-  if(wstore==="gog"&&w.page&&(!d||searches(d.link)))return {url:w.page,how:d?`${usd(d.price)} at the last check`:"The game's page"};
-  if(d&&searches(d.link))return {url:d.link,how:`Searches for the title. ${usd(d.price)} at the last check`};
-  if(d)return {url:d.link,how:`${usd(d.price)} at the last check`};
+  if(wstore==="gog"&&w.page&&(!d||searches(d.link)))return {url:w.page,how:d?`${cost(d)} at the last check`:"The game's page"};
+  if(d&&searches(d.link))return {url:d.link,how:`Searches for the title. ${cost(d)} at the last check`};
+  if(d)return {url:d.link,how:`${cost(d)} at the last check`};
   if(wstore==="steam"&&!w.steam)return {url:"https://store.steampowered.com/search/?term="+encodeURIComponent(w.title),how:"Searches for the title"};
   return {url:dlcPage(wstore,{id:w.steam,name:w.title}),how:wstore==="steam"?"The game's page":"Searches for the title"};
 }
@@ -797,15 +801,29 @@ function money(n,currency="USD"){
   if(!formats.has(currency))formats.set(currency,new Intl.NumberFormat(undefined,{style:"currency",currency}));
   return formats.get(currency).format(n);
 }
-const usd=n=>money(n);
+const usd=n=>money(n),cost=d=>money(d.price,d.currency);
 // GamerPower only knows US prices. Epic's and Steam's come with the sign of the country's own currency.
 const usualWorth=g=>"Usually "+(abroad()&&g.worth[0]==="$"&&g.link.startsWith("https://www.gamerpower.com/")?"US":"")+g.worth;
-const wbest=w=>w.deals[0],wreached=w=>!!w.deals.length&&(w.want!=null?wbest(w).price<=w.want:wish.off>0&&woff(w)>=wish.off);
+// The price a game is shown with. In a country where Steam and GOG take different currencies, those can't be compared: it's the lowest in the
+// currency of the price to wait for, or else one with the discount waited for, or else the lowest in the preferred store's currency.
+const wcur=d=>d?.currency||"USD",offOf=d=>d.usual>d.price?Math.round((1-d.price/d.usual)*100):0;
+function wbest(w){
+  const lows=w.deals.filter((d,i)=>w.deals.findIndex(x=>wcur(x)===wcur(d))===i);
+  if(lows.length<2)return lows[0];
+  const pref=shopPrice(w);
+  return (w.want!=null?lows.find(d=>wcur(d)===(w.wantIn||"USD")):lows.find(d=>wish.off>0&&offOf(d)>=wish.off))||pref&&lows.find(d=>wcur(d)===wcur(pref))||lows[0];
+}
+// What the price to wait for is in, and whether the one that was typed still is: it isn't after a change of country.
+const storesTake=()=>["steam","gog"].map(s=>currencyAt(s)||"USD");
+const wantCur=w=>!local()?"USD":w.deals.length?wcur(wbest(w)):w.want!=null&&storesTake().includes(w.wantIn||"USD")?w.wantIn||"USD":storesTake()[shopStore()==="gog"?1:0];
+const wantFits=w=>(w.wantIn||"USD")===wantCur(w);
+const offAsked=()=>abroad()&&!local()?0:wish.off||0;  // elsewhere the local prices count for that
+const wreached=w=>!!w.deals.length&&(w.want!=null?wantFits(w)&&wbest(w).price<=w.want:offAsked()>0&&woff(w)>=offAsked());
 // Who gave the price shown, or said there is none, and when.
 const gogsPrice=w=>!!w.gogAt&&(w.deals.length?!wbest(w).link.startsWith("https://www.cheapshark.com/"):!w.ids.length);
-const sourceOf=w=>gogsPrice(w)?"GOG":"CheapShark";
+const sourceOf=w=>local()?wbest(w)?.store||"Steam and GOG":gogsPrice(w)?"GOG":"CheapShark";
 const priceAt=w=>gogsPrice(w)?w.gogAt:w.checked;
-const woff=w=>w.deals.length&&wbest(w).usual>wbest(w).price?Math.round((1-wbest(w).price/wbest(w).usual)*100):0;
+const woff=w=>w.deals.length?offOf(wbest(w)):0;
 const ago=t=>{const m=Math.max(0,(Date.now()/1000-t)/60),n=(v,u)=>`${v} ${u}${v===1?"":"s"} ago`;return m<1?"just now":m<60?n(Math.floor(m),"minute"):m<1440?n(Math.floor(m/60),"hour"):n(Math.floor(m/1440),"day")};
 const checkedAt=t=>`${new Date(t*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})} (${ago(t)})`;
 // Where a wished-for game is already owned. A copy someone else shares doesn't count.
@@ -826,7 +844,7 @@ function showPage(to){
   else if(to==="give"){seenDlc(true);drawGive();seenGive()}
   else $("scroll").scrollTop=gamesTop;
 }
-const wstatus=w=>wreached(w)?`<small class="hit">${w.want==null?woff(w)+"% off":"At your price"}</small>`:w.want==null?`<small>${wish.off?`Waiting for ${wish.off}% off`:"No price set"}</small>`:w.deals.length?`<small>${usd(wbest(w).price-w.want)} above</small>`:"<small>Check to compare</small>";
+const wstatus=w=>wreached(w)?`<small class="hit">${w.want==null?woff(w)+"% off":"At your price"}</small>`:w.want==null?`<small>${offAsked()?`Waiting for ${offAsked()}% off`:"No price set"}</small>`:!wantFits(w)?`<small>You asked for ${money(w.want,w.wantIn||"USD")}. Type a price in ${wantCur(w)}.</small>`:w.deals.length?`<small>${money(wbest(w).price-w.want,wantCur(w))} above</small>`:"<small>Check to compare</small>";
 // The warning about games that needn't be bought any more.
 const unseenOwned=()=>ownedWishes().filter(([w])=>!w.ownSeen); // without those the warning was closed for
 const ownedWishes=()=>wish.games.map(w=>[w,ownedIn(w.title,w.steam)]).filter(([,own])=>own);
@@ -845,8 +863,8 @@ function drawWishTop(){
 }
 function drawFound(){
   $("wfound").innerHTML=wfound===null?"":wbusy==="search"?'<p class="wbox">Searching…</p>':`<div class="wbox">${wfound.map(g=>{
-    const own=ownedIn(g.title,g.steam),on=wish.games.some(w=>w.ids.some(i=>g.ids.includes(i)));
-    return `<div class="wline"><span>${esc(g.title)}${own?` <small>${ownLink("You own this on "+own,g)}</small>`:""}</span><small>${g.cheapest==null?"":"from "+usd(g.cheapest)}</small>${on?"<small>On your list</small>":`<button class="btn" data-wadd="${g.id}">${own?"Add anyway":"Add"}</button>`}</div>`}).join("")||"<p>CheapShark has no game with that title.</p>"}<div class="wline"><span></span><button class="link" data-wclose>Close</button></div></div>`;
+    const own=ownedIn(g.title,g.steam),on=wish.games.some(w=>w.ids.some(i=>g.ids.includes(i))||!g.ids.length&&(w.id===g.id||"own:"+w.id===g.id||!!g.steam&&w.steam===g.steam));
+    return `<div class="wline"><span>${esc(g.title)}${own?` <small>${ownLink("You own this on "+own,g)}</small>`:""}</span><small>${g.cheapest==null?"":"from "+money(g.cheapest,g.currency||"USD")}</small>${on?"<small>On your list</small>":`<button class="btn" data-wadd="${g.id}">${own?"Add anyway":"Add"}</button>`}</div>`}).join("")||`<p>${local()?wmissed?"Nothing was found.":"Neither Steam nor GOG has a game with that title.":"CheapShark has no game with that title."}</p>`}${wmissed?`<p>${esc(wmissed)}</p>`:""}<div class="wline"><span></span><button class="link" data-wclose>Close</button></div></div>`;
 }
 // The columns: [name, what it's sorted by, whether the highest comes first at the first press, width]. Games without a value come after the
 // others, and those without a price at the very end.
@@ -876,11 +894,12 @@ $("wmenu").onchange=e=>{
   fitWish();
 };
 // More to sort by, from the menu only: how far the price is above the one set, and above the lowest ever.
-const WMORE={near:w=>w.deals.length&&w.want!=null?wbest(w).price-w.want:null,low:w=>w.deals.length&&w.low?w.low[0]?wbest(w).price/w.low[0]:wbest(w).price?Infinity:1:null};
+const WMORE={near:w=>w.deals.length&&w.want!=null&&wantFits(w)?wbest(w).price-w.want:null,low:w=>w.deals.length&&w.low?w.low[0]?wbest(w).price/w.low[0]:wbest(w).price?Infinity:1:null};
 function wishOrder(){
   const name=(a,b)=>collator.compare(a.title,b.title),turn=wdown?-1:1,of=WCOLS[wsort]?.[1]||WMORE[wsort];
   if(wsort==="title")return (a,b)=>turn*name(a,b);
-  if(of)return (a,b)=>{const x=of(a)??null,y=of(b)??null;return (x===null)-(y===null)||(x===null?!a.deals.length-!b.deals.length:turn*(typeof x==="string"?collator.compare(x,y):x-y))||name(a,b)};
+  const cur=w=>["usual","cheap","near"].includes(wsort)?wcur(wbest(w)):"";  // prices in one currency stay together
+  if(of)return (a,b)=>{const x=of(a)??null,y=of(b)??null;return (x===null)-(y===null)||x!==null&&collator.compare(cur(a),cur(b))||(x===null?!a.deals.length-!b.deals.length:turn*(typeof x==="string"?collator.compare(x,y):x-y))||name(a,b)};
   const by={added:(a,b)=>b.added-a.added,own:(a,b)=>!!ownedIn(b.title,b.steam)-!!ownedIn(a.title,a.steam)}[wsort]||((a,b)=>wreached(b)-wreached(a));
   return (a,b)=>by(a,b)||name(a,b);
 }
@@ -901,23 +920,41 @@ function drawWish(){
   const order=wishOrder();
   const at=document.activeElement,key=$("wlist").contains(at)?at.dataset.key:null,typed=key?.startsWith("want")?at.value:null;
   $("wlist").innerHTML=(wish.games.length?wishHead():"")+([...wish.games].sort(order).map(w=>{
-    const b=wbest(w),shop=wishPage(w),own=ownedIn(w.title,w.steam),open=wopen===w.id&&w.deals.length>0,busy=wbusy===w.id||wbusy==="all"&&wasked.has(w.id);
+    const b=wbest(w),shop=wishPage(w),own=ownedIn(w.title,w.steam),open=wopen===w.id&&w.deals.length>0,cur=wantCur(w),busy=wbusy===w.id||wbusy==="all"&&wasked.has(w.id);
     return `<div class="wgame"><div class="wrow"><div class="wpic">${w.thumb?`<img alt="" loading="lazy" src="${esc(w.thumb)}">`:""}</div>
      <div class="wname"><b>${esc(w.title)}</b><small>${w.low?`Lowest ever ${usd(w.low[0])}${w.low[1]?", "+new Date(w.low[1]*1000).toLocaleDateString(undefined,{month:"short",year:"numeric"}):""}`:priceAt(w)?"":"Not checked yet"}</small>${w.from?.length?`<small>${esc(onLists(w).replace("on","On"))}</small>`:""}${own?`<small class="hit">${ownLink("You own this on "+own,w)}. <button class="link" data-wdrop="${w.id}" data-key="own${w.id}">Take it off the list</button></small>`:""}</div>
-     <div class="wcell cusual">${b?.usual!=null?usd(b.usual):"–"}</div>
-     <div class="wcell wprice ccheap">${b?`<b>${usd(b.price)}</b>`:`<small>${!priceAt(w)?"No price yet":w.ids.length?"No shop has it now":w.gogAt?"GOG has no price for it":"Not found at CheapShark"}</small>`}</div>
+     <div class="wcell cusual">${b?.usual!=null?money(b.usual,b.currency):"–"}</div>
+     <div class="wcell wprice ccheap">${b?`<b>${cost(b)}</b>`:`<small>${!priceAt(w)?"No price yet":local()?"No price on Steam or GOG":w.ids.length?"No shop has it now":w.gogAt?"GOG has no price for it":"Not found at CheapShark"}</small>`}</div>
      <div class="wcell coff">${woff(w)?woff(w)+"%":"–"}</div>
      <div class="wcell cshop">${b?esc(b.store):"–"}</div>
-     <div class="wcell cpref">${shopPrice(w)?usd(shopPrice(w).price):"–"}</div>
+     <div class="wcell cpref">${shopPrice(w)?cost(shopPrice(w)):"–"}</div>
      <div class="wcell cfrom">${priceAt(w)?sourceOf(w):"–"}</div>
      <div class="wcell cchecked">${priceAt(w)?`<small data-checked="${priceAt(w)}">${esc(checkedAt(priceAt(w)))}</small>`:"–"}</div>
-     <div class="wacts">${storeButton(w.title,shopStore(),shop,"shop"+w.id)}${(w.from||[]).filter(s=>s!==shopStore()).map(s=>storeButton(w.title,s,wishPage(w,s),s+w.id)).join("")}<button class="btn" data-wcheck="${w.id}" data-key="check${w.id}"${wbusy&&wbusy!=="search"?" disabled":""}>${busy?"Checking…":"Check deals"}</button>${b?`<button class="btn" data-wopen="${w.id}" data-key="open${w.id}" aria-expanded="${open}">${open?"Hide stores":"Stores"}</button>`:""}<button class="btn" data-wdrop="${w.id}" data-key="drop${w.id}" title="Take this game off your wishlist" aria-label="Remove ${esc(w.title)} from your wishlist">Remove</button><div class="wwant"><label>Tell me at $ <input type="number" min="0" step="any" data-want="${w.id}" data-key="want${w.id}" value="${w.want??""}" placeholder="None" aria-label="Tell me when ${esc(w.title)} costs this many dollars or less"></label><span data-wstatus="${w.id}">${wstatus(w)}</span></div></div></div>
-     ${open?`<div class="wbox" style="margin:10px 0 0">${w.deals.map(d=>`<div class="wline"><span>${esc(d.store)}</span><span>${usd(d.price)}</span><a class="btn" href="${esc(d.link)}" target="_blank" rel="noopener noreferrer" aria-label="${searches(d.link)?"Search for the game on":"Open the deal at"} ${esc(d.store)}">${searches(d.link)?"Search on "+esc(d.store):"Open deal"}</a></div>`).join("")}<small>Check which launcher a key works with before you buy.</small></div>`:""}</div>`}).join("")||"<p>Your wishlist is empty. Search for a game above to add it, or bring in your wishlists from Steam and GOG.</p>");
+     <div class="wacts">${storeButton(w.title,shopStore(),shop,"shop"+w.id)}${(w.from||[]).filter(s=>s!==shopStore()).map(s=>storeButton(w.title,s,wishPage(w,s),s+w.id)).join("")}<button class="btn" data-wcheck="${w.id}" data-key="check${w.id}"${wbusy&&wbusy!=="search"?" disabled":""}>${busy?"Checking…":"Check deals"}</button>${b?`<button class="btn" data-wopen="${w.id}" data-key="open${w.id}" aria-expanded="${open}">${open?"Hide stores":"Stores"}</button>`:""}<button class="btn" data-wdrop="${w.id}" data-key="drop${w.id}" title="Take this game off your wishlist" aria-label="Remove ${esc(w.title)} from your wishlist">Remove</button><div class="wwant"><label>Tell me at ${cur==="USD"&&!local()?"$":cur} <input type="number" min="0" step="any" data-want="${w.id}" data-key="want${w.id}" value="${wantFits(w)?w.want??"":""}" placeholder="None" aria-label="Tell me when ${esc(w.title)} costs this many ${cur==="USD"?"dollars":cur} or less"></label><span data-wstatus="${w.id}">${wstatus(w)}</span></div></div></div>
+     ${open?`<div class="wbox" style="margin:10px 0 0">${w.deals.map(d=>`<div class="wline"><span>${esc(d.store)}</span><span>${cost(d)}</span><a class="btn" href="${esc(d.link)}" target="_blank" rel="noopener noreferrer" aria-label="${searches(d.link)?"Search for the game on":"Open the deal at"} ${esc(d.store)}">${searches(d.link)?"Search on "+esc(d.store):local()?"Open on "+esc(d.store):"Open deal"}</a></div>`).join("")}${local()?"":`<small>${abroad()?`Check whether the shop sells to ${esc(inCountry())} and what it costs there. `:""}Check which launcher a key works with before you buy.</small>`}</div>`:""}</div>`}).join("")||"<p>Your wishlist is empty. Search for a game above to add it, or bring in your wishlists from Steam and GOG.</p>");
   $("wall").disabled=!wish.games.length||!!wbusy&&wbusy!=="search";$("wall").textContent=wbusy==="all"?"Checking…":"Check all";$("wall").setAttribute("aria-busy",wbusy==="all");
+  $("wview").hidden=!wish.both;
+  for(const b of $("wview").children){b.setAttribute("aria-pressed",(b.dataset.view==="local")===local());b.disabled=!!wbusy}
+  $("wus").hidden=!abroad()||local();$("wus").textContent=$("wus").hidden?"":`US deals, collected by CheapShark, in US dollars. Game-Shelf only shows them. Check each one yourself: whether the shop sells to ${inCountry()}, what it costs there, and whether the key works there.`;
+  $("wabout").innerHTML=aboutWish();$("wsort").querySelector("[value=low]").hidden=local();
   fitWish();$("wsort").querySelector("[value=pref]").textContent=colName("pref");$("wsort").value=wsort;$("wdaily").checked=wish.daily;if(document.activeElement!==$("wpercent"))$("wpercent").value=wish.off||"";
   if(key){const e=[...$("wlist").querySelectorAll("[data-key]")].find(e=>e.dataset.key===key);if(e){if(typed!==null)e.value=typed;e.focus({preventScroll:true})}}
 }
-let askWish=body=>api("wishlist",body);
+// What the prices are and who is sent what, at the end of the page.
+const WABOUT=$("wabout").innerHTML;
+const aboutWish=()=>!abroad()?WABOUT:`Local prices are what Steam and GOG charge in ${esc(inCountry())}. They're sent the titles you search for there, the numbers of the games you check, and the country, never your library. `
+  +(wish.both?`US dollar deals come from <a href="https://www.cheapshark.com/" target="_blank" rel="noopener">CheapShark</a>, because that's turned on in Settings. It sees the titles you search for under US dollars and the games you check. The percentage above goes by the local prices. `:"US dollar deals from other shops, collected by CheapShark, can be turned on in Settings. ")
+  +"The daily check is off unless you turn it on, because it sends the games on your wishlist each day.";
+let askWish=body=>api("wishlist",wview==="us"&&!body.view?{...body,view:"us"}:body);
+const showWish=()=>askWish({action:"list"}).then(now=>{wish=now;drawWish()}).catch(()=>{});
+$("wview").onclick=attempt(async e=>{
+  const to=e.target.closest("[data-view]")?.dataset.view;
+  if(!to||wbusy||to===wish.view)return;
+  await wsaves;  // a price that was just typed belongs to the view before
+  wview=to;wopen="";wfound=null;wproblem="";
+  try{if(to==="us")localStorage.shelfWishView=to;else localStorage.removeItem("shelfWishView")}catch{}
+  wish=await askWish({action:"list"});drawWish();tellWish();
+});
 // While all are checked, says "Checking…" only on the games CheapShark is being asked about just now. The list itself stays as it is.
 async function showAsked(){
   const now=await askWish({action:"checking"}).catch(()=>null);
@@ -949,7 +986,7 @@ $("wbring").onclick=attempt(async()=>{
    <p>Adds the games on your Steam and GOG wishlists to this one. Nothing changes in the stores.</p>
    ${Object.entries(accounts).map(([s,a])=>`<section class="shop"><h3>${STORES[s]}</h3><p>${a.known?a.name?`Account: ${esc(a.name)}`:"Account found":`No account was found on this PC. Open ${STORES[s]} and sign in first.`}</p><p role="status" data-said="${s}"></p></section>`).join("")}
    <section class="shop"><h3>Epic</h3><p>Epic only shows a wishlist after signing in, which Game-Shelf never does. Add those games by their title.</p></section>
-   <p class="meta">This sends your Steam account number to Steam and your GOG user name to GOG, and to nobody else. It works only while the store lets everyone see your wishlist. GOG's own prices come along. Other prices are looked up later, when you check them.</p>
+   <p class="meta">This sends your Steam account number to Steam and your GOG user name to GOG, and to nobody else. It works only while the store lets everyone see your wishlist. ${abroad()?"Steam's and GOG's prices in your country come along, so they're sent the country too.":"GOG's own prices come along. Other prices are looked up later, when you check them."}</p>
    <label class="opt" style="display:flex;gap:7px;align-items:center"><input type="checkbox" data-again> Also bring in games I removed from this wishlist earlier</label>
    <div data-own role="status"></div>
    <div class="acts"><button class="btn main" data-go${known.length?"":" disabled"}>Bring in</button><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
@@ -976,13 +1013,14 @@ $("wbring").onclick=attempt(async()=>{
 // A popup the first time a price is reached. It comes back only after the price has been higher again.
 let telling=false;
 async function tellWish(){
-  const news=wish.games.filter(w=>wreached(w)&&!w.told);
+  const news=wish.games.filter(w=>wreached(w)&&!w.told).map(w=>({id:w.id,title:w.title,store:wbest(w).store,price:wbest(w).price,currency:wcur(wbest(w)),off:woff(w),want:w.want,view:wish.view}))
+    .concat((wish.otherNews||[]).map(n=>({...n,view:local()?"us":"local"})));
   if(!news.length||telling)return;
   if(document.querySelector("dialog[open]"))return void setTimeout(tellWish,3000);
   telling=true;
   try{
-    wish=await askWish({action:"told",ids:news.map(w=>w.id)});
-    const lines=news.slice(0,5).map(w=>`${w.title} is ${usd(wbest(w).price)} at ${wbest(w).store}${w.want==null?`, ${woff(w)}% off`:`. You asked for ${usd(w.want)}`}.`);
+    wish=await askWish({action:"told",ids:[...new Set(news.map(w=>w.id))]});
+    const lines=news.slice(0,5).map(w=>`${w.title} is ${cost(w)} at ${w.store}${abroad()&&w.view==="us"?" in the US":""}${w.want==null?`, ${w.off}% off`:`. You asked for ${money(w.want,w.currency)}`}.`);
     if(await ask({title:news.length===1?"Price reached":`${news.length} prices reached`,text:lines.join(" ")+(news.length>5?` And ${news.length-5} more.`:""),ok:"Show wishlist",no:"Close"}))showPage("wish");
   }catch{}finally{telling=false}
 }
@@ -993,7 +1031,8 @@ $("wfind").onsubmit=attempt(async e=>{
   const text=$("wtext").value.trim();
   if(!text||wbusy)return;
   wbusy="search";wfound=[];drawFound();
-  try{wfound=(await askWish({action:"search",text})).found}catch(err){wfound=null;throw err}finally{wbusy="";drawFound()}
+  wmissed="";
+  try{const got=await askWish({action:"search",text});wfound=got.found;wmissed=got.problem||""}catch(err){wfound=null;throw err}finally{wbusy="";drawFound()}
 });
 $("wtext").oninput=e=>{if(!e.target.value&&!wbusy){wfound=null;drawFound()}};
 $("wfound").addEventListener("click",attempt(async e=>{
@@ -1004,7 +1043,7 @@ $("wfound").addEventListener("click",attempt(async e=>{
 }));
 $("wall").onclick=()=>{
   const most=wish.newAtOnce;
-  if(!wbusy&&wish.games.filter(w=>w.steam&&!w.ids.length&&!w.checked).length>most)toast(`Checking ${most} games to limit rate of requests to CheapShark`);
+  if(!wbusy&&cheapshark()&&wish.games.filter(w=>w.steam&&!w.ids.length&&!w.checked).length>most)toast(`Checking ${most} games to limit rate of requests to CheapShark`);
   return checkWish("all",{action:"check",all:true});
 };
 
@@ -1032,11 +1071,12 @@ const wtyping={};
 $("wlist").addEventListener("input",e=>{
   const id=e.target.dataset.want,w=wish.games.find(w=>w.id===id);
   if(!w)return;
-  const n=e.target.value===""?NaN:+e.target.value;
-  w.want=n>=0&&n<10000?Math.round(n*100)/100:null;
+  const n=e.target.value===""?NaN:+e.target.value,currency=wantCur(w);
+  if(local())w.wantIn=currency;
+  w.want=n>=0&&n<(local()?1e9:1e4)?Math.round(n*100)/100:null;
   $("wlist").querySelector(`[data-wstatus="${id}"]`).innerHTML=wstatus(w);drawWishTop();
   clearTimeout(wtyping[id]?.timer);
-  const want=w.want,save=()=>{clearTimeout(wtyping[id].timer);delete wtyping[id];wsaves=wsaves.then(()=>askWish({action:"want",id,want})).then(now=>{const x=now.games.find(x=>x.id===id),y=wish.games.find(y=>y.id===id);if(x&&y&&y.want===want)y.told=x.told}).catch(err=>toast(err.message))};
+  const want=w.want,save=()=>{clearTimeout(wtyping[id].timer);delete wtyping[id];wsaves=wsaves.then(()=>askWish({action:"want",id,want,...(local()&&{currency})})).then(now=>{const x=now.games.find(x=>x.id===id),y=wish.games.find(y=>y.id===id);if(x&&y&&y.want===want)y.told=x.told}).catch(err=>toast(err.message))};
   wtyping[id]={save,timer:setTimeout(save,400)};
 });
 $("wlist").addEventListener("change",e=>wtyping[e.target.dataset.want]?.save()); // at once when leaving the box, before a click elsewhere counts
@@ -2376,9 +2416,14 @@ function drawOffers(){
   $("offers").querySelector("[data-all]").disabled=!OFF.size;
 }
 // ---- Settings
+function prefRow(k){
+  const s=SETTINGS[k];
+  return s.tick?`<label><input type="checkbox" data-setting="${k}" aria-describedby="pf-${k}"${setting(k)===s.tick?" checked":""}> ${esc(s.name)}</label><small id="pf-${k}">${esc(s.about)}</small>`:`<label>${esc(s.name)}<select data-setting="${k}" aria-describedby="pf-${k}">${s.choices.map(([v,name])=>`<option value="${v}"${v===setting(k)?" selected":""}>${esc(name)}</option>`).join("")}</select></label><small id="pf-${k}">${esc(s.about)}</small>`;
+}
 $("settings").onclick=()=>{
-  $("prefs").innerHTML=`<h2 id="pftitle">Settings</h2>${Object.entries(SETTINGS).map(([k,s])=>s.tick?`<label><input type="checkbox" data-setting="${k}" aria-describedby="pf-${k}"${setting(k)===s.tick?" checked":""}> ${esc(s.name)}</label><small id="pf-${k}">${esc(s.about)}</small>`:`<label>${esc(s.name)}<select data-setting="${k}" aria-describedby="pf-${k}">${s.choices.map(([v,name])=>`<option value="${v}"${v===setting(k)?" selected":""}>${esc(name)}</option>`).join("")}</select></label><small id="pf-${k}">${esc(s.about)}</small>`).join("")}
-   <label>Country for prices<select data-country aria-describedby="pf-country">${countryOptions()}</select></label><small data-currency>${currencyText(country())}</small><small id="pf-country">For the prices of DLC, and what giveaways usually cost. Steam, GOG and Epic are told the country, and each decides its own currency. The wishlist stays in US dollars. After a change, the DLC prices you have are looked up again.</small>
+  $("prefs").innerHTML=`<h2 id="pftitle">Settings</h2>${Object.keys(SETTINGS).filter(k=>k!=="cheapshark").map(prefRow).join("")}
+   <label>Country for prices<select data-country aria-describedby="pf-country">${countryOptions()}</select></label><small data-currency>${currencyText(country())}</small><small id="pf-country">For the prices of DLC and the wishlist, and what giveaways usually cost. Steam, GOG and Epic are told the country, and each decides its own currency. After a change, the DLC prices you have are looked up again, and the wishlist's when you check them.</small>
+   <div data-abroad${abroad()?"":" hidden"}>${prefRow("cheapshark")}</div>
    <p role="status"></p><div class="acts"><button class="btn" data-close style="margin-left:auto">Close</button></div>`;
   $("prefs").showModal();
 };
@@ -2388,13 +2433,14 @@ $("prefs").onchange=async e=>{
   if("country" in e.target.dataset){
     try{await setCountry(e.target.value);says.textContent="Saved."}
     catch(x){says.textContent=x.message}
-    e.target.value=country();$("prefs").querySelector("[data-currency]").textContent=currencyText(country());
+    e.target.value=country();$("prefs").querySelector("[data-currency]").textContent=currencyText(country());$("prefs").querySelector("[data-abroad]").hidden=!abroad();
     return;
   }
   if(!box)return;
   const k=box.dataset.setting,{tick,choices}=SETTINGS[k],value=tick?(box.checked?tick:choices[0][0]):box.value;
   try{lib.settings=(await api("settings",{name:k,value})).settings;due=true;says.textContent="Saved."}
   catch(x){if(tick)box.checked=setting(k)===tick;else box.value=setting(k);says.textContent=x.message;return}
+  if(k==="cheapshark")await showWish();
   if(k==="unsoldDlc")await attempt(async()=>take(await api("library")))(); // the server leaves it out
 };
 $("manageFilters").onclick=()=>{drawOffers();$("offers").showModal()};
@@ -2709,11 +2755,12 @@ const SITES=[
   ["GOG",["sizes","details","dlc"],()=>"install sizes, age ratings, features, tags, and the names and prices of DLC. It's sent the numbers of your GOG games and their DLC, and your country for the prices."]];
 // What Game-Shelf does online by itself: [id, name, what's sent where, whether it's on now, turns it on or off]
 const setTo=async(name,value)=>{lib.settings=(await api("settings",{name,value})).settings};
+const wishSends=(code=country())=>code==="US"?"Sends the games on your wishlist to CheapShark.":"Sends Steam and GOG the numbers of the games on your wishlist, and your country.";
 const BY_ITSELF=[
   ["give","Look for giveaways, each day","Asks Epic, Steam and GamerPower what's free. Sends Epic and Steam your country, and nothing else about you or your games.",async()=>(await askGive({action:"list"})).daily,async on=>{give=await askGive({action:"daily",on});drawGive()}],
   ["saveList","Update the list of save folders, each week","Downloads PCGamingWiki's list from GitHub, so Game-Shelf can open a game's saves. Sends nothing about you or your games.",async()=>setting("saveList")==="weekly",on=>setTo("saveList",on?"weekly":"asked")],
   ["updates","Look for a new version of Game-Shelf, at each start","Asks GitHub. You're always asked before anything is downloaded.",async()=>setting("updates")==="start",on=>setTo("updates",on?"start":"asked")],
-  ["wish","Check the prices of your wishlist, each day","Sends the games on your wishlist to CheapShark.",async()=>(await askWish({action:"list"})).daily,async on=>{wish=await askWish({action:"daily",on});drawWish()}],
+  ["wish","Check the prices of your wishlist, each day",wishSends,async()=>(await askWish({action:"list"})).daily,async on=>{wish=await askWish({action:"daily",on});drawWish()}],
   ["dlc","Update DLC prices and look for new DLC, each day","Sends Steam and GOG the numbers of the DLC you don't own, and your country.",async()=>(await api("dlc-daily",{})).on,async on=>{dlcDay=await api("dlc-daily",{action:"turn",on});drawGive()}]];
 async function quickStart(pause=500){
   const d=$("quick"),wait=ms=>new Promise(r=>setTimeout(r,ms)),here=()=>lib.games.filter(g=>g.store in STORES&&!g.custom);
@@ -2759,13 +2806,13 @@ async function quickStart(pause=500){
     if(d.open){
       const offers=BY_ITSELF.filter(([k])=>k!=="dlc"||found.includes("steam")||found.includes("gog")),was=await Promise.all(offers.map(o=>o[3]()));
       const which=abroad()?`<h3 id="qscountry">Which country's prices do you want to see?</h3><p><select aria-labelledby="qscountry" aria-describedby="qscurrency">${countryOptions()}</select> <span id="qscurrency" role="status">${currencyText(country())}</span></p>
-       <p class="meta">Game-Shelf takes this from Windows. The wishlist always shows US dollars. You can change the country later, in Settings.</p>`:"";  // in the US nobody expects the question
+       <p class="meta">Game-Shelf takes this from Windows. You can change the country later, in Settings.</p>`:"";  // in the US nobody expects the question
       show(`${top}${which}<h3>What may Game-Shelf do online by itself?</h3><p>None of this has been done yet. It's only done while Game-Shelf is open.</p>
-       ${offers.map(([k,name,about],i)=>`<label class="opt"><input type="checkbox" data-auto="${k}"${was[i]?" checked":""}><span>${name}</span><small>${about}</small></label>`).join("")}
+       ${offers.map(([k,name,about],i)=>`<label class="opt"><input type="checkbox" data-auto="${k}"${was[i]?" checked":""}><span>${name}</span><small data-about="${k}">${typeof about==="function"?about():about}</small></label>`).join("")}
        <p class="meta">You can change these later, in Settings and on the Wishlist and Giveaways pages.</p>`);
       top="";
       const where=d.querySelector("select");
-      if(where)where.onchange=()=>{d.querySelector("#qscurrency").textContent=currencyText(where.value)};
+      if(where)where.onchange=()=>{d.querySelector("#qscurrency").textContent=currencyText(where.value);d.querySelector("[data-about=wish]").textContent=wishSends(where.value)};
       await choose("Continue");  // Esc also keeps what's chosen
       if(d.open&&where&&where.value!==country())await setCountry(where.value);  // first, because what's done online by itself sends it
       if(d.open)for(const [i,o] of offers.entries()){const on=d.querySelector(`[data-auto="${o[0]}"]`).checked;if(on!==was[i])await o[4](on)}
@@ -2773,8 +2820,8 @@ async function quickStart(pause=500){
     const {wishlists,seconds}=found.length?await api("quick-start",{action:"offer"}):{wishlists:{},seconds:{}};
     const lists=Object.keys(wishlists).filter(s=>wishlists[s].known&&found.includes(s)),names=listOf(lists.map(s=>STORES[s]));
     if(lists.length){
-      show(`${top}<h3>Bring in your ${names} wishlist${lists.length>1?"s":""}?</h3><p>Game-Shelf has its own wishlist, which shows prices from many shops. This adds those games to it, and changes nothing in the store${lists.length>1?"s":""}. It usually takes less than a minute.</p>
-       <p class="meta">It sends ${listOf(lists.map(s=>s==="steam"?"your Steam account number to Steam":`your ${STORES[s]} user name to ${STORES[s]}`))}, and nothing to anyone else. It only works while your profile there is public.${found.includes("epic")?" Epic only shows a wishlist after signing in, so add those games by title.":""} You can also do this later, on the Wishlist page.</p>`);
+      show(`${top}<h3>Bring in your ${names} wishlist${lists.length>1?"s":""}?</h3><p>Game-Shelf has its own wishlist, which shows ${abroad()?"what games cost on Steam and GOG in your country":"prices from many shops"}. This adds those games to it, and changes nothing in the store${lists.length>1?"s":""}. It usually takes less than a minute.</p>
+       <p class="meta">It sends ${listOf(lists.map(s=>s==="steam"?"your Steam account number to Steam":`your ${STORES[s]} user name to ${STORES[s]}`))}${abroad()?", your country to both stores for the prices":""}, and nothing to anyone else. It only works while your profile there is public.${found.includes("epic")?" Epic only shows a wishlist after signing in, so add those games by title.":""} You can also do this later, on the Wishlist page.</p>`);
       top="";
       if(await choose(lists.length>1?"Bring them in":"Bring it in","Not now")){
         show(`<h3>Bringing in your wishlist${lists.length>1?"s":""}</h3>${bar("Bringing in your wishlists","")}<ul data-results></ul>`);

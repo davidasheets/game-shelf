@@ -33,6 +33,13 @@ SETTINGS = {
         "name": "Look for a new version of Game-Shelf",
         "about": "Asks GitHub for the latest version, and sends nothing about you or your games. You're always asked before anything is downloaded.",
         "choices": [["start", "When Game-Shelf starts"], ["asked", "Only when Check for updates is clicked"]]},
+    # Only shown outside the US, where the wishlist has the prices of Steam and GOG. In the US it always asks CheapShark.
+    "cheapshark": {
+        "name": "Also get CheapShark's deals for the wishlist",
+        "about": "CheapShark covers more shops, but only has US prices, so all its deals are in US dollars. Game-Shelf just collects and shows them, and doesn't "
+                 "compare them with your local prices. Check each deal yourself: whether the shop sells to your country, what it costs there, and whether the "
+                 "key works there. A switch at the top of the wishlist goes between the two. CheapShark is sent the games on your wishlist when prices are checked.",
+        "choices": [["off", "Off"], ["on", "On"]], "tick": "on"},
 }
 PREFERRED = "preferredStore"  # kept with them: the store marked under Stores and accounts, such as gog
 COUNTRY = "country"  # kept with them: whose prices are shown, such as DE. See region.py

@@ -14,6 +14,7 @@ import datafiles
 import deals
 import gogshop
 import logs
+import region
 import stores
 import web
 
@@ -69,7 +70,7 @@ def steam(account):
     numbers, found = list(items)[:MOST], []
     far.update(done=1, total=1 + -(-len(numbers) // AT_ONCE))
     for at in range(0, len(numbers), AT_ONCE):
-        wanted = {"ids": [{"appid": int(n)} for n in numbers[at:at + AT_ONCE]], "context": {"language": "english", "country_code": "US"},
+        wanted = {"ids": [{"appid": int(n)} for n in numbers[at:at + AT_ONCE]], "context": {"language": "english", "country_code": region.country()},
                   "data_request": {"include_assets": True}}
         rows = ask(NAMES + urllib.parse.quote(json.dumps(wanted)), "steam")
         for row in (rows.get("response") or {}).get("store_items") or []:
@@ -131,7 +132,9 @@ def handle(body):
         logs.problem()
         raise WishlistError(f"{stores.LABELS[store]}'s answer wasn't understood. It may have changed.") from e
     brought = deals.bring_in(store, found, listed, body.get("again") is True)
-    if store == "gog":
+    if region.country() != region.USUAL:
+        deals.local_prices(missing=True)
+    elif store == "gog":
         deals.gog_pages()
         deals.gog_prices()
-    return {**brought, **deals.public()}
+    return {**brought, **deals.public(deals.view_of(body))}

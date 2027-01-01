@@ -176,7 +176,7 @@ test("Every choice in Settings can be made and is kept",async()=>{
 test("A setting without a choice works as the first one offered",()=>{
   for(const none of[{},undefined]){
     lib.settings=none;
-    same(Object.keys(SETTINGS).map(setting),["5","5","back","show","weekly","start"],"Used");
+    same(Object.keys(SETTINGS).map(setting),["5","5","back","show","weekly","start","off"],"Used");
     $("settings").click();same([...$("prefs").querySelectorAll("select")].map(s=>s.value),["5","5","back","weekly","start","US"],"Shown");same($("prefs").querySelector("[type=checkbox]").checked,false,"Not ticked");$("prefs").close();
   }
 });
@@ -1955,6 +1955,50 @@ test("The quick start reads the stores, then does what's asked",()=>quickly({},a
   await until("All set");yes();await go;
   same([sent.slice(0,4),d.open,lib.quickStart],[["steam","gog","done",["saves","reviews","details"]],false,false],"Done");
 }));
+test("Outside the US the wishlist goes between local prices and US dollars",async()=>{
+  const real=askWish,before=[wish,lib.settings,wsort,wopen,wview,wfound],sent=[],row=()=>$("wlist").querySelector(".wgame"),cell=c=>row().querySelector("."+c).textContent.trim();
+  const g=more=>({id:"steam:1",ids:[],title:"Air",steam:"1",thumb:"",told:true,added:1,checked:9,gogAt:0,usual:null,low:null,from:[],page:"",want:null,...more}),base={daily:false,due:false,off:0,newAtOnce:300};
+  const at=(store,price,usual,currency)=>({store,price,usual,currency,link:"https://store.steampowered.com/app/1"});
+  const local1={...base,view:"local",both:true,otherNews:[],games:[g({deals:[at("GOG",1.49,7.99,"EUR"),at("Steam",1.93,9.69,"EUR")],wantIn:""})]};
+  const us={...base,view:"us",both:true,otherNews:[],games:[g({ids:["36"],low:[.99,5],deals:[{store:"Humble Store",price:1,usual:9.99,link:"https://www.cheapshark.com/redirect?dealID=x"}]})]};
+  askWish=async body=>{sent.push(body);return wview==="us"?us:local1};
+  try{
+    lib.settings={country:"DE"};wview="local";wish=local1;showPage("wish");drawWish();
+    same([$("wview").hidden,$("wus").hidden,cell("ccheap"),cell("cusual"),cell("cshop"),cell("coff"),cell("cpref")],[false,true,money(1.49,"EUR"),money(7.99,"EUR"),"GOG","81%",money(1.93,"EUR")],"Local");
+    same([row().querySelector(".wwant label").textContent.trim(),/Germany/.test($("wabout").textContent)],["Tell me at EUR",true],"Its currency");
+    const box=row().querySelector("[data-want]");box.value="1.50";box.dispatchEvent(new Event("input",{bubbles:true}));box.dispatchEvent(new Event("change",{bubbles:true}));await wsaves;
+    same([sent.pop(),row().querySelector("[data-wstatus]").textContent],[{action:"want",id:"steam:1",want:1.5,currency:"EUR"},"At your price"],"The price is saved with its currency");
+    $("wview").querySelector("[data-view=us]").click();await patient(()=>wish.view==="us");
+    same([cell("ccheap"),cell("cshop"),$("wus").hidden,/sells to Germany/.test($("wus").textContent),row().querySelector(".wwant label").textContent.trim(),localStorage.shelfWishView],[money(1),"Humble Store",false,true,"Tell me at $","us"],"Dollars");
+    same([...$("wview").children].map(b=>b.getAttribute("aria-pressed")),["false","true"],"Which one is shown");
+    wish={...us,off:10};drawWish();same(wreached(wish.games[0]),false,"The percentage goes by local prices");
+    $("wview").querySelector("[data-view=local]").click();await patient(()=>wish.view==="local");same([cell("ccheap"),localStorage.shelfWishView],[money(1.49,"EUR"),undefined],"Back");
+    wish={...local1,both:false};drawWish();same($("wview").hidden,true,"No switch without CheapShark");
+    lib.settings={};wish={...us,both:undefined};drawWish();same([$("wview").hidden,$("wus").hidden,$("wabout").innerHTML===WABOUT],[true,true,true],"Nothing of it in the US");
+  }finally{askWish=real;[wish,lib.settings,wsort,wopen,wview,wfound]=before;localStorage.removeItem("shelfWishView");showPage("games");drawWish()}
+});
+test("Wishlist prices in two currencies are never compared",()=>{
+  const before=[wish,lib.settings],d=(store,price,usual,currency)=>({store,price,usual,currency,link:"x"}),g={id:"steam:1",ids:[],title:"Air",steam:"1",want:null,wantIn:"",checked:1,deals:[d("GOG",49,98,"TRY"),d("Steam",1.93,9.69,"USD")]};
+  try{
+    wish={view:"local",games:[],off:0};
+    const best=(more,settings)=>{lib.settings={country:"TR",...settings};const w={...g,...more};return [wbest(w)?.store,wantCur(w),wreached(w)]};
+    same([best({}),best({},{preferredStore:"gog"}),best({want:50,wantIn:"TRY"}),best({want:5}),best({want:1}),best({want:5,wantIn:"EUR"})],
+      [["Steam","USD",false],["GOG","TRY",false],["GOG","TRY",true],["Steam","USD",true],["Steam","USD",false],["Steam","USD",false]],"Which price counts");
+    same(wstatus({...g,want:5,wantIn:"EUR"}),`<small>You asked for ${money(5,"EUR")}. Type a price in USD.</small>`,"From another country");
+    wish={...wish,off:50};same(best({deals:[d("GOG",49,98,"TRY"),d("Steam",9,9.69,"USD")]}),["GOG","TRY",true],"A discount in any of them");
+    wish={...wish,off:0};same([best({deals:[]}),best({deals:[]},{preferredStore:"gog"}),best({deals:[],want:5,wantIn:"TRY"})],[[undefined,"USD",false],[undefined,"TRY",false],[undefined,"TRY",false]],"Before a check");
+  }finally{[wish,lib.settings]=before}
+});
+test("CheapShark's setting is only there outside the US, and its search texts fit",()=>{
+  const before=[wish,lib.settings,wfound,wmissed];
+  try{
+    for(const [c,hidden] of [["US",true],["PL",false]]){lib.settings={country:c};$("settings").click();same($("prefs").querySelector("[data-abroad]").hidden,hidden,c);$("prefs").close()}
+    same(/US dollars/.test(SETTINGS.cheapshark.about)&&/Check each deal yourself/.test(SETTINGS.cheapshark.about),true,"What it says");
+    wish={view:"local",games:[{id:"steam:5",ids:[],steam:"5",title:"B",deals:[]}]};wfound=[{id:"own:steam:5",ids:[],title:"B",steam:"5",cheapest:2,currency:"PLN"},{id:"own:gog:6",ids:[],title:"C",steam:"",cheapest:null,currency:""}];wmissed="GOG is away.";drawFound();
+    same([$("wfound").textContent.includes("On your list"),$("wfound").textContent.includes(money(2,"PLN")),$("wfound").querySelectorAll("[data-wadd]").length,$("wfound").textContent.includes("GOG is away.")],[true,true,1,true],"Found");
+    same([wishSends("US").includes("CheapShark"),wishSends("DE").includes("CheapShark")],[true,false],"Who is sent what");
+  }finally{[wish,lib.settings,wfound,wmissed]=before;drawFound()}
+});
 test("The quick start says which country's prices it shows, and in what currency, and takes another one",()=>quickly({library:{settings:{country:"DE"}}},async({d,text,until,sent,yes,go})=>{
   await until("Which store do you prefer?");yes();await until("by itself?");
   const box=d.querySelector("select"),pick=c=>{box.value=c;box.dispatchEvent(new Event("change",{bubbles:true}));return d.querySelector("#qscurrency").textContent};

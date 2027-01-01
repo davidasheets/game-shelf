@@ -83,6 +83,7 @@ sizes = {}  # {folder: bytes}, for installed games whose store doesn't record it
 categories, views = {}, {}  # {name: [game ids]} and {name: page settings}
 last_view = {}  # {"name": the saved view that was open or "", "settings"}: what the page showed last, to open with next time
 chosen = {}  # {setting: choice}, see settings.py
+deals.cheapshark_wanted = lambda: chosen.get("cheapshark") == "on"
 turned_off = set()  # what Manage filters leaves out of the menus, by the names the page uses, such as "genres"
 favorites = set()  # game ids
 my_details = {}  # {game id: {"hidden", "progress", "score"}}, see details.py

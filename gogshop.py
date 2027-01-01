@@ -16,6 +16,7 @@ import web
 
 PRICES = "https://api.gog.com/products/prices?countryCode=US&currency=USD&ids="
 LOCAL = "https://api.gog.com/products/prices?countryCode={}&ids="  # in each currency GOG takes there
+SEARCH = "https://catalog.gog.com/v1/catalog?"
 PRODUCTS = "https://api.gog.com/products?ids="
 AT_ONCE = 50
 
@@ -91,6 +92,41 @@ def pages(numbers):
                         found[str(p["id"])] = "https://www.gog.com/en/game/" + p["slug"]
     except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:
         logs.note(f"GOG's pages couldn't be read: {type(e).__name__}")
+    return found
+
+
+def search(text, country):
+    """Games GOG finds for a title: [{"number", "title", "page", "thumb"}]. GOG also gives ones that only look a little like it, so every word must be in the name."""
+    query = {"limit": 20, "query": "like:" + text, "productType": "in:game,pack", "countryCode": country, "locale": "en-US"}
+    words, found = re.findall(r"\w+", text.casefold()), []
+    try:
+        with web.urlopen(urllib.request.Request(SEARCH + urllib.parse.urlencode(query), headers={"User-Agent": "game-shelf"}), timeout=20) as reply:
+            products = datafiles.parsed(reply.read(5_000_000))["products"]
+        for p in products:
+            number, title, slug, picture = str(p["id"]), p["title"].strip(), p.get("slug"), p.get("coverHorizontal")
+            if re.fullmatch(r"\d{1,12}", number, re.A) and title and all(w in title.casefold() for w in words):
+                found.append({"number": number, "title": title[:200],
+                              "page": "https://www.gog.com/en/game/" + slug if isinstance(slug, str) and re.fullmatch(r"\w+", slug, re.A) else "",
+                              "thumb": picture[:-4] + "_196.jpg" if isinstance(picture, str) and re.fullmatch(r"https://[\w.-]+\.gog-statics\.com/\w+\.(png|jpg)", picture, re.A) else ""})
+    except urllib.error.HTTPError as e:
+        raise GogError(f"GOG couldn't search (error {e.code}). Try again later.") from e
+    except OSError as e:
+        raise GogError("Couldn't reach GOG. Check your internet connection and try again.") from e
+    except (ValueError, LookupError, TypeError, AttributeError) as e:
+        logs.problem()
+        raise GogError("GOG's answer wasn't understood. It may have changed.") from e
+    return found
+
+
+def gog_numbers(games):
+    """{Steam's number: GOG's} for [(Steam's number, title)], as sure as steam_numbers."""
+    found = {}
+    for number, title in games:
+        page = saves.page_for({"store": "steam", "_link": number, "title": title})
+        if page and saves.title_key(page) == saves.title_key(title) != "":
+            own = {i[4:] for i in saves.table["games"][page].get("ids", []) if i.startswith("gog:")}
+            if len(own) == 1:
+                found[number] = own.pop()
     return found
 
 

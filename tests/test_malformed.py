@@ -52,7 +52,8 @@ GOOD = {
     "store-settings.json": {"folders": {"steam": "C:\\Steam"}, "accounts": {"steam": "5"}, "agreed": {"gog": "away"}, "sharingChecked": True, "quickStart": True, "lookups": {"version": app.VERSION, "since": 5, "left": {"saves": 0, "reviews": 9, "sizes": 5, "details": 0, "dlc": 7}}, "pace": {"files": {"seconds": .2, "count": 9}}},
     "turned-off.json": {"options": ["store"]},
     "views.json": {"All": {"q": ""}},
-    "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "from": ["steam"], "gog": "3", "gogAt": 7, "low": [1.5, 1700000000], "ownSeen": True, "usual": 9, "page": "https://www.gog.com/game/star", "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}]}],
+    "wishlist.json": {"games": [{**deals.blank(), "id": "9", "title": "Star", "want": 5, "from": ["steam"], "gog": "3", "gogAt": 7, "low": [1.5, 1700000000], "ownSeen": True, "usual": 9, "page": "https://www.gog.com/game/star", "deals": [{"store": "Steam", "price": 4.5, "usual": 9, "link": "x"}],
+                                 "localDeals": [{"store": "GOG", "price": 4, "usual": 8, "link": "y", "currency": "EUR"}], "localIn": "DE", "localAt": 8, "localWant": 3, "localCurrency": "EUR", "localTold": True}],
                       "settings": {"daily": False, "lastDay": "", "stores": {"1": "Steam"}, "storesAt": 1.5, "waitUntil": 0, "dropped": ["gog:4"], "off": 50}},
 }
 BROKEN = {"empty": b"", "cut off": b'{"version": 1, "data": {"a": ', "zeros": b"\0" * 99, "not UTF-8": b'{"a": "\xff\xfe"}', "too deep": b"[" * 200_000,

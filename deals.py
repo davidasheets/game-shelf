@@ -1,4 +1,8 @@
-"""The wishlist, and its prices from CheapShark (https://apidocs.cheapshark.com).
+"""The wishlist, and its prices from CheapShark (https://apidocs.cheapshark.com) or, outside the US, from Steam and GOG.
+
+CheapShark only has US prices. So each game keeps two sets that are never compared: CheapShark's in US dollars, and the local ones of Steam and
+GOG, each with its own price to wait for. In the US there's only the first. Elsewhere there's the second, and the first too if the user turned
+it on in Settings. The page shows one of them at a time, its "view": "us" or "local".
 
 CheapShark's rules: look things up when someone asks rather than in bulk, say which app is asking, wait when told to,
 and send people to deals through CheapShark's own links. So nothing here runs by itself, apart from the once-a-day
@@ -13,9 +17,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import addons
 import datafiles
 import gogshop
 import logs
+import region
+import reviews
 import web
 
 FILE = os.path.join(
@@ -27,6 +34,8 @@ MOST = 200  # games on the wishlist that CheapShark is asked about
 MOST_BROUGHT = 2000  # games on the wishlist in all, with those from the stores
 LIST = 60  # Steam games CheapShark's list of deals can be asked about in one request
 NEW_AT_ONCE = 5 * LIST  # games from the stores that "Check all" looks up at CheapShark for the first time
+STEAM_SEARCH = "https://store.steampowered.com/api/storesearch/?"
+STEAM_PAGE = "https://store.steampowered.com/app/"
 STEAM = 1  # CheapShark's number for Steam's own shop
 
 lock = threading.RLock()  # for the data below
@@ -37,6 +46,8 @@ wishes = []  # [{"id", "ids", "title", "steam", "thumb", "want", "told", "added"
 # no "ids" until its prices are checked, so that bringing in a long wishlist asks CheapShark nothing.
 # "gogAt": when GOG itself was asked for its price, "page": the game's page at GOG. See gog_prices.
 # "ownSeen": the user closed the warning that they own it already. It goes with the entry, so adding the game again warns again.
+# "localDeals": the same as deals with a "currency" each, "localIn": the country they're for, "localAt": when they were asked for, "localWant": the
+# price to wait for, "localCurrency": what that's in, "localTold": like told. A game added outside the US has an id such as "own:steam:620".
 # "ids": CheapShark sometimes lists a game twice, once as "(GOG)". "told": the user has seen that the price was reached.
 settings = {"daily": False, "lastDay": "", "stores": {}, "storesAt": 0, "waitUntil": 0, "dropped": [], "off": 0}
 # "off": the user also wants to be told about games without a price of their own that are at least this many percent off. 0 for no.
@@ -49,10 +60,27 @@ class DealsError(Exception):
     pass
 
 
+def cheapshark_wanted():
+    """Whether the user turned CheapShark on outside the US. app.py puts the setting here."""
+    return False
+
+
+def abroad():
+    return region.country() != region.USUAL
+
+
+def asks_cheapshark():
+    return not abroad() or cheapshark_wanted()
+
+
+def view_of(body):
+    return "us" if not abroad() or body.get("view") == "us" and cheapshark_wanted() else "local"
+
+
 def load():
     try:
         data = datafiles.load(FILE)
-        wishes[:] = [datafiles.fitted(w, blank(), deals=are_deals, low=datafiles.or_none(is_low)) for w in data["games"] if isinstance(w["id"], str) and isinstance(w["title"], str)]
+        wishes[:] = [datafiles.fitted(w, blank(), deals=are_deals, low=datafiles.or_none(is_low), localDeals=are_deals, localCurrency=lambda c: c == "" or region.is_currency(c)) for w in data["games"] if isinstance(w["id"], str) and isinstance(w["title"], str)]
         settings.update(datafiles.fitted(data["settings"], settings, stores=lambda s: isinstance(s, dict) and datafiles.are_texts(list(s.values()))))
     except FileNotFoundError:
         pass
@@ -67,7 +95,7 @@ def is_low(value):
 
 def are_deals(value):
     return isinstance(value, list) and all(isinstance(d, dict) and isinstance(d.get("store"), str) and isinstance(d.get("link"), str)
-                                           and datafiles.is_number(d.get("price")) for d in value)
+                                           and datafiles.is_number(d.get("price")) and region.is_currency(d.get("currency", "USD")) for d in value)
 
 
 def save():
@@ -76,12 +104,38 @@ def save():
 
 def blank():
     return {"id": "", "ids": [], "title": "", "steam": "", "thumb": "", "want": None, "told": False, "added": 0,
-            "checked": 0, "usual": None, "low": None, "deals": [], "from": [], "gog": "", "gogAt": 0, "page": "", "ownSeen": False}
+            "checked": 0, "usual": None, "low": None, "deals": [], "from": [], "gog": "", "gogAt": 0, "page": "", "ownSeen": False,
+            "localDeals": [], "localIn": "", "localAt": 0, "localWant": None, "localCurrency": "", "localTold": False}
 
 
-def public():
+def public(view=None):
+    """For the page, which finds the prices of either view under the same names."""
+    view = view or view_of({})
     with lock:
-        return {"games": [{k: v for k, v in w.items() if k != "gog"} for w in wishes], "daily": settings["daily"], "off": settings["off"], "due": due(), "newAtOnce": NEW_AT_ONCE}
+        games = [{k: v for k, v in w.items() if k != "gog" and not k.startswith("local")} for w in wishes]
+        if view == "local":
+            for g, w in zip(games, wishes):
+                g.update(deals=local_deals(w), want=w["localWant"], wantIn=w["localCurrency"], told=w["localTold"], checked=w["localAt"] if w["localIn"] == region.country() else 0,
+                         usual=None, low=None, gogAt=0)
+        elif abroad():
+            for g, w in zip(games, wishes):
+                g.update(gogAt=0, **({} if from_cheapshark(w) else {"deals": []}))
+        out = {"games": games, "daily": settings["daily"], "off": settings["off"], "due": due(), "newAtOnce": NEW_AT_ONCE, "view": view}
+        if abroad():
+            out["both"] = cheapshark_wanted()
+            out["otherNews"] = news("us" if view == "local" else "local") if out["both"] else []
+        return out
+
+
+def news(view):
+    """The prices that were reached in the view that isn't shown, and that the user doesn't know of."""
+    out = []
+    for w in wishes:
+        d = reached(w) and not w["told"] and w["deals"][0] if view == "us" else not w["localTold"] and local_reached(w)
+        if d:
+            out.append({"id": w["id"], "title": w["title"], "store": d["store"], "price": d["price"], "currency": d.get("currency", "USD"), "off": discount(d),
+                        "want": w["want"] if view == "us" else w["localWant"]})
+    return out
 
 
 def today():
@@ -198,7 +252,8 @@ def store_names(needed):
     return settings["stores"]
 
 
-FULL = f"Prices can be checked for {MOST} games. Take some off your wishlist to check others."
+def full_text():
+    return f"{'CheapShark can be asked about' if abroad() else 'Prices can be checked for'} {MOST} games. Take some off your wishlist to check others."
 
 
 def room():
@@ -227,7 +282,7 @@ def look_up(chosen):
         group = chosen[at:at + LIST]
         with lock:
             if room() <= 0:
-                return FULL
+                return full_text()
         asked_now[:] = [number for number, _ in group]
         rows = fetch("deals", storeID=STEAM, pageSize=LIST, steamAppID=",".join(steam for _, steam in group))
         if not isinstance(rows, list):
@@ -247,7 +302,7 @@ def look_up(chosen):
                     settle_ids(number, found.get(steam, []))
             save()
         if full:
-            return FULL
+            return full_text()
     return ""
 
 
@@ -256,7 +311,7 @@ def match(number):
     with lock:
         w = next((dict(w) for w in wishes if w["id"] == number and not w["ids"]), None)
         if w and room() <= 0:
-            raise DealsError(FULL)
+            raise DealsError(full_text())
     if not w:
         return
     asked_now[:] = [number]
@@ -272,8 +327,20 @@ def check(ids=None, new=0):
     """Get today's prices for these games, or for all of them. new: how many may be looked up for the first time. Returns how many of those are left."""
     if ids is None:
         fill_steam()
+    problem = local_prices(ids) if abroad() else ""
+    if not asks_cheapshark():
+        if not wishes:
+            raise DealsError("There are no games to check.")
+        if problem:
+            raise DealsError(problem)
+        if ids is None:
+            with lock:
+                settings["lastDay"] = today()
+                save()
+        return 0
     gog_pages(ids)
-    problem = gog_prices(ids)  # first, because it works while CheapShark wants a rest
+    if not abroad():  # where the dollars are only for CheapShark's deals
+        problem = gog_prices(ids)  # first, because it works while CheapShark wants a rest
     full, left = "", 0
     if ids is None:
         # Without Steam's number it takes a search by title, which only a press on the game itself is worth: GOG's price is there already.
@@ -367,6 +434,135 @@ def gog_prices(ids=None):
     return ""
 
 
+# ---------------------------------------------------------------- the prices of Steam and GOG outside the US
+
+def local_deals(w):
+    """Those of the country that's chosen now, the cheapest first in each currency."""
+    return w["localDeals"] if w["localIn"] == region.country() else []
+
+
+def local_reached(w):
+    """The deal that the user waits for, or None. Only prices in the same currency are compared."""
+    best = {}
+    for d in local_deals(w):
+        best.setdefault(d.get("currency", "USD"), d)
+    if w["localWant"] is not None:
+        d = best.get(w["localCurrency"] or "USD")
+        return d if d and d["price"] <= w["localWant"] else None
+    return next((d for d in best.values() if 0 < settings["off"] <= discount(d)), None)
+
+
+def local_prices(ids=None, missing=False):
+    """Ask Steam and GOG what the games cost in the user's country. missing: only for games without an answer yet. Returns what went wrong, if anything."""
+    country, problems = region.country(), []
+    with lock:
+        chosen = [dict(w) for w in wishes if (ids is None or w["id"] in ids) and not (missing and w["localIn"] == country and w["localAt"])]
+    if not chosen:
+        return ""
+    known = gogshop.gog_numbers([(w["steam"], w["title"]) for w in chosen if w["steam"].isdigit() and not w["gog"]])
+    steam = {w["id"]: w["steam"] for w in chosen if w["steam"].isdigit()}
+    gog = {w["id"]: w["gog"] or known.get(w["steam"], "") for w in chosen if (w["gog"] or known.get(w["steam"], "")).isdigit()}
+    at_steam = at_gog = None
+    asked_now[:] = [w["id"] for w in chosen]
+    try:
+        try:
+            if steam:
+                currency = addons.steam_currency(country)
+                at_steam = {n: [*p[:2], currency] for n, p in addons.steam_prices(sorted(set(steam.values()))).items() if p}
+        except reviews.LookupFailed as e:
+            problems.append(str(e))
+        except (ValueError, LookupError, TypeError, AttributeError):
+            logs.problem()
+            problems.append("Steam's prices weren't understood. The way it gives them may have changed.")
+        try:
+            if gog:
+                at_gog = gogshop.local_prices(sorted(set(gog.values())), country)
+        except gogshop.GogError as e:
+            problems.append(str(e))
+        pages = gogshop.pages(sorted({gog[w["id"]] for w in chosen if not w["page"] and gog.get(w["id"]) in (at_gog or {})})) if at_gog else {}
+    finally:
+        asked_now.clear()
+    for problem in problems:
+        logs.note(problem)
+    asked = {w["id"] for w in chosen}
+    with lock:
+        if region.country() != country:
+            return "The country was changed while prices were checked. Check them again."
+        for w in wishes:
+            if w["id"] not in asked:
+                continue
+            number, page_of = gog.get(w["id"], ""), w["page"]
+            found = [d for d in local_deals(w) if steam and at_steam is None and d["store"] == "Steam" or gog and at_gog is None and d["store"] == "GOG"]  # no answer isn't no price
+            if at_steam and at_steam.get(w["steam"]):
+                now, usual, currency = at_steam[w["steam"]]
+                found.append({"store": "Steam", "price": now, "usual": usual, "link": STEAM_PAGE + w["steam"], "currency": currency})
+            if at_gog and number in at_gog:
+                now, usual, currency = [*at_gog[number], "USD"][:3]
+                w["page"] = page_of = page_of or pages.get(number, "")
+                found.append({"store": "GOG", "price": now, "usual": usual, "currency": currency,
+                              "link": page_of or "https://www.gog.com/en/games?" + urllib.parse.urlencode({"query": w["title"]})})
+            w["localDeals"] = sorted(found, key=lambda d: (d["currency"], d["price"], d["store"] != "Steam"))
+            if w["id"] in steam and at_steam is not None or w["id"] in gog and at_gog is not None or w["id"] not in steam and w["id"] not in gog:
+                w["localAt"] = int(time.time())
+            elif w["localIn"] != country:
+                w["localAt"] = 0
+            w["localIn"] = country
+            settle(w)
+        save()
+    return " ".join(problems)
+
+
+def local_search(text):
+    """Find games by title at Steam and GOG. Returns (games, what went wrong, if anything)."""
+    text, country, problems, found = str(text or "").strip()[:80], region.country(), [], []
+    if len(text) < 2:
+        raise DealsError("Type at least two letters of the title.")
+    try:
+        for item in reviews.fetch(STEAM_SEARCH + urllib.parse.urlencode({"term": text, "l": "english", "cc": country}))["items"]:
+            title, cost = item["name"].strip(), item.get("price") or {}
+            if item.get("type") == "app" and type(item.get("id")) is int and item["id"] > 0 and title:
+                cents, currency = cost.get("final"), cost.get("currency")
+                known = datafiles.is_number(cents) and region.is_currency(currency)
+                found.append({"id": f"own:steam:{item['id']}", "ids": [], "title": title[:200], "steam": str(item["id"]), "gog": "", "page": "", "thumb": picture(item.get("tiny_image")),
+                              "cheapest": cents / 100 if known else None, "currency": currency if known else ""})
+    except reviews.LookupFailed as e:
+        problems.append(str(e))
+    except (ValueError, LookupError, TypeError, AttributeError):
+        logs.problem()
+        problems.append("Steam's answer wasn't understood. It may have changed.")
+    try:
+        at_gog = gogshop.search(text, country)
+        costs = gogshop.local_prices([g["number"] for g in at_gog], country) if at_gog else {}
+        for g in at_gog:
+            now, _, currency = [*costs.get(g["number"], [None, None]), "USD"][:3]
+            same = next((f for f in found if not f["gog"] and key(f["title"]) == key(g["title"]) != ""), None)
+            if not same:
+                found.append({"id": "own:gog:" + g["number"], "ids": [], "title": g["title"], "steam": "", "gog": g["number"], "page": g["page"], "thumb": g["thumb"],
+                              "cheapest": now, "currency": "" if now is None else currency})
+                continue
+            same.update(gog=g["number"], page=g["page"])
+            if now is not None and (same["cheapest"] is None or same["currency"] == currency and now < same["cheapest"]):
+                same.update(cheapest=now, currency=currency)
+    except gogshop.GogError as e:
+        problems.append(str(e))
+    if len(problems) == 2:
+        raise DealsError(" ".join(problems))
+    want = key(text)
+    found.sort(key=lambda g: (key(g["title"]) != want, not key(g["title"]).startswith(want)))
+    with lock:
+        offered.update((g["id"], g) for g in found[:15])
+    return [{k: v for k, v in g.items() if k != "gog"} for g in found[:15]], " ".join(problems)
+
+
+def wanted(value, most=10000):
+    """A price the user typed. Yen and the like need higher ones than dollars."""
+    try:
+        number = float(value)
+        return round(number, 2) if 0 <= number < most else None
+    except (TypeError, ValueError):
+        return None
+
+
 def prices(listings, names):
     best, low = {}, None
     for listing in listings:
@@ -395,13 +591,15 @@ def reached(w):
     if not w["deals"]:
         return False
     if w["want"] is None:
-        return 0 < settings["off"] <= discount(w["deals"][0])
+        return not abroad() and 0 < settings["off"] <= discount(w["deals"][0])  # elsewhere the local prices count for that
     return w["deals"][0]["price"] <= w["want"]
 
 
 def settle(w):
     if not reached(w):
         w["told"] = False  # so the next drop is news again
+    if not local_reached(w):
+        w["localTold"] = False
 
 
 # ---------------------------------------------------------------- the stores' own wishlists
@@ -414,6 +612,14 @@ def join(w, other):
     w["ownSeen"] = w["ownSeen"] or other["ownSeen"]
     if w["want"] is None:
         w["want"] = other["want"]
+    for first, rest in (("localWant", ("localCurrency", "localTold")), ("localAt", ("localDeals", "localIn"))):
+        if w[first] == blank()[first]:
+            w.update({k: other[k] for k in (first, *rest)})
+
+
+def by_hand(w):
+    """Whether the user added it here, so it stays when it goes from a store's wishlist."""
+    return w["id"].isdigit() or w["id"].startswith("own:")
 
 
 def store_ids(w):
@@ -468,7 +674,7 @@ def bring_in(store, found, listed, again=False):
         for w in wishes:
             if store in w["from"] and w[store] not in listed:
                 w["from"] = [s for s in w["from"] if s != store]
-                if not w["from"] and not w["id"].isdigit() and w["want"] is None:
+                if not w["from"] and not by_hand(w) and w["want"] is None and w["localWant"] is None:
                     gone.append(w["id"])
         wishes[:] = [w for w in wishes if w["id"] not in gone]
         settings["dropped"] = sorted(dropped)
@@ -479,7 +685,10 @@ def bring_in(store, found, listed, again=False):
 # ---------------------------------------------------------------- what the page can ask for
 
 def handle(body):
-    action, number = body.get("action"), body.get("id")
+    action, number, view = body.get("action"), body.get("id"), view_of(body)
+    if action == "search" and view == "local":
+        found, problem = local_search(body.get("text"))
+        return {"found": found, "problem": problem}
     if action == "search":
         with understood():
             return {"found": search(body.get("text"))}
@@ -487,21 +696,22 @@ def handle(body):
         return {"ids": list(asked_now)}
     if action in ("check", "daily-check"):
         if not asking.acquire(blocking=action == "check"):
-            return public()  # another check is running already
+            return public(view)  # another check is running already
         left = 0
         try:
             with understood():
                 if action == "check":
                     left = check(None, NEW_AT_ONCE) if body.get("all") else check([number], 1)
                 elif due():
-                    look_up(not_looked_up(waited_for=True)[:LIST])  # the user waits for their prices, so they have to be known at CheapShark
+                    if asks_cheapshark():
+                        look_up(not_looked_up(waited_for=True)[:LIST])  # the user waits for their prices, so they have to be known at CheapShark
                     check()
         finally:
             asked_now.clear()
             asking.release()
-        return {**public(), "left": left}
+        return {**public(view), "left": left}
     if action == "list":
-        return public()
+        return public(view)
     with lock, datafiles.change(wishes, settings):
         w = next((w for w in wishes if w["id"] == number), None)
         if action == "add":
@@ -510,10 +720,13 @@ def handle(body):
                 raise DealsError("Search for that game again, then add it.")
             if any(set(game["ids"]) & set(w["ids"]) for w in wishes):
                 raise DealsError("That game is already on your wishlist.")
-            if sum(bool(w["ids"]) for w in wishes) >= MOST:
-                raise DealsError(f"A wishlist can hold {MOST} games.")
+            if game["ids"] and sum(bool(w["ids"]) for w in wishes) >= MOST or len(wishes) >= MOST_BROUGHT:
+                raise DealsError(f"A wishlist can hold {MOST if game['ids'] else MOST_BROUGHT} games.")
             twin = next((w for w in wishes if not w["ids"] and (w["steam"] == game["steam"] != "" or key(w["title"]) == key(game["title"]))), None)
-            wish = {**blank(), **{k: game[k] for k in ("id", "ids", "title", "steam", "thumb")}, "added": int(time.time())}
+            if not game["ids"] and any(w["id"] == number or game["steam"] and w["steam"] == game["steam"] or game["gog"] and w["gog"] == game["gog"] or key(w["title"]) == key(game["title"]) != ""
+                                       for w in wishes):
+                raise DealsError("That game is already on your wishlist.")
+            wish = {**blank(), **{k: game[k] for k in ("id", "ids", "title", "steam", "thumb", "gog", "page") if k in game}, "added": int(time.time())}
             if twin:  # it came from a store's wishlist, and is now known at CheapShark too
                 join(wish, twin)
                 wishes.remove(twin)
@@ -523,12 +736,18 @@ def handle(body):
             if w and w["from"]:
                 settings["dropped"] = sorted({*settings["dropped"], *store_ids(w)})
             wishes[:] = [w for w in wishes if w["id"] != number]
+        elif action == "want" and w and view == "local":
+            w["localWant"] = None if body.get("want") in (None, "") else wanted(body["want"], 10 ** 9)
+            currency = body.get("currency")
+            w["localCurrency"] = currency if w["localWant"] is not None and region.is_currency(currency) and currency != "USD" else ""
+            w["localTold"] = bool(local_reached(w))
         elif action == "want" and w:
-            w["want"] = None if body.get("want") in (None, "") else price(body["want"])
+            w["want"] = None if body.get("want") in (None, "") else wanted(body["want"])
             w["told"] = reached(w)  # already visible while typing, so not news
         elif action == "told":
             for w in wishes:
-                w["told"] = w["told"] or (reached(w) and w["id"] in (body.get("ids") or []))
+                if w["id"] in (body.get("ids") or []):  # the popup names those of both views
+                    w["told"], w["localTold"] = w["told"] or reached(w), w["localTold"] or bool(local_reached(w))
         elif action == "own-seen":
             for w in wishes:
                 w["ownSeen"] = w["ownSeen"] or w["id"] in (body.get("ids") or [])
@@ -540,9 +759,11 @@ def handle(body):
             for w in wishes:
                 if w["want"] is None:
                     w["told"] = reached(w)  # the list shows them already, so they aren't news
+                if w["localWant"] is None:
+                    w["localTold"] = bool(local_reached(w))
         elif action == "daily":
             settings["daily"] = body.get("on") is True
         else:
             raise DealsError("That game is no longer on your wishlist.")
         save()
-    return public()
+    return public(view)
