@@ -28,6 +28,7 @@ GAMES = 250
 PROGRAM = r"""
 import io, os, runpy, sys, threading, time
 folder, port, stop = sys.argv[1], sys.argv[2], int(sys.argv[3])
+os.environ["GAME_SHELF_TEST_FOLDER"] = folder
 import tests  # nothing real can be reached with this
 os.environ.update(GAME_SHELF_DATA=folder, GAME_SHELF_PORT=port)
 import web, store_gog

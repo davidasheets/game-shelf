@@ -14,7 +14,9 @@ import unittest
 from unittest import mock
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.realpath(tempfile.mkdtemp(prefix="Game-Shelf-tests-Игры-游戏-é-"))  # as with a user name in another alphabet
+# A program that a test starts uses that test's folder: it's often ended in the middle, and couldn't delete one of its own.
+GIVEN = os.environ.get("GAME_SHELF_TEST_FOLDER")
+DATA = os.path.realpath(GIVEN or tempfile.mkdtemp(prefix="Game-Shelf-tests-Игры-游戏-é-"))  # as with a user name in another alphabet
 
 
 def remove(folder):
@@ -27,7 +29,8 @@ def remove(folder):
     print(f"This test folder couldn't be deleted: {folder}", file=sys.stderr)
 
 
-atexit.register(remove, DATA)
+if not GIVEN:
+    atexit.register(remove, DATA)
 os.environ["GAME_SHELF_DATA"] = DATA  # before the modules are loaded, which is when they look at it
 os.environ["GAME_SHELF_KEY"] = "key-for-tests"
 sys.path.insert(0, HOME)

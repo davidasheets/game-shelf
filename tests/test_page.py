@@ -18,7 +18,7 @@ import online
 import stores
 import updates
 
-from . import HOME
+from . import HOME, remove
 from .test_app import AppCase
 
 SCRIPT = os.path.join(HOME, "tests", "page_tests.js")
@@ -83,17 +83,20 @@ def run_page():
         case.replace(app, "PORT", server.server_address[1])
         app.KEY = "the-key"
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .01}, daemon=True).start()
-        with tempfile.TemporaryDirectory(prefix="Game-Shelf-tests-", ignore_cleanup_errors=True) as profile:
+        profile = tempfile.mkdtemp(prefix="Game-Shelf-tests-")
+        try:
             browser = subprocess.Popen(
                 [EDGE, "--headless=new", "--window-size=1280,900", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-sync", "--disable-background-networking",
                  "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", f"--user-data-dir={profile}",
-                 f"http://127.0.0.1:{app.PORT}/?key=the-key"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                 f"http://127.0.0.1:{app.PORT}/?key=the-key"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "TEMP": profile, "TMP": profile})
             try:
                 if not server.finished.wait(120):
                     raise AssertionError("The page didn't finish its tests within two minutes.")
             finally:  # with everything it started itself
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(browser.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 browser.wait(20)
+        finally:
+            remove(profile)  # Edge may hold on to it for a moment
         return server.found
     finally:
         server.shutdown()

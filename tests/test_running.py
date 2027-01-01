@@ -24,6 +24,7 @@ from .test_app import AppCase
 PROGRAM = r"""
 import json, os, runpy, sys, time
 folder, port, wants = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+os.environ["GAME_SHELF_TEST_FOLDER"] = folder
 import tests  # nothing real can be reached with this
 os.environ.update(GAME_SHELF_DATA=folder, GAME_SHELF_PORT=port)
 import stores, web, webbrowser
@@ -47,6 +48,19 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+class Folders(Case):
+    def test_a_program_that_is_ended_leaves_no_folder(self):
+        """Each one made its own and was ended before it could delete it: about 30 every time the tests ran."""
+        for place in ("temp", "given"):
+            os.mkdir(os.path.join(self.folder, place))
+        temp, given = os.path.join(self.folder, "temp"), os.path.join(self.folder, "given")
+        subprocess.run([sys.executable, "-B", "-c", "import os, tests; os._exit(0)"], cwd=HOME, check=True, env={**os.environ, "TEMP": temp, "TMP": temp, "GAME_SHELF_TEST_FOLDER": given})
+        self.assertEqual(os.listdir(temp), [])
+        for name in ("test_closing.py", "test_running.py"):  # and those that start programs give them the folder
+            with open(os.path.join(HOME, "tests", name), encoding="utf-8") as f:
+                self.assertRegex(f.read(), r'os\.environ\["GAME_SHELF_TEST_FOLDER"\] = folder\nimport tests')
 
 
 class Program(Case):
